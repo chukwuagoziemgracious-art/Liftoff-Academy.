@@ -1,0 +1,960 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import {
+  createDefaultPrescribedNovel,
+  createInitialDatabaseState,
+  DEFAULT_MOCK_SCORING_CONFIG,
+  getInitialChannels,
+  getInitialMockQuestions,
+  getInitialSyllabusTopics,
+  getRecognisedJambSubjects,
+  type DatabaseState,
+  type StoredAccessCode,
+  type StoredAiTutorMessage,
+  type StoredAnnouncement,
+  type StoredAssignment,
+  type StoredBiblePassage,
+  type StoredChannel,
+  type StoredLesson,
+  type StoredMessage,
+  type StoredMockAttempt,
+  type StoredMockPaper,
+  type StoredMockQuestion,
+  type StoredNotification,
+  type StoredQuiz,
+  type StoredQuizAttempt,
+  type StoredQuizQuestion,
+  type StoredReadingSession,
+  type StoredSettings,
+  type StoredSubject,
+  type StoredSyllabusTopic,
+  type StoredTutorialSession,
+  type StoredUser,
+  type StoredWeeklyLeaderboard,
+} from './seed.ts';
+
+export class StoreError extends Error {
+  status: number;
+  constructor(message: string, status = 400) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export class LiftOffStore {
+  private supabase: SupabaseClient | null = null;
+  private filePath: string;
+  private backupFilePath: string;
+  private state: DatabaseState | null = null;
+  private writeQueue: Promise<void> = Promise.resolve();
+
+  constructor() {
+    const dataDir = path.resolve(process.cwd(), process.env.DATA_DIR || 'data');
+    this.filePath = path.join(dataDir, 'liftoff-db.json');
+    this.backupFilePath = path.join(dataDir, 'liftoff-db.backup.json');
+
+    const supabaseUrl = process.env.SUPABASE_URL?.trim();
+    const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+    if (supabaseUrl && supabaseServiceKey) {
+      this.supabase = createClient(supabaseUrl, supabaseServiceKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+    }
+  }
+
+  isSupabaseMode(): boolean {
+    return this.supabase !== null;
+  }
+
+  private normalizeState(raw: Partial<DatabaseState>): DatabaseState {
+    const defaults = createInitialDatabaseState();
+
+    // Preserve existing users while enriching new fields cleanly
+    const users: StoredUser[] = (raw.users ?? []).map((u) => ({
+      ...u,
+      selectedSubjectIds: Array.isArray(u.selectedSubjectIds) ? u.selectedSubjectIds : [],
+      subjectsLocked: Boolean(u.subjectsLocked),
+      pendingSubjectChangeRequest: Array.isArray(u.pendingSubjectChangeRequest)
+        ? u.pendingSubjectChangeRequest
+        : null,
+      availableReadingMinutes:
+        typeof u.availableReadingMinutes === 'number' && u.availableReadingMinutes >= 180
+          ? u.availableReadingMinutes
+          : 180,
+      preferredReadingTimes:
+        Array.isArray(u.preferredReadingTimes) && u.preferredReadingTimes.length > 0
+          ? u.preferredReadingTimes
+          : ['16:00', '20:30'],
+      notificationsEnabled: Boolean(u.notificationsEnabled),
+    }));
+
+    // Ensure all recognised JAMB subjects exist alongside any custom admin-added subjects
+    const existingSubjects = raw.subjects ?? [];
+    const existingSubjectIds = new Set(existingSubjects.map((s) => s.id));
+    const mergedSubjects: StoredSubject[] = [
+      ...existingSubjects.map((s) => ({
+        ...s,
+        isCoreCompulsory: s.id === 'subj-english' || Boolean(s.isCoreCompulsory),
+        isEligibleUtme: s.id === 'subj-further-math' ? false : s.isEligibleUtme ?? true,
+      })),
+      ...getRecognisedJambSubjects().filter((s) => !existingSubjectIds.has(s.id)),
+    ];
+
+    // Ensure all subject community channels exist alongside existing channels/messages
+    const existingChannels = raw.channels ?? [];
+    const existingChannelIds = new Set(existingChannels.map((c) => c.id));
+    const mergedChannels: StoredChannel[] = [
+      ...existingChannels,
+      ...getInitialChannels().filter((c) => !existingChannelIds.has(c.id)),
+    ];
+
+    // Upgrade legacy starter syllabus topics to official IBASS reference topics while preserving custom UUID topics
+    const ibassTopics = getInitialSyllabusTopics();
+    const rawTopics = Array.isArray(raw.syllabusTopics) ? raw.syllabusTopics : [];
+    const hasIbassOrSourcedTopics = rawTopics.some(
+      (t) => t.id.startsWith('syl-ibass-') || Boolean(t.sourceUrl),
+    );
+    const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const normalizedSyllabusTopics: StoredSyllabusTopic[] =
+      rawTopics.length === 0
+        ? ibassTopics
+        : hasIbassOrSourcedTopics
+          ? rawTopics.map((t) => ({
+              ...t,
+              examYear: t.examYear || 'IBASS Reference (Edition Unstamped)',
+              source: t.source || 'JAMB Official IBASS',
+              sourceUrl: t.sourceUrl || 'https://ibass.jamb.gov.ng/',
+              verificationStatus:
+                t.verificationStatus ?? (t.isOfficialVerified ? 'verified' : 'reference_unverified'),
+              isOfficialVerified:
+                t.verificationStatus === 'verified' ? true : Boolean(t.isOfficialVerified),
+            }))
+          : [
+              ...ibassTopics,
+              ...rawTopics
+                .filter((t) => uuidPattern.test(t.id))
+                .map((t) => ({
+                  ...t,
+                  examYear: t.examYear || 'Admin Custom',
+                  source: t.source || 'LiftOff Admin',
+                  sourceUrl: t.sourceUrl || 'https://ibass.jamb.gov.ng/',
+                  verificationStatus:
+                    t.verificationStatus ??
+                    (t.isOfficialVerified ? 'verified' : 'reference_unverified'),
+                  isOfficialVerified:
+                    t.verificationStatus === 'verified' ? true : Boolean(t.isOfficialVerified),
+                })),
+            ];
+
+    // Merge full expanded syllabus-linked practice bank cleanly without duplicating existing questions
+    const seedBank = getInitialMockQuestions(normalizedSyllabusTopics);
+    const seedById = new Map(seedBank.map((q) => [q.id, q]));
+    const seedByKey = new Map(
+      seedBank.map((q) => [`${q.subjectId}::${q.questionText.trim().toLowerCase()}`, q]),
+    );
+    const validTopicIds = new Set(normalizedSyllabusTopics.map((t) => t.id));
+
+    const resolveLegacyTopic = (q: StoredMockQuestion): { id: string | null; title?: string } => {
+      if (q.syllabusTopicId && validTopicIds.has(q.syllabusTopicId)) {
+        return { id: q.syllabusTopicId, title: q.syllabusTopicTitle };
+      }
+      const fromSeed =
+        seedById.get(q.id) ??
+        seedByKey.get(`${q.subjectId}::${q.questionText.trim().toLowerCase()}`);
+      if (fromSeed?.syllabusTopicId && validTopicIds.has(fromSeed.syllabusTopicId)) {
+        return { id: fromSeed.syllabusTopicId, title: fromSeed.syllabusTopicTitle };
+      }
+      const subjTopics = normalizedSyllabusTopics.filter((t) => t.subjectId === q.subjectId);
+      const needle = (q.syllabusTopicTitle || q.topic || '').trim().toLowerCase();
+      const matched =
+        (needle
+          ? subjTopics.find(
+              (t) =>
+                t.title.toLowerCase().includes(needle) || needle.includes(t.title.toLowerCase()),
+            )
+          : undefined) ?? subjTopics[0];
+      return { id: matched?.id ?? null, title: matched?.title ?? q.syllabusTopicTitle ?? q.topic };
+    };
+
+    const existingQuestions = Array.isArray(raw.mockQuestions) ? raw.mockQuestions : [];
+    const existingQuestionIds = new Set(existingQuestions.map((q) => q.id));
+    const existingQuestionKeys = new Set(
+      existingQuestions.map((q) => `${q.subjectId}::${q.questionText.trim().toLowerCase()}`),
+    );
+    const mergedMockQuestions: StoredMockQuestion[] = [
+      ...existingQuestions.map((q) => {
+        const verificationStatus =
+          q.verificationStatus ?? (q.isApproved ? 'approved' : 'pending_review');
+        const sourceLabel = q.sourceLabel ?? 'liftoff_original_practice';
+        const resolvedTopic = resolveLegacyTopic(q);
+        return {
+          ...q,
+          syllabusTopicId: resolvedTopic.id,
+          syllabusTopicTitle: resolvedTopic.title ?? q.syllabusTopicTitle,
+          sourceLabel,
+          sourceDetail:
+            q.sourceDetail ??
+            (sourceLabel === 'verified_past_question'
+              ? 'Verified JAMB UTME Past Question'
+              : sourceLabel === 'admin_authored'
+                ? 'Administrator Authored UTME Question'
+                : 'Original LiftOff UTME Practice Question (IBASS Syllabus Aligned — Not Official Past Question)'),
+          verificationStatus,
+          humanReviewed:
+            q.humanReviewed ??
+            (sourceLabel === 'admin_authored' || sourceLabel === 'verified_past_question'),
+          isApproved: verificationStatus === 'approved',
+        };
+      }),
+      ...seedBank.filter(
+        (q) =>
+          !existingQuestionIds.has(q.id) &&
+          !existingQuestionKeys.has(`${q.subjectId}::${q.questionText.trim().toLowerCase()}`),
+      ),
+    ];
+
+    const rawSettings = raw.settings ?? ({} as Partial<StoredSettings>);
+    const isFirstScheduleUpgrade = rawSettings.jambExamWindowStart === undefined;
+    const upgradedSettings: StoredSettings = {
+      ...defaults.settings,
+      ...rawSettings,
+      jambExamDate:
+        isFirstScheduleUpgrade && !rawSettings.jambExamDate
+          ? defaults.settings.jambExamDate
+          : rawSettings.jambExamDate !== undefined
+            ? rawSettings.jambExamDate
+            : defaults.settings.jambExamDate,
+      jambExamWindowStart:
+        rawSettings.jambExamWindowStart !== undefined
+          ? rawSettings.jambExamWindowStart
+          : defaults.settings.jambExamWindowStart,
+      jambExamWindowEnd:
+        rawSettings.jambExamWindowEnd !== undefined
+          ? rawSettings.jambExamWindowEnd
+          : defaults.settings.jambExamWindowEnd,
+      jambExamLabel: rawSettings.jambExamLabel || defaults.settings.jambExamLabel,
+      mockScoringConfig: {
+        ...DEFAULT_MOCK_SCORING_CONFIG,
+        ...(rawSettings.mockScoringConfig ?? {}),
+      },
+    };
+
+    const existingLessons = Array.isArray(raw.lessons) ? raw.lessons : [];
+    const existingLessonIds = new Set(existingLessons.map((l) => l.id));
+    const seedLessonMap = new Map(defaults.lessons.map((l) => [l.id, l]));
+    const mergedLessons: StoredLesson[] = [
+      ...existingLessons.map((l) => {
+        const seedMatch = seedLessonMap.get(l.id);
+        return {
+          ...l,
+          conceptChecks:
+            Array.isArray(l.conceptChecks) && l.conceptChecks.length > 0
+              ? l.conceptChecks
+              : seedMatch?.conceptChecks,
+          syllabusTopicId: l.syllabusTopicId ?? seedMatch?.syllabusTopicId ?? null,
+        };
+      }),
+      ...defaults.lessons.filter((l) => !existingLessonIds.has(l.id)),
+    ];
+
+    const existingQuizQuestions = Array.isArray(raw.quizQuestions) ? raw.quizQuestions : [];
+    const existingQqIds = new Set(existingQuizQuestions.map((qq) => qq.id));
+    const mergedQuizQuestions: StoredQuizQuestion[] = [
+      ...existingQuizQuestions,
+      ...defaults.quizQuestions.filter((qq) => !existingQqIds.has(qq.id)),
+    ];
+
+    const defaultNovel = createDefaultPrescribedNovel();
+    const rawNovel = raw.prescribedNovel;
+    const prescribedNovel = rawNovel
+      ? {
+          ...defaultNovel,
+          ...rawNovel,
+          chapters: Array.isArray(rawNovel.chapters) ? rawNovel.chapters : [],
+          characters: Array.isArray(rawNovel.characters) ? rawNovel.characters : [],
+          coreThemes: Array.isArray(rawNovel.coreThemes) ? rawNovel.coreThemes : [],
+          settingsList: Array.isArray(rawNovel.settingsList) ? rawNovel.settingsList : [],
+        }
+      : defaultNovel;
+
+    return {
+      settings: upgradedSettings,
+      accessCodes: raw.accessCodes ?? [],
+      users,
+      subjects: mergedSubjects,
+      lessons: mergedLessons,
+      lessonProgress: raw.lessonProgress ?? [],
+      syllabusTopics: normalizedSyllabusTopics,
+      syllabusProgress: raw.syllabusProgress ?? [],
+      readingSessions: raw.readingSessions ?? [],
+      aiTutorMessages: raw.aiTutorMessages ?? [],
+      quizzes: raw.quizzes ?? defaults.quizzes,
+      quizQuestions: mergedQuizQuestions,
+      quizAttempts: raw.quizAttempts ?? [],
+      channels: mergedChannels,
+      messages: raw.messages ?? defaults.messages,
+      tutorialSessions: raw.tutorialSessions ?? [],
+      assignments: raw.assignments ?? [],
+      mockQuestions: mergedMockQuestions,
+      mockPapers: raw.mockPapers ?? [],
+      mockAttempts: raw.mockAttempts ?? [],
+      weeklyLeaderboards: raw.weeklyLeaderboards ?? [],
+      biblePassages:
+        Array.isArray(raw.biblePassages) && raw.biblePassages.length > 0
+          ? raw.biblePassages
+          : defaults.biblePassages,
+      notifications: raw.notifications ?? [],
+      announcements: raw.announcements ?? defaults.announcements,
+      revokedTokens: Array.isArray(raw.revokedTokens) ? raw.revokedTokens : [],
+      prescribedNovel,
+      novelProgressByUser:
+        raw.novelProgressByUser && typeof raw.novelProgressByUser === 'object'
+          ? raw.novelProgressByUser
+          : {},
+      mistakeNotebookByUser:
+        raw.mistakeNotebookByUser && typeof raw.mistakeNotebookByUser === 'object'
+          ? raw.mistakeNotebookByUser
+          : {},
+      bookmarkedQuestionsByUser:
+        raw.bookmarkedQuestionsByUser && typeof raw.bookmarkedQuestionsByUser === 'object'
+          ? raw.bookmarkedQuestionsByUser
+          : {},
+      spacedRepetitionByUser:
+        raw.spacedRepetitionByUser && typeof raw.spacedRepetitionByUser === 'object'
+          ? raw.spacedRepetitionByUser
+          : {},
+      topicMasteryByUser:
+        raw.topicMasteryByUser && typeof raw.topicMasteryByUser === 'object'
+          ? raw.topicMasteryByUser
+          : {},
+      processedSyncIds: Array.isArray(raw.processedSyncIds) ? raw.processedSyncIds : [],
+      schedulerRuns: Array.isArray(raw.schedulerRuns) ? raw.schedulerRuns : [],
+      systemErrors: Array.isArray(raw.systemErrors) ? raw.systemErrors : [],
+      lastBackupAt: typeof raw.lastBackupAt === 'string' ? raw.lastBackupAt : null,
+    };
+  }
+
+  async loadState(): Promise<DatabaseState> {
+    if (this.state) return this.state;
+
+    if (this.supabase) {
+      const { data } = await this.supabase
+        .from('app_documents')
+        .select('payload')
+        .eq('key', 'liftoff_state')
+        .maybeSingle();
+      if (data?.payload) {
+        this.state = this.normalizeState(data.payload as Partial<DatabaseState>);
+        return this.state;
+      }
+      const initial = createInitialDatabaseState();
+      await this.supabase.from('app_documents').upsert({
+        key: 'liftoff_state',
+        payload: initial,
+        updated_at: new Date().toISOString(),
+      });
+      this.state = initial;
+      return this.state;
+    }
+
+    try {
+      const raw = await fs.readFile(this.filePath, 'utf8');
+      const parsed = JSON.parse(raw) as Partial<DatabaseState>;
+      this.state = this.normalizeState(parsed);
+      return this.state;
+    } catch {
+      const initial = createInitialDatabaseState();
+      await this.persistState(initial);
+      this.state = initial;
+      return this.state;
+    }
+  }
+
+  private async persistState(nextState: DatabaseState): Promise<void> {
+    if (this.supabase) {
+      const { error } = await this.supabase.from('app_documents').upsert({
+        key: 'liftoff_state',
+        payload: nextState,
+        updated_at: new Date().toISOString(),
+      });
+      if (error) throw new StoreError(error.message, 500);
+      return;
+    }
+
+    const dir = path.dirname(this.filePath);
+    await fs.mkdir(dir, { recursive: true });
+    const tmpPath = `${this.filePath}.${crypto.randomUUID()}.tmp`;
+    // Compact JSON avoids multi-MB whitespace overhead on concurrent mock/study writes
+    await fs.writeFile(tmpPath, JSON.stringify(nextState), 'utf8');
+    await fs.rename(tmpPath, this.filePath);
+  }
+
+  async mutate<T>(fn: (state: DatabaseState) => Promise<T> | T): Promise<T> {
+    let result!: T;
+    const task = this.writeQueue.then(async () => {
+      const state = await this.loadState();
+      result = await fn(state);
+      await this.persistState(state);
+    });
+    this.writeQueue = task.then(
+      () => undefined,
+      () => undefined,
+    );
+    await task;
+    return result;
+  }
+
+  async getDbFileSizeBytes(): Promise<number> {
+    if (this.supabase) return 0;
+    try {
+      const stat = await fs.stat(this.filePath);
+      return stat.size;
+    } catch {
+      return 0;
+    }
+  }
+
+  async createBackupSnapshot(): Promise<{ backupAt: string; sizeBytes: number }> {
+    const state = await this.loadState();
+    const backupAt = new Date().toISOString();
+    state.lastBackupAt = backupAt;
+    const serialized = JSON.stringify(state);
+    if (!this.supabase) {
+      const dir = path.dirname(this.backupFilePath);
+      await fs.mkdir(dir, { recursive: true });
+      const tmp = `${this.backupFilePath}.${crypto.randomUUID()}.tmp`;
+      await fs.writeFile(tmp, serialized, 'utf8');
+      await fs.rename(tmp, this.backupFilePath);
+    }
+    await this.persistState(state);
+    return { backupAt, sizeBytes: Buffer.byteLength(serialized, 'utf8') };
+  }
+
+  async restoreFromSnapshot(rawSnapshot: Partial<DatabaseState>): Promise<DatabaseState> {
+    const restored = this.normalizeState(rawSnapshot);
+    this.state = restored;
+    await this.persistState(restored);
+    return restored;
+  }
+
+  async recordSystemError(context: string, message: string): Promise<void> {
+    try {
+      await this.mutate((state) => {
+        state.systemErrors.unshift({
+          id: crypto.randomUUID(),
+          context,
+          message: message.slice(0, 400),
+          occurredAt: new Date().toISOString(),
+        });
+        if (state.systemErrors.length > 60) {
+          state.systemErrors = state.systemErrors.slice(0, 60);
+        }
+      });
+    } catch {
+      // Avoid cascading error loops
+    }
+  }
+
+  // --- Settings ---
+  async getSettings(): Promise<StoredSettings> {
+    return (await this.loadState()).settings;
+  }
+
+  async updateSettings(patch: Partial<StoredSettings>): Promise<StoredSettings> {
+    return this.mutate((state) => {
+      state.settings = { ...state.settings, ...patch };
+      return state.settings;
+    });
+  }
+
+  // --- Revoked Tokens ---
+  async isTokenRevoked(jti: string): Promise<boolean> {
+    return (await this.loadState()).revokedTokens.includes(jti);
+  }
+
+  async revokeToken(jti: string): Promise<void> {
+    await this.mutate((state) => {
+      if (!state.revokedTokens.includes(jti)) {
+        state.revokedTokens.push(jti);
+        if (state.revokedTokens.length > 500) {
+          state.revokedTokens = state.revokedTokens.slice(-500);
+        }
+      }
+    });
+  }
+
+  // --- Access Codes ---
+  async findAccessCodeByHash(codeHash: string): Promise<StoredAccessCode | null> {
+    return (await this.loadState()).accessCodes.find((c) => c.codeHash === codeHash) ?? null;
+  }
+
+  async listAccessCodes(): Promise<StoredAccessCode[]> {
+    return [...(await this.loadState()).accessCodes].sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt),
+    );
+  }
+
+  async createAccessCode(input: {
+    codeHash: string;
+    codePreview: string;
+    label: string;
+    maxUses: number;
+    expiresAt: string | null;
+  }): Promise<StoredAccessCode> {
+    const item: StoredAccessCode = {
+      id: crypto.randomUUID(),
+      codeHash: input.codeHash,
+      codePreview: input.codePreview,
+      label: input.label,
+      maxUses: input.maxUses,
+      usesCount: 0,
+      expiresAt: input.expiresAt,
+      isActive: true,
+      createdAt: new Date().toISOString(),
+    };
+    return this.mutate((state) => {
+      state.accessCodes.unshift(item);
+      return item;
+    });
+  }
+
+  async toggleAccessCodeActive(id: string, isActive: boolean): Promise<StoredAccessCode | null> {
+    return this.mutate((state) => {
+      const found = state.accessCodes.find((c) => c.id === id);
+      if (!found) return null;
+      found.isActive = isActive;
+      return found;
+    });
+  }
+
+  async deleteAccessCode(id: string): Promise<boolean> {
+    return this.mutate((state) => {
+      const before = state.accessCodes.length;
+      state.accessCodes = state.accessCodes.filter((c) => c.id !== id);
+      return state.accessCodes.length < before;
+    });
+  }
+
+  // --- Users ---
+  async findUserByEmail(email: string): Promise<StoredUser | null> {
+    const normalized = email.trim().toLowerCase();
+    return (await this.loadState()).users.find((u) => u.email === normalized) ?? null;
+  }
+
+  async findUserById(id: string): Promise<StoredUser | null> {
+    return (await this.loadState()).users.find((u) => u.id === id) ?? null;
+  }
+
+  async findAdminAccount(): Promise<StoredUser | null> {
+    return (await this.loadState()).users.find((u) => u.role === 'admin') ?? null;
+  }
+
+  async createAdminOnce(input: {
+    fullName: string;
+    email: string;
+    phone: string;
+    passwordHash: string;
+  }): Promise<StoredUser> {
+    const normalizedEmail = input.email.trim().toLowerCase();
+    const adminUser: StoredUser = {
+      id: crypto.randomUUID(),
+      fullName: input.fullName.trim(),
+      email: normalizedEmail,
+      phone: input.phone.trim(),
+      passwordHash: input.passwordHash,
+      role: 'admin',
+      accessCodeId: null,
+      selectedSubjectIds: [],
+      subjectsLocked: false,
+      pendingSubjectChangeRequest: null,
+      availableReadingMinutes: 180,
+      preferredReadingTimes: ['16:00', '20:30'],
+      notificationsEnabled: false,
+      recoveryCodeHash: null,
+      recoveryExpiresAt: null,
+      recoveryRequestedAt: null,
+      createdAt: new Date().toISOString(),
+    };
+    return this.mutate((state) => {
+      if (state.users.some((u) => u.role === 'admin')) {
+        throw new StoreError('Administrator account has already been claimed.', 409);
+      }
+      if (state.users.some((u) => u.email === normalizedEmail)) {
+        throw new StoreError('An account with this email already exists.', 409);
+      }
+      state.users.push(adminUser);
+      return adminUser;
+    });
+  }
+
+  async registerStudentWithCode(input: {
+    codeId: string;
+    fullName: string;
+    email: string;
+    phone: string;
+    passwordHash: string;
+  }): Promise<StoredUser> {
+    const normalizedEmail = input.email.trim().toLowerCase();
+    const now = new Date().toISOString();
+
+    return this.mutate((state) => {
+      if (state.users.some((u) => u.email === normalizedEmail)) {
+        throw new StoreError('An account with this email already exists.', 409);
+      }
+      const code = state.accessCodes.find((c) => c.id === input.codeId);
+      if (!code) throw new StoreError('Access code is no longer valid.', 403);
+      if (!code.isActive) throw new StoreError('Access code has been deactivated.', 403);
+      if (code.expiresAt && new Date(code.expiresAt).getTime() <= Date.now()) {
+        throw new StoreError('Access code has expired.', 403);
+      }
+      if (code.usesCount >= code.maxUses) {
+        throw new StoreError('Access code has reached its maximum usage limit.', 403);
+      }
+
+      code.usesCount += 1;
+      const user: StoredUser = {
+        id: crypto.randomUUID(),
+        fullName: input.fullName.trim(),
+        email: normalizedEmail,
+        phone: input.phone.trim(),
+        passwordHash: input.passwordHash,
+        role: 'student',
+        accessCodeId: code.id,
+        selectedSubjectIds: [],
+        subjectsLocked: false,
+        pendingSubjectChangeRequest: null,
+        availableReadingMinutes: 180,
+        preferredReadingTimes: ['16:00', '20:30'],
+        notificationsEnabled: false,
+        recoveryCodeHash: null,
+        recoveryExpiresAt: null,
+        recoveryRequestedAt: null,
+        createdAt: now,
+      };
+      state.users.push(user);
+      return user;
+    });
+  }
+
+  async updateUserRecovery(
+    userId: string,
+    patch: {
+      recoveryCodeHash?: string | null;
+      recoveryExpiresAt?: string | null;
+      recoveryRequestedAt?: string | null;
+      passwordHash?: string;
+    },
+  ): Promise<void> {
+    await this.mutate((state) => {
+      const user = state.users.find((u) => u.id === userId);
+      if (!user) return;
+      if (patch.recoveryCodeHash !== undefined) user.recoveryCodeHash = patch.recoveryCodeHash;
+      if (patch.recoveryExpiresAt !== undefined) user.recoveryExpiresAt = patch.recoveryExpiresAt;
+      if (patch.recoveryRequestedAt !== undefined) user.recoveryRequestedAt = patch.recoveryRequestedAt;
+      if (patch.passwordHash !== undefined) user.passwordHash = patch.passwordHash;
+    });
+  }
+
+  async listStudents(): Promise<StoredUser[]> {
+    return (await this.loadState()).users
+      .filter((u) => u.role === 'student')
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  // --- Subjects & Lessons ---
+  async listSubjects(): Promise<StoredSubject[]> {
+    return [...(await this.loadState()).subjects].sort((a, b) => a.sortOrder - b.sortOrder);
+  }
+
+  async createSubject(input: {
+    name: string;
+    description: string;
+    accentColor: string;
+  }): Promise<StoredSubject> {
+    const slug = input.name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/(^-|-$)/g, '');
+    const subject: StoredSubject = {
+      id: `subj-${slug}-${crypto.randomBytes(2).toString('hex')}`,
+      slug: `${slug}-${crypto.randomBytes(2).toString('hex')}`,
+      name: input.name.trim(),
+      description: input.description.trim(),
+      accentColor: input.accentColor,
+      isCoreCompulsory: false,
+      isEligibleUtme: true,
+      sortOrder: 99,
+    };
+    return this.mutate((state) => {
+      subject.sortOrder = state.subjects.length + 1;
+      state.subjects.push(subject);
+      state.channels.push({
+        id: `chan-${subject.slug}`,
+        slug: subject.slug,
+        name: `${subject.name} Group`,
+        description: `Focused JAMB discussion for ${subject.name}.`,
+        subjectId: subject.id,
+        isGeneral: false,
+      });
+      return subject;
+    });
+  }
+
+  async listLessons(): Promise<StoredLesson[]> {
+    return [...(await this.loadState()).lessons].sort((a, b) => a.sortOrder - b.sortOrder);
+  }
+
+  async createLesson(input: {
+    subjectId: string;
+    topic: string;
+    title: string;
+    summary: string;
+    content: string;
+    materialTitle?: string;
+    materialUrl?: string;
+    durationMinutes: number;
+  }): Promise<StoredLesson> {
+    const lesson: StoredLesson = {
+      id: crypto.randomUUID(),
+      subjectId: input.subjectId,
+      topic: input.topic.trim(),
+      title: input.title.trim(),
+      summary: input.summary.trim(),
+      content: input.content.trim(),
+      materialTitle: input.materialTitle?.trim() || undefined,
+      materialUrl: input.materialUrl?.trim() || undefined,
+      durationMinutes: input.durationMinutes,
+      sortOrder: 99,
+      createdAt: new Date().toISOString(),
+    };
+    return this.mutate((state) => {
+      lesson.sortOrder = state.lessons.filter((l) => l.subjectId === input.subjectId).length + 1;
+      state.lessons.push(lesson);
+      return lesson;
+    });
+  }
+
+  async deleteLesson(id: string): Promise<boolean> {
+    return this.mutate((state) => {
+      const before = state.lessons.length;
+      state.lessons = state.lessons.filter((l) => l.id !== id);
+      state.lessonProgress = state.lessonProgress.filter((p) => p.lessonId !== id);
+      return state.lessons.length < before;
+    });
+  }
+
+  async getCompletedLessonIds(userId: string): Promise<string[]> {
+    return (await this.loadState()).lessonProgress
+      .filter((p) => p.userId === userId)
+      .map((p) => p.lessonId);
+  }
+
+  async getAllLessonProgress(): Promise<Array<{ userId: string; lessonId: string }>> {
+    return (await this.loadState()).lessonProgress.map((p) => ({
+      userId: p.userId,
+      lessonId: p.lessonId,
+    }));
+  }
+
+  async toggleLessonComplete(userId: string, lessonId: string): Promise<boolean> {
+    return this.mutate((state) => {
+      const idx = state.lessonProgress.findIndex(
+        (p) => p.userId === userId && p.lessonId === lessonId,
+      );
+      if (idx >= 0) {
+        state.lessonProgress.splice(idx, 1);
+        return false;
+      }
+      state.lessonProgress.push({
+        userId,
+        lessonId,
+        completedAt: new Date().toISOString(),
+      });
+      return true;
+    });
+  }
+
+  // --- Quizzes & CBT ---
+  async listQuizzes(): Promise<StoredQuiz[]> {
+    return (await this.loadState()).quizzes;
+  }
+
+  async listQuizQuestions(quizId?: string): Promise<StoredQuizQuestion[]> {
+    const state = await this.loadState();
+    const list = quizId
+      ? state.quizQuestions.filter((q) => q.quizId === quizId)
+      : state.quizQuestions;
+    return [...list].sort((a, b) => a.sortOrder - b.sortOrder);
+  }
+
+  async createQuiz(input: {
+    subjectId: string;
+    title: string;
+    description: string;
+    durationMinutes: number;
+    isCbt: boolean;
+  }): Promise<StoredQuiz> {
+    const quiz: StoredQuiz = {
+      id: crypto.randomUUID(),
+      subjectId: input.subjectId,
+      title: input.title.trim(),
+      description: input.description.trim(),
+      durationMinutes: input.durationMinutes,
+      isCbt: input.isCbt,
+      createdAt: new Date().toISOString(),
+    };
+    return this.mutate((state) => {
+      state.quizzes.unshift(quiz);
+      return quiz;
+    });
+  }
+
+  async addQuizQuestion(input: {
+    quizId: string;
+    questionText: string;
+    options: [string, string, string, string];
+    correctIndex: number;
+    explanation: string;
+  }): Promise<StoredQuizQuestion> {
+    const question: StoredQuizQuestion = {
+      id: crypto.randomUUID(),
+      quizId: input.quizId,
+      questionText: input.questionText.trim(),
+      options: input.options,
+      correctIndex: input.correctIndex,
+      explanation: input.explanation.trim(),
+      sortOrder: 99,
+    };
+    return this.mutate((state) => {
+      question.sortOrder = state.quizQuestions.filter((q) => q.quizId === input.quizId).length + 1;
+      state.quizQuestions.push(question);
+      return question;
+    });
+  }
+
+  async deleteQuiz(id: string): Promise<boolean> {
+    return this.mutate((state) => {
+      const before = state.quizzes.length;
+      state.quizzes = state.quizzes.filter((q) => q.id !== id);
+      state.quizQuestions = state.quizQuestions.filter((qq) => qq.quizId !== id);
+      return state.quizzes.length < before;
+    });
+  }
+
+  async saveQuizAttempt(
+    attempt: Omit<StoredQuizAttempt, 'id' | 'completedAt'>,
+  ): Promise<StoredQuizAttempt> {
+    const record: StoredQuizAttempt = {
+      ...attempt,
+      id: crypto.randomUUID(),
+      completedAt: new Date().toISOString(),
+    };
+    return this.mutate((state) => {
+      state.quizAttempts.unshift(record);
+      return record;
+    });
+  }
+
+  async listQuizAttempts(userId?: string): Promise<StoredQuizAttempt[]> {
+    const state = await this.loadState();
+    const rows = userId
+      ? state.quizAttempts.filter((a) => a.userId === userId)
+      : state.quizAttempts;
+    return [...rows].sort((a, b) => b.completedAt.localeCompare(a.completedAt));
+  }
+
+  // --- Community & Announcements ---
+  async listChannels(): Promise<StoredChannel[]> {
+    return (await this.loadState()).channels;
+  }
+
+  async listMessages(channelId: string): Promise<StoredMessage[]> {
+    return (await this.loadState()).messages
+      .filter((m) => m.channelId === channelId)
+      .sort((a, b) => a.createdAt.localeCompare(a.createdAt))
+      .slice(-150);
+  }
+
+  async createMessage(input: {
+    channelId: string;
+    userId: string;
+    authorName: string;
+    authorRole: 'student' | 'admin';
+    content: string;
+  }): Promise<StoredMessage> {
+    const msg: StoredMessage = {
+      id: crypto.randomUUID(),
+      channelId: input.channelId,
+      userId: input.userId,
+      authorName: input.authorName,
+      authorRole: input.authorRole,
+      content: input.content.trim(),
+      isPinned: false,
+      createdAt: new Date().toISOString(),
+    };
+    return this.mutate((state) => {
+      state.messages.push(msg);
+      return msg;
+    });
+  }
+
+  async deleteMessage(messageId: string): Promise<boolean> {
+    return this.mutate((state) => {
+      const before = state.messages.length;
+      state.messages = state.messages.filter((m) => m.id !== messageId);
+      return state.messages.length < before;
+    });
+  }
+
+  async togglePinMessage(messageId: string): Promise<StoredMessage | null> {
+    return this.mutate((state) => {
+      const msg = state.messages.find((m) => m.id === messageId);
+      if (!msg) return null;
+      msg.isPinned = !msg.isPinned;
+      return msg;
+    });
+  }
+
+  async listAnnouncements(): Promise<StoredAnnouncement[]> {
+    return [...(await this.loadState()).announcements].sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt),
+    );
+  }
+
+  async createAnnouncement(input: {
+    title: string;
+    body: string;
+    authorName: string;
+  }): Promise<StoredAnnouncement> {
+    const ann: StoredAnnouncement = {
+      id: crypto.randomUUID(),
+      title: input.title.trim(),
+      body: input.body.trim(),
+      authorName: input.authorName,
+      createdAt: new Date().toISOString(),
+    };
+    return this.mutate((state) => {
+      state.announcements.unshift(ann);
+      state.notifications.unshift({
+        id: crypto.randomUUID(),
+        userId: 'all',
+        type: 'announcement',
+        title: ann.title,
+        body: ann.body,
+        readByUserIds: [],
+        createdAt: ann.createdAt,
+      });
+      return ann;
+    });
+  }
+
+  async deleteAnnouncement(id: string): Promise<boolean> {
+    return this.mutate((state) => {
+      const before = state.announcements.length;
+      state.announcements = state.announcements.filter((a) => a.id !== id);
+      return state.announcements.length < before;
+    });
+  }
+}

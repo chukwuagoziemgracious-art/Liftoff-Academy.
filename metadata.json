@@ -1,0 +1,6 @@
+{
+  "name": "LiftOff Academy",
+  "description": "JAMB preparation learning platform powered by The Abbason Hub featuring lessons, CBT practice, subject communities, and access-code onboarding.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

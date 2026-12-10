@@ -1,0 +1,569 @@
+import {
+  AlertCircle,
+  Bookmark,
+  BookOpen,
+  CheckCircle2,
+  Download,
+  FileText,
+  Headphones,
+  Layers,
+  MapPin,
+  Sparkles,
+  StickyNote,
+  Users,
+  VolumeX,
+} from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ApiError, apiRequest } from '../lib/api';
+import {
+  downloadOfflineBundle,
+  getOfflineBundle,
+  queueOfflineAction,
+} from '../lib/offlineDb';
+import type { NovelReaderProgress, PrescribedNovel } from '../types/app';
+
+export function NovelStudySection({
+  selectedSubjectIds,
+  onLaunchNovelDrill,
+  onQueuedOfflineAction,
+}: {
+  selectedSubjectIds: string[];
+  onLaunchNovelDrill: () => void;
+  onQueuedOfflineAction: () => Promise<void>;
+}) {
+  const [novel, setNovel] = useState<PrescribedNovel | null>(null);
+  const [progress, setProgress] = useState<NovelReaderProgress>({
+    lastChapterId: null,
+    scrollPercent: 0,
+    bookmarkedChapterIds: [],
+    notesByChapter: {},
+    updatedAt: '',
+  });
+  const [novelQuestionCount, setNovelQuestionCount] = useState(0);
+  const [activeTab, setActiveTab] = useState<'reader' | 'characters' | 'themes' | 'settings'>('reader');
+  const [activeChapterId, setActiveChapterId] = useState<string | null>(null);
+  const [fontSize, setFontSize] = useState<'sm' | 'md' | 'lg'>('md');
+  const [sepiaMode, setSepiaMode] = useState(false);
+  const [noteDraft, setNoteDraft] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [savingNote, setSavingNote] = useState(false);
+  const [statusNotice, setStatusNotice] = useState('');
+  const [offlineCached, setOfflineCached] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  const readerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      setLoading(true);
+      try {
+        const res = await apiRequest<{
+          novel: PrescribedNovel;
+          progress: NovelReaderProgress;
+          novelQuestionCount: number;
+        }>('/api/novel');
+        if (!active) return;
+        setNovel(res.novel);
+        setProgress(res.progress);
+        setNovelQuestionCount(res.novelQuestionCount);
+        const initialChId =
+          res.progress.lastChapterId ?? res.novel.chapters[0]?.id ?? null;
+        setActiveChapterId(initialChId);
+        if (initialChId) {
+          setNoteDraft(res.progress.notesByChapter[initialChId] ?? '');
+        }
+        const cached = await getOfflineBundle();
+        if (active && cached?.prescribedNovel) {
+          setOfflineCached(true);
+        }
+      } catch (err) {
+        const cached = await getOfflineBundle();
+        if (active && cached?.prescribedNovel) {
+          setNovel(cached.prescribedNovel);
+          const firstId = cached.prescribedNovel.chapters[0]?.id ?? null;
+          setActiveChapterId(firstId);
+          setOfflineCached(true);
+          setStatusNotice('Viewing downloaded offline novel guide.');
+        } else if (active && err instanceof ApiError) {
+          setStatusNotice(err.message);
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    void load();
+    return () => {
+      active = false;
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
+
+  const currentChapter =
+    novel?.chapters.find((c) => c.id === activeChapterId) ?? novel?.chapters[0] ?? null;
+
+  const persistProgress = async (next: NovelReaderProgress) => {
+    setProgress(next);
+    try {
+      await apiRequest('/api/novel/progress', {
+        method: 'POST',
+        body: next,
+      });
+    } catch {
+      await queueOfflineAction({
+        type: 'novel_progress',
+        lastChapterId: next.lastChapterId,
+        scrollPercent: next.scrollPercent,
+        bookmarkedChapterIds: next.bookmarkedChapterIds,
+        notesByChapter: next.notesByChapter,
+      });
+      await onQueuedOfflineAction();
+      setStatusNotice('Saved offline — progress and notes will sync when reconnected.');
+    }
+  };
+
+  const handleSelectChapter = (chapterId: string) => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      setSpeaking(false);
+    }
+    setActiveChapterId(chapterId);
+    setNoteDraft(progress.notesByChapter[chapterId] ?? '');
+    void persistProgress({
+      ...progress,
+      lastChapterId: chapterId,
+      updatedAt: new Date().toISOString(),
+    });
+  };
+
+  const handleToggleBookmark = () => {
+    if (!currentChapter) return;
+    const exists = progress.bookmarkedChapterIds.includes(currentChapter.id);
+    const nextBookmarks = exists
+      ? progress.bookmarkedChapterIds.filter((id) => id !== currentChapter.id)
+      : [...progress.bookmarkedChapterIds, currentChapter.id];
+    void persistProgress({
+      ...progress,
+      bookmarkedChapterIds: nextBookmarks,
+      updatedAt: new Date().toISOString(),
+    });
+  };
+
+  const handleSaveNote = async () => {
+    if (!currentChapter) return;
+    setSavingNote(true);
+    const next: NovelReaderProgress = {
+      ...progress,
+      lastChapterId: currentChapter.id,
+      notesByChapter: {
+        ...progress.notesByChapter,
+        [currentChapter.id]: noteDraft,
+      },
+      updatedAt: new Date().toISOString(),
+    };
+    await persistProgress(next);
+    setSavingNote(false);
+    setStatusNotice('Chapter study note saved.');
+  };
+
+  const handleDownloadOffline = async () => {
+    try {
+      await downloadOfflineBundle(selectedSubjectIds);
+      setOfflineCached(true);
+      setStatusNotice('Novel study guide and your subject pack saved for offline reading.');
+    } catch (err) {
+      setStatusNotice(err instanceof Error ? err.message : 'Unable to cache offline pack.');
+    }
+  };
+
+  const toggleReadAloud = () => {
+    if (!currentChapter || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      setStatusNotice('Audio read-aloud is not supported in this browser.');
+      return;
+    }
+    if (speaking) {
+      window.speechSynthesis.cancel();
+      setSpeaking(false);
+      return;
+    }
+    const textToRead = `${currentChapter.title}. ${currentChapter.summary ? `${currentChapter.summary}. ` : ''}${currentChapter.content}`;
+    const utter = new SpeechSynthesisUtterance(textToRead.slice(0, 6000));
+    utter.rate = 0.95;
+    utter.onend = () => setSpeaking(false);
+    utter.onerror = () => setSpeaking(false);
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(utter);
+    setSpeaking(true);
+  };
+
+  if (loading) {
+    return (
+      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+        Loading 2027 Prescribed Use of English Novel (*Wounds to Wings*)...
+      </div>
+    );
+  }
+
+  if (!novel) {
+    return (
+      <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-sm text-rose-800">
+        {statusNotice || 'Prescribed novel data is unavailable.'}
+      </div>
+    );
+  }
+
+  const fontSizeClass =
+    fontSize === 'sm' ? 'text-sm leading-relaxed' : fontSize === 'lg' ? 'text-lg leading-loose' : 'text-base leading-relaxed';
+
+  return (
+    <div className="space-y-5">
+      {/* Header Banner */}
+      <div className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-950 via-emerald-900 to-teal-900 p-5 text-white shadow-sm">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
+              {novel.examScope || `${novel.examYear} UTME`} · Compulsory Use of English Text
+            </p>
+            <h1 className="mt-1 text-2xl font-extrabold tracking-tight">{novel.title}</h1>
+            <p className="text-sm text-emerald-100">by {novel.author}</p>
+            <p className="mt-2 max-w-3xl text-xs leading-relaxed text-emerald-100/90">
+              {novel.officialSummary || novel.importNotice}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={handleDownloadOffline}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-emerald-400/40 bg-emerald-800/70 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+            >
+              {offlineCached ? <CheckCircle2 className="h-4 w-4 text-emerald-300" /> : <Download className="h-4 w-4" />}
+              {offlineCached ? 'Saved Offline' : 'Save Offline'}
+            </button>
+            <button
+              type="button"
+              onClick={onLaunchNovelDrill}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-amber-400 px-4 py-2 text-xs font-extrabold text-slate-950 hover:bg-amber-300"
+            >
+              <Sparkles className="h-4 w-4" />
+              Novel CBT Drill ({novelQuestionCount > 0 ? `${novelQuestionCount} Qs` : 'Practice'})
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Honest Copyright & Text Import Notice */}
+      {!novel.hasAuthorizedFullText && (
+        <div className="flex items-start gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950">
+          <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
+          <div className="space-y-1">
+            <p className="font-bold">Full Novel Text Awaiting Authorized Upload</p>
+            <p className="leading-relaxed">
+              {novel.sourceNotice || novel.importNotice} LiftOff Academy never fabricates copyrighted chapters. Use the Character Guide, Themes, Settings, and Use of English Mock Prep below, or ask your Administrator to import an authorized copy in the Admin Console &rarr; Prescribed Novel tab.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {statusNotice && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-900">
+          {statusNotice}
+        </div>
+      )}
+
+      {/* Sub-navigation Tabs */}
+      <div className="flex flex-wrap gap-2">
+        {[
+          { id: 'reader', label: `Chapter Reader (${novel.chapters.length})`, icon: BookOpen },
+          { id: 'characters', label: 'Characters', icon: Users },
+          { id: 'themes', label: 'Core Themes', icon: Layers },
+          { id: 'settings', label: 'Settings & Exam Blueprint', icon: MapPin },
+        ].map((tab) => {
+          const Icon = tab.icon;
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id as typeof activeTab)}
+              className={`inline-flex min-h-[42px] items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                active
+                  ? 'bg-emerald-700 text-white shadow-xs'
+                  : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* READER TAB */}
+      {activeTab === 'reader' && (
+        <div className="grid gap-5 lg:grid-cols-[280px_1fr]">
+          {/* Chapter List */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-4">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              Chapters ({novel.chapters.length})
+            </h2>
+            {novel.chapters.length === 0 ? (
+              <p className="mt-3 text-xs leading-relaxed text-slate-500">
+                No chapters imported yet. Once the administrator pastes or uploads an authorized copy of <em>Wounds to Wings</em>, chapters, summaries, audio read-aloud, and personal notes will appear here.
+              </p>
+            ) : (
+              <div className="mt-3 space-y-1.5">
+                {novel.chapters.map((ch) => {
+                  const isActive = currentChapter?.id === ch.id;
+                  const isBookmarked = progress.bookmarkedChapterIds.includes(ch.id);
+                  return (
+                    <button
+                      key={ch.id}
+                      type="button"
+                      onClick={() => handleSelectChapter(ch.id)}
+                      className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-xs transition ${
+                        isActive
+                          ? 'bg-emerald-50 font-bold text-emerald-900 ring-1 ring-emerald-200'
+                          : 'text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span className="line-clamp-2">
+                        Ch. {ch.chapterNumber}: {ch.title}
+                      </span>
+                      {isBookmarked && <Bookmark className="h-3.5 w-3.5 shrink-0 fill-amber-500 text-amber-500" />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Reading Pane */}
+          <div className="space-y-4">
+            {currentChapter ? (
+              <>
+                <div
+                  className={`rounded-2xl border p-5 transition ${
+                    sepiaMode
+                      ? 'border-amber-200 bg-[#fbf5e6] text-stone-900'
+                      : 'border-slate-200 bg-white text-slate-900'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/70 pb-3">
+                    <div>
+                      <span className="font-mono text-[11px] font-semibold uppercase text-emerald-700">
+                        Chapter {currentChapter.chapterNumber} ·{' '}
+                        {currentChapter.verificationStatus === 'verified'
+                          ? 'Admin Verified'
+                          : 'Needs Review'}
+                      </span>
+                      <h2 className="text-lg font-extrabold">{currentChapter.title}</h2>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFontSize((f) => (f === 'sm' ? 'md' : f === 'md' ? 'lg' : 'sm'))
+                        }
+                        className="rounded-lg border border-slate-200 bg-white/80 px-2.5 py-1.5 text-xs font-bold text-slate-700"
+                        title="Cycle font size"
+                      >
+                        Aa ({fontSize.toUpperCase()})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSepiaMode((s) => !s)}
+                        className="rounded-lg border border-slate-200 bg-white/80 px-2.5 py-1.5 text-xs font-bold text-slate-700"
+                      >
+                        {sepiaMode ? 'Light' : 'Sepia'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleToggleBookmark}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white/80 px-2.5 py-1.5 text-xs font-bold text-slate-700"
+                      >
+                        <Bookmark
+                          className={`h-3.5 w-3.5 ${
+                            progress.bookmarkedChapterIds.includes(currentChapter.id)
+                              ? 'fill-amber-500 text-amber-500'
+                              : ''
+                          }`}
+                        />
+                        Save
+                      </button>
+                      <button
+                        type="button"
+                        onClick={toggleReadAloud}
+                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-800"
+                      >
+                        {speaking ? <VolumeX className="h-3.5 w-3.5" /> : <Headphones className="h-3.5 w-3.5" />}
+                        {speaking ? 'Stop Audio' : 'Listen'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {currentChapter.audioUrl && (
+                    <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+                      <audio controls preload="none" src={currentChapter.audioUrl} className="w-full" />
+                    </div>
+                  )}
+
+                  {currentChapter.summary && (
+                    <div className="mt-4 rounded-xl border border-emerald-200/70 bg-emerald-50/70 p-3.5 text-xs text-slate-800">
+                      <p className="font-bold text-emerald-900">Chapter Study Summary</p>
+                      <p className="mt-1 leading-relaxed">{currentChapter.summary}</p>
+                    </div>
+                  )}
+
+                  <div
+                    ref={readerRef}
+                    className={`mt-4 max-h-[480px] space-y-4 overflow-y-auto pr-2 whitespace-pre-wrap ${fontSizeClass}`}
+                    onScroll={(e) => {
+                      const el = e.currentTarget;
+                      const maxScroll = el.scrollHeight - el.clientHeight;
+                      if (maxScroll > 0) {
+                        const pct = Math.round((el.scrollTop / maxScroll) * 100);
+                        if (Math.abs(pct - progress.scrollPercent) >= 15) {
+                          setProgress((prev) => ({ ...prev, scrollPercent: pct }));
+                        }
+                      }
+                    }}
+                  >
+                    {currentChapter.content}
+                  </div>
+
+                  {(currentChapter.keyEvents.length > 0 || currentChapter.examFocusNotes) && (
+                    <div className="mt-5 grid gap-3 border-t border-slate-200 pt-4 sm:grid-cols-2">
+                      {currentChapter.keyEvents.length > 0 && (
+                        <div className="rounded-xl bg-slate-50 p-3 text-xs">
+                          <p className="font-bold text-slate-900">Key Plot Events</p>
+                          <ul className="mt-1.5 list-disc space-y-1 pl-4 text-slate-700">
+                            {currentChapter.keyEvents.map((ev, idx) => (
+                              <li key={idx}>{ev}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                      {currentChapter.examFocusNotes && (
+                        <div className="rounded-xl bg-amber-50 p-3 text-xs">
+                          <p className="font-bold text-amber-900">UTME Exam Focus</p>
+                          <p className="mt-1.5 leading-relaxed text-slate-700">
+                            {currentChapter.examFocusNotes}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Personal Study Notes */}
+                <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                  <div className="flex items-center justify-between">
+                    <p className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
+                      <StickyNote className="h-4 w-4 text-emerald-700" />
+                      My Personal Notes — {currentChapter.title}
+                    </p>
+                    <button
+                      type="button"
+                      disabled={savingNote}
+                      onClick={handleSaveNote}
+                      className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
+                    >
+                      {savingNote ? 'Saving...' : 'Save Note'}
+                    </button>
+                  </div>
+                  <textarea
+                    rows={3}
+                    value={noteDraft}
+                    onChange={(e) => setNoteDraft(e.target.value)}
+                    placeholder="Write character motivations, key turning points, or memory cues for this chapter..."
+                    className="mt-2.5 w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-800 outline-none focus:border-emerald-500 focus:bg-white"
+                  />
+                </div>
+              </>
+            ) : (
+              <div className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-600">
+                <div className="flex items-center gap-2 font-bold text-slate-900">
+                  <FileText className="h-5 w-5 text-emerald-700" />
+                  Official UTME Reading Text Overview
+                </div>
+                <p className="mt-2 text-xs leading-relaxed">
+                  JAMB assigns <strong>10 of the 60 Use of English questions</strong> in UTME specifically to the prescribed prose text (<em>{novel.title}</em> by {novel.author}). Review the Characters, Core Themes, and Exam Blueprint tabs right now, and check back once authorized chapter copies are imported.
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* CHARACTERS TAB */}
+      {activeTab === 'characters' && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          {novel.characters.length === 0 ? (
+            <div className="sm:col-span-2 rounded-2xl border border-slate-200 bg-white p-6 text-xs text-slate-500">
+              Character profiles populate automatically as authorized chapters are imported or edited in Admin Console &rarr; Prescribed Novel.
+            </div>
+          ) : (
+            novel.characters.map((c, idx) => (
+              <div key={c.id || idx} className="rounded-2xl border border-slate-200 bg-white p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-slate-900">{c.name}</h3>
+                  <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                    {c.role}
+                  </span>
+                </div>
+                <p className="mt-2 text-xs leading-relaxed text-slate-600">{c.traits}</p>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* THEMES TAB */}
+      {activeTab === 'themes' && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          {novel.coreThemes.length === 0 ? (
+            <div className="sm:col-span-2 rounded-2xl border border-slate-200 bg-white p-6 text-xs text-slate-500">
+              Core themes populate when authorized chapter guides or metadata are imported by the administrator.
+            </div>
+          ) : (
+            novel.coreThemes.map((t, idx) => (
+              <div key={idx} className="rounded-2xl border border-slate-200 bg-white p-4">
+                <h3 className="text-sm font-bold text-emerald-900">{t.title}</h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
+                  {t.explanation || t.description}
+                </p>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* SETTINGS & EXAM BLUEPRINT TAB */}
+      {activeTab === 'settings' && (
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5">
+            <h3 className="text-sm font-bold text-slate-900">UTME Use of English Question Split</h3>
+            <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
+              In LiftOff Academy Weekly Mock Exams, Use of English (60 questions) automatically reserves{' '}
+              <strong>10 questions</strong> for <em>Wounds to Wings</em> once approved novel questions are present in the bank, alongside Comprehension/Cloze, Lexis &amp; Structure, and Oral Forms.
+            </p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {novel.settingsList.map((s, idx) => {
+              const title = typeof s === 'string' ? s : s.place;
+              const detail = typeof s === 'string' ? '' : s.significance;
+              return (
+                <div key={idx} className="rounded-2xl border border-slate-200 bg-white p-4">
+                  <h3 className="text-sm font-bold text-slate-900">{title}</h3>
+                  {detail && <p className="mt-1 text-xs text-slate-600">{detail}</p>}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

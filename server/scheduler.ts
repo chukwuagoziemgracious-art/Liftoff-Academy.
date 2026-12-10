@@ -1,0 +1,478 @@
+import crypto from 'node:crypto';
+import {
+  generateCooperativeAssignmentQuestions,
+  generateCooperativeTutorialOpening,
+  getAiAvailability,
+} from './ai.ts';
+import {
+  addDaysToDateKey,
+  finalizeStaleReadingSessions,
+  getLagosClock,
+  getSaturdayWeekKey,
+  getTimetableForDay,
+  gradeMockAttempt,
+  pushNotification,
+  recordQuestionOutcomesForUser,
+} from './logic.ts';
+import type { LiftOffStore } from './store.ts';
+import type { StoredTutorialSession } from './seed.ts';
+
+let schedulerTimer: ReturnType<typeof setInterval> | null = null;
+let isTickRunning = false;
+
+export async function runScheduledTick(store: LiftOffStore) {
+  if (isTickRunning) return;
+  isTickRunning = true;
+
+  try {
+    const clock = getLagosClock();
+    const state = await store.loadState();
+    const slot = getTimetableForDay(clock.dayOfWeekIndex);
+    const tickActions: string[] = [];
+
+    const hasDedupeKey = (dedupeKey: string) =>
+      state.notifications.some((n) => n.dedupeKey === dedupeKey);
+
+    // 0. Close stale unclosed reading sessions from prior days cleanly
+    const hasStaleReading = state.readingSessions.some(
+      (s) => !s.isCompleted && s.dateKey < clock.dateKey,
+    );
+    if (hasStaleReading) {
+      const closedCount = await store.mutate((draft) =>
+        finalizeStaleReadingSessions(draft, undefined, clock.dateKey),
+      );
+      if (closedCount > 0) {
+        tickActions.push(`Finalized ${closedCount} prior-day reading session(s)`);
+      }
+    }
+
+    // 1. Sunday Rule: No academic schedules, assignments, quizzes, or mocks on Sunday
+    if (clock.dayOfWeekIndex === 0) {
+      const dedupeKey = `sunday:${clock.dateKey}`;
+      if (!hasDedupeKey(dedupeKey)) {
+        await store.mutate((draft) => {
+          const added = pushNotification(draft, {
+            userId: 'all',
+            type: 'system',
+            title: 'Sunday Reflection & Rest Day',
+            body: 'There are no academic lessons, reading targets, or exams today. Open LiftOff Academy to read today’s Sunday Bible passage.',
+            dedupeKey,
+          });
+          if (added) {
+            draft.schedulerRuns.unshift({
+              id: crypto.randomUUID(),
+              taskName: 'sunday_rest_notice',
+              status: 'ok',
+              message: `Published Sunday reflection notice (${clock.dateKey})`,
+              ranAt: new Date().toISOString(),
+            });
+            draft.schedulerRuns = draft.schedulerRuns.slice(0, 40);
+          }
+        });
+        tickActions.push('Sunday reflection notification');
+      }
+    }
+
+    // 2. Monday–Saturday 8:00 PM Cooperative AI Tutorial Launch
+    if (!slot.isSunday && slot.subjectId && state.settings.cooperativeTutorialsEnabled && clock.hour >= 20) {
+      const existing = state.tutorialSessions.find((t) => t.dateKey === clock.dateKey);
+      if (!existing) {
+        const subjectTopics = state.syllabusTopics.filter((t) => t.subjectId === slot.subjectId);
+        const dayIndexPick = Number(clock.dateKey.replace(/-/g, '')) % Math.max(1, subjectTopics.length);
+        const chosenTopic = subjectTopics[dayIndexPick];
+        const topicTitle = chosenTopic?.title ?? `${slot.subjectName} UTME Core Review`;
+        const subtopics = chosenTopic?.subtopics ?? ['Core UTME Principles', 'Worked Examples'];
+
+        const aiResult = await generateCooperativeTutorialOpening({
+          aiTutorEnabled: state.settings.aiTutorEnabled,
+          subjectName: slot.subjectName,
+          topicTitle,
+          subtopics,
+        });
+
+        await store.mutate(async (draft) => {
+          if (draft.tutorialSessions.some((t) => t.dateKey === clock.dateKey)) return;
+
+          const tutorialId = crypto.randomUUID();
+          const session: StoredTutorialSession = aiResult.ok
+            ? {
+                id: tutorialId,
+                dateKey: clock.dateKey,
+                dayOfWeek: slot.dayName,
+                subjectId: slot.subjectId!,
+                subjectName: slot.subjectName,
+                topicTitle,
+                status: 'live',
+                statusNote: 'Live 8:00 PM Cooperative AI Tutorial Session',
+                messages: [
+                  {
+                    id: crypto.randomUUID(),
+                    authorName: 'LiftOff AI Tutor',
+                    authorRole: 'ai',
+                    stageTag: 'Introduction & Explanation',
+                    content: aiResult.text,
+                    createdAt: new Date().toISOString(),
+                  },
+                ],
+                assignmentId: null,
+                startedAt: new Date().toISOString(),
+              }
+            : {
+                id: tutorialId,
+                dateKey: clock.dateKey,
+                dayOfWeek: slot.dayName,
+                subjectId: slot.subjectId!,
+                subjectName: slot.subjectName,
+                topicTitle,
+                status: 'ai_unavailable',
+                statusNote: aiResult.status.message,
+                messages: [
+                  {
+                    id: crypto.randomUUID(),
+                    authorName: 'LiftOff System Notice',
+                    authorRole: 'admin',
+                    stageTag: 'Service Notice',
+                    content: `Tonight's 8:00 PM ${slot.subjectName} AI-led tutorial could not start automatically: ${aiResult.status.message}`,
+                    createdAt: new Date().toISOString(),
+                  },
+                ],
+                assignmentId: null,
+                startedAt: new Date().toISOString(),
+              };
+
+          draft.tutorialSessions.unshift(session);
+
+          pushNotification(draft, {
+            userId: 'all',
+            type: 'tutorial',
+            title: aiResult.ok
+              ? `8:00 PM Tutorial Live: ${slot.subjectName}`
+              : `8:00 PM ${slot.subjectName} Tutorial Notice`,
+            body: aiResult.ok
+              ? `Join the interactive cooperative lesson on "${topicTitle}" now.`
+              : aiResult.status.message,
+            dedupeKey: `tut:${clock.dateKey}`,
+          });
+
+          // Auto-generate & auto-publish daily assignment (admin can edit/unpublish anytime)
+          if (aiResult.ok) {
+            const assignGen = await generateCooperativeAssignmentQuestions({
+              aiTutorEnabled: draft.settings.aiTutorEnabled,
+              subjectName: slot.subjectName,
+              topicTitle,
+            });
+            if (assignGen.ok) {
+              const dueDaysOffset = clock.dayOfWeekIndex === 6 ? 2 : 1;
+              const dueDateKey = addDaysToDateKey(clock.dateKey, dueDaysOffset);
+              const assignmentId = crypto.randomUUID();
+              session.assignmentId = assignmentId;
+              draft.assignments.unshift({
+                id: assignmentId,
+                tutorialId,
+                subjectId: slot.subjectId!,
+                subjectName: slot.subjectName,
+                title: `${slot.subjectName}: ${topicTitle} — Daily Assignment`,
+                dueAt: `${dueDateKey}T12:00:00+01:00`,
+                reviewStatus: 'approved_published',
+                questions: assignGen.questions.map((q) => ({
+                  id: crypto.randomUUID(),
+                  ...q,
+                })),
+                submissions: [],
+                createdAt: new Date().toISOString(),
+              });
+            }
+          }
+
+          draft.schedulerRuns.unshift({
+            id: crypto.randomUUID(),
+            taskName: 'cooperative_tutorial_launch',
+            status: aiResult.ok ? 'ok' : 'caught_up',
+            message: aiResult.ok
+              ? `Launched 8 PM ${slot.subjectName} tutorial (${topicTitle})`
+              : `Tutorial notice created: ${aiResult.status.reason}`,
+            ranAt: new Date().toISOString(),
+          });
+          draft.schedulerRuns = draft.schedulerRuns.slice(0, 40);
+        });
+        tickActions.push(`Cooperative tutorial (${slot.subjectName})`);
+      }
+    }
+
+    // 3. Reminder 30 minutes before 8 PM tutorial (Mon–Sat)
+    if (!slot.isSunday && clock.hour === 19 && clock.minute >= 30) {
+      const dedupeKey = `tut-rem:${clock.dateKey}`;
+      if (!hasDedupeKey(dedupeKey)) {
+        await store.mutate((draft) => {
+          pushNotification(draft, {
+            userId: 'all',
+            type: 'tutorial',
+            title: `Upcoming 8:00 PM Tutorial: ${slot.subjectName}`,
+            body: `Tonight's cooperative tutorial begins at 8:00 PM WAT. Open the Cooperative Tutorials tab to join.`,
+            dedupeKey,
+          });
+        });
+        tickActions.push('Pre-tutorial reminder');
+      }
+    }
+
+    // 4. Saturday Weekly Mock Exam Notifications & 6:00 PM Window Close (including Sunday/weekday catchup if server missed 6 PM Saturday)
+    const currentWeekKey = getSaturdayWeekKey(clock);
+    if (clock.dayOfWeekIndex === 6) {
+      if (clock.hour >= 8 && clock.hour < 18) {
+        const dedupeKey = `mock-open:${currentWeekKey}`;
+        if (!hasDedupeKey(dedupeKey)) {
+          await store.mutate((draft) => {
+            pushNotification(draft, {
+              userId: 'all',
+              type: 'mock_exam',
+              title: 'Weekly Mock Exam is Open (8 AM – 6 PM)',
+              body: 'Begin your 120-minute JAMB CBT mock examination before 6:00 PM today.',
+              dedupeKey,
+            });
+          });
+          tickActions.push('Saturday mock open notice');
+        }
+      }
+
+      if (clock.hour >= 18) {
+        const existingLb = state.weeklyLeaderboards.find((lb) => lb.weekKey === currentWeekKey);
+        if (!existingLb || !existingLb.isPublished) {
+          await closeWeekMockWindow(store, currentWeekKey, false);
+          tickActions.push(`Closed Saturday mock (${currentWeekKey})`);
+        }
+      }
+    } else {
+      // Catch up any previous week that has unpublished in_progress mock attempts if server restarted past 6 PM Saturday
+      const pastOpenWeekKeys = Array.from(
+        new Set(
+          state.mockAttempts
+            .filter((a) => a.status === 'in_progress' && a.weekKey < clock.dateKey)
+            .map((a) => a.weekKey),
+        ),
+      );
+      for (const missedWeek of pastOpenWeekKeys) {
+        await closeWeekMockWindow(store, missedWeek, true);
+        tickActions.push(`Catchup closed mock (${missedWeek})`);
+      }
+    }
+
+    // 5. Preferred Reading Time Reminders (Mon–Sat) — check in-memory BEFORE calling store.mutate!
+    if (clock.dayOfWeekIndex !== 0) {
+      const currentHHMM = `${String(clock.hour).padStart(2, '0')}:${String(clock.minute).padStart(2, '0')}`;
+      const usersDueReminder = state.users.filter(
+        (u) =>
+          u.role === 'student' &&
+          u.preferredReadingTimes.includes(currentHHMM) &&
+          !hasDedupeKey(`read:${u.id}:${clock.dateKey}:${currentHHMM}`),
+      );
+
+      if (usersDueReminder.length > 0) {
+        await store.mutate((draft) => {
+          for (const u of usersDueReminder) {
+            pushNotification(draft, {
+              userId: u.id,
+              type: 'reading_reminder',
+              title: 'Time for Your Scheduled Reading Session',
+              body: `Your preferred study slot (${currentHHMM}) has started. Open your Reading Timer to log progress toward today's 3-hour target.`,
+              dedupeKey: `read:${u.id}:${clock.dateKey}:${currentHHMM}`,
+            });
+          }
+        });
+        tickActions.push(`Sent ${usersDueReminder.length} reading reminder(s)`);
+      }
+    }
+
+    // 6. Automatic backup snapshot every 6 hours (at most once per 6h)
+    const sixHoursMs = 6 * 60 * 60 * 1000;
+    const lastBackupMs = state.lastBackupAt ? Date.parse(state.lastBackupAt) : 0;
+    if (!lastBackupMs || Date.now() - lastBackupMs > sixHoursMs) {
+      const snap = await store.createBackupSnapshot();
+      await store.mutate((draft) => {
+        draft.schedulerRuns.unshift({
+          id: crypto.randomUUID(),
+          taskName: 'auto_backup_snapshot',
+          status: 'ok',
+          message: `Created automatic backup snapshot (${Math.round(snap.sizeBytes / 1024)} KB)`,
+          ranAt: snap.backupAt,
+        });
+        draft.schedulerRuns = draft.schedulerRuns.slice(0, 40);
+      });
+    }
+  } catch (err) {
+    const errMsg = err instanceof Error ? err.message : String(err);
+    console.error('Scheduler tick error:', err);
+    await store.recordSystemError('scheduler', errMsg);
+  } finally {
+    isTickRunning = false;
+  }
+}
+
+async function closeWeekMockWindow(store: LiftOffStore, weekKey: string, isCatchup: boolean) {
+  await store.mutate((draft) => {
+    const existingLb = draft.weeklyLeaderboards.find((lb) => lb.weekKey === weekKey);
+    if (existingLb && existingLb.isPublished && !isCatchup) return;
+
+    const policy = draft.settings.mockClosingPolicy;
+    const nowIso = new Date().toISOString();
+
+    for (const attempt of draft.mockAttempts) {
+      if (attempt.weekKey !== weekKey || attempt.status !== 'in_progress') continue;
+      if (policy === 'auto_submit_saved') {
+        const user = draft.users.find((u) => u.id === attempt.userId);
+        const graded = gradeMockAttempt(draft, attempt, user?.selectedSubjectIds ?? []);
+        attempt.status = 'submitted';
+        attempt.submittedAt = nowIso;
+        attempt.rawCorrect = graded.rawCorrect;
+        attempt.totalQuestions = graded.totalQuestions;
+        attempt.scoreOver400 = graded.scoreOver400;
+        attempt.subjectBreakdown = graded.subjectBreakdown;
+
+        const outcomes = attempt.questionIds
+          .map((qId) => {
+            const q = draft.mockQuestions.find((item) => item.id === qId);
+            if (!q) return null;
+            const chosen = attempt.answers[qId];
+            return {
+              questionId: q.id,
+              selectedIndex: typeof chosen === 'number' ? chosen : null,
+              isCorrect: chosen === q.correctIndex,
+            };
+          })
+          .filter((x): x is NonNullable<typeof x> => Boolean(x));
+        recordQuestionOutcomesForUser(draft, attempt.userId, outcomes);
+      } else {
+        attempt.status = 'expired_excluded';
+      }
+    }
+
+    if (existingLb) {
+      existingLb.isPublished = true;
+      existingLb.publishedAt = nowIso;
+    } else {
+      draft.weeklyLeaderboards.unshift({
+        weekKey,
+        examDateLabel: weekKey,
+        isPublished: true,
+        publishedAt: nowIso,
+      });
+    }
+
+    pushNotification(draft, {
+      userId: 'all',
+      type: 'mock_exam',
+      title: 'Weekly Mock Exam Leaderboard Published',
+      body: 'The Saturday examination window has closed at 6:00 PM. View your score over 400 and leaderboard ranking.',
+      dedupeKey: `mock-lb:${weekKey}`,
+    });
+
+    draft.schedulerRuns.unshift({
+      id: crypto.randomUUID(),
+      taskName: isCatchup ? 'mock_window_catchup' : 'mock_window_close',
+      status: 'ok',
+      message: `Published Weekly Mock leaderboard (${weekKey})`,
+      ranAt: nowIso,
+    });
+    draft.schedulerRuns = draft.schedulerRuns.slice(0, 40);
+  });
+}
+
+export function startBackendScheduler(store: LiftOffStore) {
+  if (schedulerTimer) return;
+  setTimeout(() => {
+    void runScheduledTick(store);
+  }, 3000);
+  schedulerTimer = setInterval(() => {
+    void runScheduledTick(store);
+  }, 30_000);
+}
+
+export async function triggerTutorialNow(
+  store: LiftOffStore,
+  subjectIdOverride?: string,
+  topicOverride?: string,
+) {
+  const clock = getLagosClock();
+  const slot = getTimetableForDay(clock.dayOfWeekIndex);
+  const state = await store.loadState();
+
+  const targetSubjectId = subjectIdOverride || slot.subjectId || 'subj-physics';
+  const targetSubject =
+    state.subjects.find((s) => s.id === targetSubjectId) ?? state.subjects[0];
+  const topicTitle =
+    topicOverride?.trim() ||
+    state.syllabusTopics.find((t) => t.subjectId === targetSubject.id)?.title ||
+    `${targetSubject.name} UTME Core Review`;
+  const subtopics =
+    state.syllabusTopics.find((t) => t.subjectId === targetSubject.id)?.subtopics ?? [
+      'Key Concepts',
+      'JAMB Application',
+    ];
+
+  const aiCheck = getAiAvailability(state.settings.aiTutorEnabled);
+  const aiOpening = aiCheck.available
+    ? await generateCooperativeTutorialOpening({
+        aiTutorEnabled: state.settings.aiTutorEnabled,
+        subjectName: targetSubject.name,
+        topicTitle,
+        subtopics,
+      })
+    : { ok: false as const, status: aiCheck };
+
+  return store.mutate((draft) => {
+    const existingIdx = draft.tutorialSessions.findIndex((t) => t.dateKey === clock.dateKey);
+    const id = crypto.randomUUID();
+    const session: StoredTutorialSession = aiOpening.ok
+      ? {
+          id,
+          dateKey: clock.dateKey,
+          dayOfWeek: slot.dayName,
+          subjectId: targetSubject.id,
+          subjectName: targetSubject.name,
+          topicTitle,
+          status: 'live',
+          statusNote: 'Live Cooperative AI Tutorial Session',
+          messages: [
+            {
+              id: crypto.randomUUID(),
+              authorName: 'LiftOff AI Tutor',
+              authorRole: 'ai',
+              stageTag: 'Introduction & Explanation',
+              content: aiOpening.text,
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          assignmentId: null,
+          startedAt: new Date().toISOString(),
+        }
+      : {
+          id,
+          dateKey: clock.dateKey,
+          dayOfWeek: slot.dayName,
+          subjectId: targetSubject.id,
+          subjectName: targetSubject.name,
+          topicTitle,
+          status: 'ai_unavailable',
+          statusNote: aiOpening.status.message,
+          messages: [
+            {
+              id: crypto.randomUUID(),
+              authorName: 'LiftOff System Notice',
+              authorRole: 'admin',
+              stageTag: 'Service Notice',
+              content: `Cooperative AI tutorial unavailable: ${aiOpening.status.message}`,
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          assignmentId: null,
+          startedAt: new Date().toISOString(),
+        };
+
+    if (existingIdx >= 0) {
+      draft.tutorialSessions[existingIdx] = session;
+    } else {
+      draft.tutorialSessions.unshift(session);
+    }
+    return session;
+  });
+}

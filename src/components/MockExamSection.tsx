@@ -1,0 +1,577 @@
+import { useEffect, useState } from 'react';
+import { Award, CheckCircle2, Clock, Lock, PlayCircle, Trophy } from 'lucide-react';
+import { apiRequest, ApiError } from '../lib/api';
+import { LeaderboardCardGenerator } from './LeaderboardCardGenerator';
+import type { MockExamStatus, WeeklyLeaderboard } from '../types/app';
+
+export function MockExamSection() {
+  const [status, setStatus] = useState<MockExamStatus | null>(null);
+  const [leaderboard, setLeaderboard] = useState<WeeklyLeaderboard | null>(null);
+  const [answers, setAnswers] = useState<Record<string, number>>({});
+  const [currentIdx, setCurrentIdx] = useState(0);
+  const [onlyUnanswered, setOnlyUnanswered] = useState(false);
+  const [remainingSeconds, setRemainingSeconds] = useState(0);
+
+  const [loading, setLoading] = useState(true);
+  const [starting, setStarting] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
+  const [showReview, setShowReview] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function loadMockData() {
+    setLoading(true);
+    setError(null);
+    try {
+      const [st, lb] = await Promise.all([
+        apiRequest<MockExamStatus>('/api/mock-exam/status'),
+        apiRequest<WeeklyLeaderboard>('/api/mock-exam/leaderboard'),
+      ]);
+      setStatus(st);
+      setLeaderboard(lb);
+      if (st.activeAttempt) {
+        setAnswers(st.activeAttempt.savedAnswers);
+        setRemainingSeconds(st.activeAttempt.remainingSeconds);
+      }
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to load Weekly Mock Exam.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    loadMockData();
+  }, []);
+
+  // Live countdown synced from server remainingSeconds
+  useEffect(() => {
+    if (!status?.activeAttempt) return;
+    const timer = window.setInterval(() => {
+      setRemainingSeconds((prev) => {
+        if (prev <= 1) {
+          window.clearInterval(timer);
+          handleSubmitMock(true);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [status?.activeAttempt?.id]);
+
+  // Periodic background auto-save every 20s while exam is running
+  useEffect(() => {
+    if (!status?.activeAttempt) return;
+    const saver = window.setInterval(() => {
+      apiRequest('/api/mock-exam/save', {
+        method: 'POST',
+        body: { answers },
+      }).catch(() => {});
+    }, 20000);
+    return () => window.clearInterval(saver);
+  }, [status?.activeAttempt?.id, answers]);
+
+  async function handleStartMock() {
+    setStarting(true);
+    setError(null);
+    try {
+      await apiRequest('/api/mock-exam/start', { method: 'POST' });
+      setCurrentIdx(0);
+      await loadMockData();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to start Weekly Mock Exam.');
+    } finally {
+      setStarting(false);
+    }
+  }
+
+  async function handlePickAnswer(questionId: string, optionIdx: number) {
+    const next = { ...answers, [questionId]: optionIdx };
+    setAnswers(next);
+    apiRequest('/api/mock-exam/save', {
+      method: 'POST',
+      body: { answers: { [questionId]: optionIdx } },
+    }).catch(() => {});
+  }
+
+  function requestManualSubmit() {
+    if (!status?.activeAttempt) return;
+    const total = status.activeAttempt.questions.length;
+    const answered = Object.keys(answers).length;
+    if (answered < total) {
+      setConfirmSubmitOpen(true);
+      return;
+    }
+    handleSubmitMock(false);
+  }
+
+  async function handleSubmitMock(auto = false) {
+    if (submitting) return;
+    setConfirmSubmitOpen(false);
+    setSubmitting(true);
+    setError(null);
+    try {
+      await apiRequest('/api/mock-exam/submit', {
+        method: 'POST',
+        body: { answers },
+      });
+      await loadMockData();
+    } catch (err) {
+      if (!auto) {
+        setError(err instanceof ApiError ? err.message : 'Unable to submit mock exam.');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (loading) {
+    return <div className="bg-white border border-slate-200 rounded-2xl p-6 h-80 animate-pulse" />;
+  }
+
+  if (!status) {
+    return (
+      <div className="bg-white border border-red-200 rounded-2xl p-6 text-sm text-red-700">
+        {error ?? 'Weekly Mock Exam unavailable.'}
+      </div>
+    );
+  }
+
+  // ACTIVE EXAM WORKSPACE
+  if (status.activeAttempt) {
+    const questions = status.activeAttempt.questions;
+    const visibleIndexes = onlyUnanswered
+      ? questions.map((q, i) => (answers[q.id] === undefined ? i : -1)).filter((i) => i >= 0)
+      : questions.map((_, i) => i);
+
+    const safeIdx = visibleIndexes.includes(currentIdx)
+      ? currentIdx
+      : (visibleIndexes[0] ?? 0);
+    const activeQ = questions[safeIdx];
+
+    const mins = Math.floor(remainingSeconds / 60);
+    const secs = remainingSeconds % 60;
+    const answeredCount = Object.keys(answers).length;
+
+    return (
+      <div className="space-y-5">
+        <div className="bg-slate-900 text-white rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <div className="text-xs text-emerald-300">
+              Weekly UTME Mock Exam · {status.subjectNames.join(' · ')}
+            </div>
+            <div className="font-display text-lg font-bold tabular-nums">
+              {answeredCount} of {questions.length} answered
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <div className="px-3.5 py-2 rounded-xl bg-slate-800 border border-slate-700 font-mono text-lg font-bold tabular-nums flex items-center gap-2">
+              <Clock className="w-4 h-4 text-emerald-400" />
+              <span>
+                {String(mins).padStart(2, '0')}:{String(secs).padStart(2, '0')}
+              </span>
+            </div>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={requestManualSubmit}
+              className="min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold whitespace-nowrap shrink-0"
+            >
+              {submitting ? 'Submitting...' : 'Submit Exam'}
+            </button>
+          </div>
+        </div>
+
+        {confirmSubmitOpen && (
+          <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="font-display text-sm font-bold text-amber-950">
+                Unanswered Questions Remaining ({questions.length - answeredCount} unanswered)
+              </div>
+              <p className="text-xs text-amber-900">
+                You have answered {answeredCount} of {questions.length} questions. Unanswered items
+                receive 0 marks (no negative marking). Submitting locks this week’s single attempt.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setConfirmSubmitOpen(false)}
+                className="min-h-[40px] px-3.5 rounded-xl border border-amber-300 bg-white text-xs font-semibold text-slate-800 whitespace-nowrap"
+              >
+                Return to Exam
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => handleSubmitMock(false)}
+                className="min-h-[40px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold whitespace-nowrap"
+              >
+                Confirm & Submit
+              </button>
+            </div>
+          </div>
+        )}
+
+        {activeQ ? (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div className="lg:col-span-8 bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-5">
+              <div className="flex items-center justify-between text-xs text-slate-500">
+                <span className="font-semibold text-emerald-700">{activeQ.subjectName}</span>
+                <span className="tabular-nums">
+                  Question {safeIdx + 1} of {questions.length}
+                </span>
+              </div>
+
+              <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 leading-relaxed">
+                {activeQ.questionText}
+              </h2>
+
+              <div className="space-y-2.5">
+                {activeQ.options.map((opt, idx) => {
+                  const chosen = answers[activeQ.id] === idx;
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => handlePickAnswer(activeQ.id, idx)}
+                      className={`w-full min-h-[48px] px-4 py-3 rounded-xl border text-left text-sm flex items-start gap-3 transition-colors ${
+                        chosen
+                          ? 'border-emerald-600 bg-emerald-50 text-emerald-950 font-semibold'
+                          : 'border-slate-200 hover:bg-slate-50 text-slate-800'
+                      }`}
+                    >
+                      <span className="font-mono font-bold text-xs mt-0.5">
+                        {String.fromCharCode(65 + idx)}.
+                      </span>
+                      <span>{opt}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center justify-between pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  disabled={safeIdx === 0}
+                  onClick={() => setCurrentIdx(Math.max(0, safeIdx - 1))}
+                  className="min-h-[44px] px-4 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 disabled:opacity-40"
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  disabled={safeIdx >= questions.length - 1}
+                  onClick={() => setCurrentIdx(Math.min(questions.length - 1, safeIdx + 1))}
+                  className="min-h-[44px] px-4 rounded-xl bg-slate-900 text-white text-sm font-semibold disabled:opacity-40"
+                >
+                  Next Question
+                </button>
+              </div>
+            </div>
+
+            <div className="lg:col-span-4 bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="font-display text-sm font-bold text-slate-900">Question Palette</h3>
+                <button
+                  type="button"
+                  onClick={() => setOnlyUnanswered((v) => !v)}
+                  className="text-xs font-semibold text-emerald-700 hover:text-emerald-800"
+                >
+                  {onlyUnanswered ? 'Show All' : 'Filter Unanswered'}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-5 gap-2">
+                {questions.map((q, idx) => {
+                  const isAnswered = answers[q.id] !== undefined;
+                  const isCurrent = idx === safeIdx;
+                  if (onlyUnanswered && isAnswered) return null;
+                  return (
+                    <button
+                      key={q.id}
+                      type="button"
+                      onClick={() => setCurrentIdx(idx)}
+                      className={`min-h-[40px] rounded-lg font-mono text-xs font-bold tabular-nums border transition-colors ${
+                        isCurrent
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : isAnswered
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      {idx + 1}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="bg-white border border-slate-200 rounded-2xl p-6 text-sm text-slate-700">
+            All questions have been answered! Click <strong>Submit Exam</strong> above to record
+            your score.
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Status & Exam Launch Card */}
+      <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="text-xs font-medium text-emerald-700">
+              Weekly JAMB Simulation · Saturdays 8:00 AM – 6:00 PM WAT
+            </div>
+            <h1 className="font-display text-xl sm:text-2xl font-bold text-slate-900">
+              Weekly Mock Examination ({status.examDateLabel})
+            </h1>
+            <p className="text-sm text-slate-600">
+              Shared question set for your 4-subject group:{' '}
+              <strong className="text-slate-900">{status.subjectNames.join(' · ')}</strong>
+            </p>
+          </div>
+
+          <div className="text-xs text-slate-600 tabular-nums bg-slate-50 border border-slate-200 rounded-xl px-4 py-3">
+            {status.questionCount}
+            {status.expectedTotalQuestions ? ` / ${status.expectedTotalQuestions}` : ''} Questions ·{' '}
+            {status.durationMinutes} Minutes · Scored Over 400
+          </div>
+        </div>
+
+        <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-800 space-y-2">
+          <div>{status.windowMessage}</div>
+          {status.subjectCounts && status.subjectCounts.length > 0 && (
+            <div className="text-xs text-slate-600 tabular-nums">
+              Paper Blueprint (60 English + 40 × 3):{' '}
+              {status.subjectCounts
+                .map((sc) => `${sc.subjectName} (${sc.count}/${sc.target})`)
+                .join(' · ')}
+            </div>
+          )}
+        </div>
+
+        {error && (
+          <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-sm text-red-800">
+            {error}
+          </div>
+        )}
+
+        {status.completedAttempt ? (
+          <div className="border border-emerald-200 bg-emerald-50/50 rounded-2xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-2.5">
+                <Award className="w-6 h-6 text-emerald-700" />
+                <div>
+                  <div className="text-xs text-emerald-800 font-medium">
+                    Mock Exam Submitted · {new Date(status.completedAttempt.submittedAt).toLocaleString()}
+                  </div>
+                  <div className="font-display text-2xl font-bold text-slate-900 tabular-nums">
+                    Score: {status.completedAttempt.scoreOver400} / 400
+                  </div>
+                </div>
+              </div>
+              <div className="text-xs text-slate-600 tabular-nums">
+                Raw Accuracy: {status.completedAttempt.rawCorrect}/
+                {status.completedAttempt.totalQuestions}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {status.completedAttempt.subjectBreakdown.map((sb) => (
+                <div
+                  key={sb.subjectId}
+                  className="bg-white border border-slate-200 rounded-xl p-3.5 space-y-1"
+                >
+                  <div className="text-xs font-medium text-slate-600 truncate">
+                    {sb.subjectName}
+                  </div>
+                  <div className="font-display text-xl font-bold text-slate-900 tabular-nums">
+                    {sb.scoreOver100} / 100
+                  </div>
+                  <div className="text-xs text-slate-500 tabular-nums">
+                    {sb.correct} of {sb.total} correct
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {status.scoringNotice && (
+              <p className="text-xs text-slate-600 leading-relaxed">{status.scoringNotice}</p>
+            )}
+
+            {status.resultsReleased && status.reviewQuestions && status.reviewQuestions.length > 0 ? (
+              <div className="pt-2 border-t border-emerald-200 space-y-3">
+                <button
+                  type="button"
+                  onClick={() => setShowReview((v) => !v)}
+                  className="min-h-[40px] px-4 rounded-xl bg-white border border-slate-300 text-xs font-semibold text-slate-900 hover:bg-slate-50"
+                >
+                  {showReview
+                    ? 'Hide Answer Keys & Explanations'
+                    : `Review Answers & Explanations (${status.reviewQuestions.length})`}
+                </button>
+
+                {showReview && (
+                  <div className="space-y-3 max-h-[520px] overflow-y-auto pr-1">
+                    {status.reviewQuestions.map((rq, idx) => {
+                      const isCorrect = rq.selectedIndex === rq.correctIndex;
+                      return (
+                        <div
+                          key={rq.id}
+                          className="bg-white border border-slate-200 rounded-xl p-4 space-y-2 text-xs"
+                        >
+                          <div className="flex items-center justify-between gap-2 text-slate-500">
+                            <span className="font-semibold text-slate-700">
+                              Q{idx + 1} · {rq.subjectName}
+                            </span>
+                            <span
+                              className={`font-semibold ${
+                                isCorrect ? 'text-emerald-700' : 'text-red-700'
+                              }`}
+                            >
+                              {rq.selectedIndex === null
+                                ? 'Unanswered'
+                                : isCorrect
+                                  ? 'Correct'
+                                  : 'Incorrect'}
+                            </span>
+                          </div>
+                          <div className="text-sm font-medium text-slate-900">{rq.questionText}</div>
+                          <div className="text-slate-700">
+                            Your Choice:{' '}
+                            <strong>
+                              {rq.selectedIndex !== null
+                                ? `${String.fromCharCode(65 + rq.selectedIndex)}. ${rq.options[rq.selectedIndex]}`
+                                : 'None'}
+                            </strong>{' '}
+                            · Verified Key:{' '}
+                            <strong className="text-emerald-700">
+                              {String.fromCharCode(65 + rq.correctIndex)}. {rq.options[rq.correctIndex]}
+                            </strong>
+                          </div>
+                          <div className="text-slate-600">{rq.explanation}</div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="pt-2 border-t border-emerald-200 text-xs text-slate-600 flex items-center gap-1.5">
+                <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                <span>
+                  Detailed answer keys and explanations unlock after results are released (Saturday
+                  6:00 PM WAT or administrator publication).
+                </span>
+              </div>
+            )}
+          </div>
+        ) : status.isSaturdayWindowOpen ? (
+          status.paperApproved ? (
+            <button
+              type="button"
+              disabled={starting}
+              onClick={handleStartMock}
+              className="min-h-[48px] px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold flex items-center gap-2"
+            >
+              <PlayCircle className="w-5 h-5" />
+              <span>
+                {starting
+                  ? 'Preparing Exam Paper...'
+                  : `Begin Weekly Mock Exam (${status.durationMinutes} min)`}
+              </span>
+            </button>
+          ) : (
+            <div className="flex items-center gap-2 text-sm text-amber-800">
+              <Lock className="w-4 h-4 shrink-0" />
+              <span>
+                Your combination’s mock paper is waiting for administrator approval before opening.
+              </span>
+            </div>
+          )
+        ) : null}
+      </section>
+
+      {/* Saturday 6:00 PM Published Leaderboard */}
+      <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Trophy className="w-5 h-5 text-amber-600" />
+            <div>
+              <h2 className="font-display text-lg font-bold text-slate-900">
+                Saturday Mock Exam Leaderboard
+              </h2>
+              <p className="text-xs text-slate-500">
+                Published Saturdays at 6:00 PM WAT · Ranked by UTME score out of 400
+              </p>
+            </div>
+          </div>
+          {leaderboard?.myPosition && (
+            <div className="text-xs font-semibold text-emerald-700 tabular-nums">
+              Your Position: #{leaderboard.myPosition.rank} · {leaderboard.myPosition.scoreOver400}
+              /400
+            </div>
+          )}
+        </div>
+
+        {!leaderboard?.isPublished ? (
+          <p className="text-sm text-slate-600">
+            This week’s official leaderboard is not yet published. Results are released every
+            Saturday at 6:00 PM WAT once the examination window closes.
+          </p>
+        ) : leaderboard.entries.length === 0 ? (
+          <p className="text-sm text-slate-600">
+            Leaderboard is published, with zero completed submissions recorded for this week.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div className="lg:col-span-7 divide-y divide-slate-100">
+              {leaderboard.entries.map((entry) => (
+                <div
+                  key={entry.studentId}
+                  className="py-3 flex items-center justify-between gap-4"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="font-mono text-sm font-bold text-slate-900 tabular-nums w-8">
+                      #{entry.rank}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-slate-900 truncate flex items-center gap-1.5">
+                        <span>{entry.studentName}</span>
+                        {entry.rank === 1 && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />}
+                      </div>
+                      <div className="text-xs text-slate-500 truncate">{entry.combinationLabel}</div>
+                      {entry.subjectScores && entry.subjectScores.length > 0 && (
+                        <div className="text-[11px] text-slate-600 font-mono tabular-nums truncate">
+                          {entry.subjectScores
+                            .map((s) => `${s.subjectName.split(' ')[0]} ${s.scoreOver100}`)
+                            .join(' · ')}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <div className="font-mono text-sm font-bold text-emerald-700 tabular-nums shrink-0">
+                    {entry.scoreOver400} / 400
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="lg:col-span-5">
+              <LeaderboardCardGenerator
+                examDateLabel={leaderboard.examDateLabel}
+                entries={leaderboard.entries}
+              />
+            </div>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
