@@ -43,6 +43,9 @@ export interface UserProfile {
   notificationsEnabled: boolean;
   showOnLeaderboard?: boolean;
   communityDisplayMode?: 'full_name' | 'first_name_only';
+  accessActivatedAt?: string | null;
+  accessExpiresAt?: string | null;
+  accessExpired?: boolean;
   createdAt: string;
 }
 
@@ -543,6 +546,7 @@ export interface AccessCodeAdminView {
   label: string;
   maxUses: number;
   usesCount: number;
+  activatedAt?: string | null;
   expiresAt: string | null;
   isActive: boolean;
   createdAt: string;
@@ -554,6 +558,9 @@ export interface StudentAdminView {
   email: string;
   phone: string;
   createdAt: string;
+  accessActivatedAt?: string | null;
+  accessExpiresAt?: string | null;
+  accessExpired?: boolean;
   selectedSubjectIds: string[];
   selectedSubjectNames: string[];
   subjectsLocked: boolean;
@@ -943,6 +950,9 @@ export interface AdminStudentPerformanceReport {
   email: string;
   phone: string;
   createdAt: string;
+  accessActivatedAt?: string | null;
+  accessExpiresAt?: string | null;
+  accessExpired?: boolean;
   selectedSubjectIds: string[];
   selectedSubjectNames: string[];
   subjectsLocked: boolean;

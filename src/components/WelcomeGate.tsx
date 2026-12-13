@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
@@ -6,25 +6,20 @@ import {
   KeyRound,
   Lock,
   MessageCircle,
-  ShieldCheck,
   UserPlus,
 } from 'lucide-react';
 import { apiRequest, ApiError } from '../lib/api';
 import type { PublicSettings, UserProfile } from '../types/app';
 import { BrandMark } from './BrandMark';
 
-type GateView =
-  | 'welcome'
-  | 'register'
-  | 'login'
-  | 'recover'
-  | 'admin-auth';
+type GateView = 'welcome' | 'register' | 'login' | 'recover';
 
 interface WelcomeGateProps {
   settings: PublicSettings;
   sessionNotice?: string | null;
   onDismissSessionNotice?: () => void;
   onAuthenticated: (token: string, user: UserProfile) => void;
+  onOpenPrivateAdmin?: () => void;
 }
 
 export function WelcomeGate({
@@ -32,8 +27,10 @@ export function WelcomeGate({
   sessionNotice,
   onDismissSessionNotice,
   onAuthenticated,
+  onOpenPrivateAdmin,
 }: WelcomeGateProps) {
   const [view, setView] = useState<GateView>(sessionNotice ? 'login' : 'welcome');
+  const privateTapRef = useRef<{ count: number; lastTapAt: number }>({ count: 0, lastTapAt: 0 });
 
   // Access code verification state
   const [accessCode, setAccessCode] = useState('');
@@ -65,32 +62,6 @@ export function WelcomeGate({
   const [recMessage, setRecMessage] = useState<string | null>(null);
   const [recError, setRecError] = useState<string | null>(null);
   const [recLoading, setRecLoading] = useState(false);
-
-  // Admin Login / First-run Setup state
-  const [adminStatus, setAdminStatus] = useState<{
-    envPasscodeConfigured: boolean;
-    adminClaimed: boolean;
-    requiresInitialSetup: boolean;
-  } | null>(null);
-  const [adminName, setAdminName] = useState('');
-  const [adminEmail, setAdminEmail] = useState('');
-  const [adminPhone, setAdminPhone] = useState('');
-  const [adminPassword, setAdminPassword] = useState('');
-  const [adminPasscode, setAdminPasscode] = useState('');
-  const [adminLoading, setAdminLoading] = useState(false);
-  const [adminError, setAdminError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (view === 'admin-auth' && !adminStatus) {
-      apiRequest<{
-        envPasscodeConfigured: boolean;
-        adminClaimed: boolean;
-        requiresInitialSetup: boolean;
-      }>('/api/admin/status')
-        .then(setAdminStatus)
-        .catch(() => setAdminStatus(null));
-    }
-  }, [view, adminStatus]);
 
   const cleanWhatsappNumber = settings.adminWhatsappNumber.replace(/[^\d]/g, '');
   const adminChatUrl =
@@ -216,47 +187,6 @@ export function WelcomeGate({
     }
   }
 
-  async function handleAdminBootstrap(e: React.FormEvent) {
-    e.preventDefault();
-    setAdminError(null);
-    setAdminLoading(true);
-    try {
-      const res = await apiRequest<{ token: string; user: UserProfile }>('/api/admin/bootstrap', {
-        method: 'POST',
-        body: {
-          fullName: adminName,
-          email: adminEmail,
-          phone: adminPhone,
-          password: adminPassword,
-        },
-      });
-      onAuthenticated(res.token, res.user);
-    } catch (err) {
-      setAdminError(err instanceof ApiError ? err.message : 'Admin setup failed.');
-    } finally {
-      setAdminLoading(false);
-    }
-  }
-
-  async function handleAdminLogin(e: React.FormEvent) {
-    e.preventDefault();
-    setAdminError(null);
-    setAdminLoading(true);
-    try {
-      const res = await apiRequest<{ token: string; user: UserProfile }>('/api/admin/login', {
-        method: 'POST',
-        body: adminStatus?.envPasscodeConfigured
-          ? { passcode: adminPasscode }
-          : { email: adminEmail, password: adminPassword },
-      });
-      onAuthenticated(res.token, res.user);
-    } catch (err) {
-      setAdminError(err instanceof ApiError ? err.message : 'Administrator sign-in failed.');
-    } finally {
-      setAdminLoading(false);
-    }
-  }
-
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
       {/* Clean 3-zone header */}
@@ -277,24 +207,13 @@ export function WelcomeGate({
             <button
               type="button"
               onClick={() => setView('login')}
-              className={`min-h-[40px] px-3 py-1.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
-                view === 'login'
-                  ? 'bg-slate-100 text-slate-900'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Student Sign In
-            </button>
-            <button
-              type="button"
-              onClick={() => setView('admin-auth')}
               className={`min-h-[40px] px-3.5 py-1.5 text-sm font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
-                view === 'admin-auth'
+                view === 'login'
                   ? 'bg-slate-900 text-white border-slate-900'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
               }`}
             >
-              Admin Portal
+              Student Sign In
             </button>
           </div>
         </div>
@@ -436,8 +355,8 @@ export function WelcomeGate({
 
                   {!settings.isWhatsappConfigured && (
                     <p className="text-xs text-amber-700">
-                      Note: Placeholder WhatsApp links are currently active. The administrator can
-                      set the live group invite link and WhatsApp number in the Admin Portal.
+                      Note: Placeholder WhatsApp links are currently active until the academy
+                      updates its live group invite link and WhatsApp number.
                     </p>
                   )}
                 </div>
@@ -874,185 +793,27 @@ export function WelcomeGate({
           </div>
         )}
 
-        {/* ADMINISTRATOR LOGIN / FIRST-RUN SETUP */}
-        {view === 'admin-auth' && (
-          <div className="max-w-md mx-auto bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 space-y-6">
-            <div className="space-y-1.5">
-              <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
-                <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                <span>Restricted Area · LiftOff Academy</span>
-              </div>
-              <h1 className="font-display text-2xl font-bold text-slate-900">
-                {adminStatus?.requiresInitialSetup
-                  ? 'First-Run Administrator Setup'
-                  : 'Administrator Sign In'}
-              </h1>
-              <p className="text-sm text-slate-600">
-                {adminStatus?.requiresInitialSetup
-                  ? 'Claim the single administrator account for LiftOff Academy. You can also set ADMIN_PASSCODE in your server environment.'
-                  : 'Sign in to manage access codes, WhatsApp settings, subjects, quizzes, and community discussions.'}
-              </p>
-            </div>
-
-            {adminStatus?.requiresInitialSetup ? (
-              <form onSubmit={handleAdminBootstrap} className="space-y-4">
-                <div>
-                  <label htmlFor="adm-name" className="block text-sm font-medium text-slate-700 mb-1.5">
-                    Administrator Full Name
-                  </label>
-                  <input
-                    id="adm-name"
-                    type="text"
-                    required
-                    value={adminName}
-                    onChange={(e) => setAdminName(e.target.value)}
-                    placeholder="Abbason Hub Director"
-                    className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="adm-email" className="block text-sm font-medium text-slate-700 mb-1.5">
-                    Administrator Email
-                  </label>
-                  <input
-                    id="adm-email"
-                    type="email"
-                    required
-                    value={adminEmail}
-                    onChange={(e) => setAdminEmail(e.target.value)}
-                    placeholder="admin@theabbasonhub.com"
-                    className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="adm-phone" className="block text-sm font-medium text-slate-700 mb-1.5">
-                    WhatsApp Number (Optional)
-                  </label>
-                  <input
-                    id="adm-phone"
-                    type="tel"
-                    value={adminPhone}
-                    onChange={(e) => setAdminPhone(e.target.value)}
-                    placeholder="+234 800 000 0000"
-                    className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="adm-pass" className="block text-sm font-medium text-slate-700 mb-1.5">
-                    Administrator Password (8+ characters)
-                  </label>
-                  <input
-                    id="adm-pass"
-                    type="password"
-                    required
-                    minLength={8}
-                    value={adminPassword}
-                    onChange={(e) => setAdminPassword(e.target.value)}
-                    className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm"
-                  />
-                </div>
-
-                {adminError && (
-                  <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5">
-                    {adminError}
-                  </div>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={adminLoading}
-                  className="w-full min-h-[48px] px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold"
-                >
-                  {adminLoading ? 'Creating Administrator...' : 'Claim Administrator Account'}
-                </button>
-              </form>
-            ) : (
-              <form onSubmit={handleAdminLogin} className="space-y-4">
-                {adminStatus?.envPasscodeConfigured ? (
-                  <div>
-                    <label
-                      htmlFor="adm-passcode"
-                      className="block text-sm font-medium text-slate-700 mb-1.5"
-                    >
-                      Server Administrator Passcode
-                    </label>
-                    <input
-                      id="adm-passcode"
-                      type="password"
-                      required
-                      value={adminPasscode}
-                      onChange={(e) => setAdminPasscode(e.target.value)}
-                      placeholder="Enter ADMIN_PASSCODE"
-                      className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm"
-                    />
-                  </div>
-                ) : (
-                  <>
-                    <div>
-                      <label
-                        htmlFor="adm-login-email"
-                        className="block text-sm font-medium text-slate-700 mb-1.5"
-                      >
-                        Administrator Email
-                      </label>
-                      <input
-                        id="adm-login-email"
-                        type="email"
-                        required
-                        value={adminEmail}
-                        onChange={(e) => setAdminEmail(e.target.value)}
-                        className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm"
-                      />
-                    </div>
-                    <div>
-                      <label
-                        htmlFor="adm-login-pass"
-                        className="block text-sm font-medium text-slate-700 mb-1.5"
-                      >
-                        Password
-                      </label>
-                      <input
-                        id="adm-login-pass"
-                        type="password"
-                        required
-                        value={adminPassword}
-                        onChange={(e) => setAdminPassword(e.target.value)}
-                        className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm"
-                      />
-                    </div>
-                  </>
-                )}
-
-                {adminError && (
-                  <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5">
-                    {adminError}
-                  </div>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={adminLoading}
-                  className="w-full min-h-[48px] px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold"
-                >
-                  {adminLoading ? 'Signing In...' : 'Enter Admin Dashboard'}
-                </button>
-              </form>
-            )}
-
-            <div className="pt-4 border-t border-slate-200 text-sm">
-              <button
-                type="button"
-                onClick={() => setView('welcome')}
-                className="text-slate-600 hover:text-slate-900"
-              >
-                Return to Student Welcome Screen
-              </button>
-            </div>
-          </div>
-        )}
       </main>
 
-      <footer className="border-t border-slate-200 bg-white py-5 px-4 text-center text-xs text-slate-500">
+      <footer
+        className="border-t border-slate-200 bg-white py-5 px-4 text-center text-xs text-slate-500 select-none touch-manipulation"
+        onClick={() => {
+          if (!onOpenPrivateAdmin) return;
+          const now = Date.now();
+          if (now - privateTapRef.current.lastTapAt > 2000) {
+            privateTapRef.current = { count: 1, lastTapAt: now };
+          } else {
+            privateTapRef.current = {
+              count: privateTapRef.current.count + 1,
+              lastTapAt: now,
+            };
+          }
+          if (privateTapRef.current.count >= 7) {
+            privateTapRef.current = { count: 0, lastTapAt: 0 };
+            onOpenPrivateAdmin();
+          }
+        }}
+      >
         LiftOff Academy · Powered by The Abbason Hub
       </footer>
     </div>

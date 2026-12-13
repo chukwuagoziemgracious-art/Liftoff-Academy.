@@ -657,6 +657,15 @@ export function AdminAnalyticsSection({
                               Subject change requested
                             </div>
                           )}
+                          {st.accessExpired ? (
+                            <div className="text-[11px] font-semibold text-rose-700 mt-0.5">
+                              Access expired ({st.accessExpiresAt ? new Date(st.accessExpiresAt).toLocaleDateString() : 'Renewal needed'})
+                            </div>
+                          ) : st.accessExpiresAt ? (
+                            <div className="text-[11px] text-slate-500 mt-0.5">
+                              Access until {new Date(st.accessExpiresAt).toLocaleDateString()}
+                            </div>
+                          ) : null}
                         </td>
 
                         <td className="py-3.5 px-3 whitespace-nowrap">
@@ -809,6 +818,15 @@ export function AdminAnalyticsSection({
                         ? st.selectedSubjectNames.join(' · ')
                         : 'Subjects not registered'}
                     </div>
+                    {st.accessExpired ? (
+                      <div className="text-[11px] font-semibold text-rose-700">
+                        Access expired ({st.accessExpiresAt ? new Date(st.accessExpiresAt).toLocaleDateString() : 'Renewal needed'})
+                      </div>
+                    ) : st.accessExpiresAt ? (
+                      <div className="text-[11px] text-slate-500">
+                        Access valid until {new Date(st.accessExpiresAt).toLocaleDateString()}
+                      </div>
+                    ) : null}
 
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs bg-slate-50 rounded-lg p-2.5">
                       <div>

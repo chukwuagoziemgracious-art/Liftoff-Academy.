@@ -34,6 +34,30 @@ import type {
 export const MOCK_SCORING_NOTICE =
   "Scored using LiftOff Academy's JAMB-format practice weighting ((correct / total) × 100 per subject = 400 max; no negative marking). Official UTME equating is proprietary to JAMB.";
 
+export function isStudentAccessExpired(
+  user: StoredUser,
+  state: DatabaseState,
+  nowMs = Date.now(),
+): boolean {
+  if (user.role !== 'student') return false;
+  if (user.accessExpiresAt) {
+    const expMs = Date.parse(user.accessExpiresAt);
+    if (Number.isFinite(expMs)) {
+      return expMs <= nowMs;
+    }
+  }
+  if (user.accessCodeId) {
+    const code = state.accessCodes.find((c) => c.id === user.accessCodeId);
+    if (code?.activatedAt && code.expiresAt) {
+      const codeExpMs = Date.parse(code.expiresAt);
+      if (Number.isFinite(codeExpMs)) {
+        return codeExpMs <= nowMs;
+      }
+    }
+  }
+  return false;
+}
+
 export interface LagosClock {
   dateKey: string; // YYYY-MM-DD
   dayOfWeekIndex: number; // 0=Sun, 1=Mon ... 6=Sat
@@ -2283,6 +2307,9 @@ export function buildAdminStudentAnalyticsReport(
       email: student.email,
       phone: student.phone,
       createdAt: student.createdAt,
+      accessActivatedAt: student.accessActivatedAt ?? null,
+      accessExpiresAt: student.accessExpiresAt ?? null,
+      accessExpired: isStudentAccessExpired(student, state, nowMs),
       selectedSubjectIds,
       selectedSubjectNames,
       subjectsLocked: student.subjectsLocked,

@@ -55,6 +55,7 @@ export interface StoredAccessCode {
   label: string;
   maxUses: number;
   usesCount: number;
+  activatedAt?: string | null;
   expiresAt: string | null;
   isActive: boolean;
   createdAt: string;
@@ -68,6 +69,8 @@ export interface StoredUser {
   passwordHash: string;
   role: 'student' | 'admin';
   accessCodeId: string | null;
+  accessActivatedAt?: string | null;
+  accessExpiresAt?: string | null;
   selectedSubjectIds: string[];
   subjectsLocked: boolean;
   pendingSubjectChangeRequest: string[] | null;

@@ -48,6 +48,19 @@ export class StoreError extends Error {
   }
 }
 
+export function addOneMonthIso(fromDate: Date): string {
+  const d = new Date(fromDate.getTime());
+  const targetMonth = d.getUTCMonth() + 1;
+  const originalDay = d.getUTCDate();
+  d.setUTCDate(1);
+  d.setUTCMonth(targetMonth);
+  const lastDayOfTargetMonth = new Date(
+    Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0),
+  ).getUTCDate();
+  d.setUTCDate(Math.min(originalDay, lastDayOfTargetMonth));
+  return d.toISOString();
+}
+
 export class LiftOffStore {
   private supabase: SupabaseClient | null = null;
   private filePath: string;
@@ -95,6 +108,8 @@ export class LiftOffStore {
       notificationsEnabled: Boolean(u.notificationsEnabled),
       showOnLeaderboard: u.showOnLeaderboard ?? true,
       communityDisplayMode: u.communityDisplayMode === 'first_name_only' ? 'first_name_only' : 'full_name',
+      accessActivatedAt: u.accessActivatedAt ?? null,
+      accessExpiresAt: u.accessExpiresAt ?? null,
     }));
 
     // Ensure all recognised JAMB subjects exist alongside any custom admin-added subjects
@@ -418,21 +433,27 @@ export class LiftOffStore {
     if (this.state) return this.state;
 
     if (this.supabase) {
-      const { data } = await this.supabase
+      const { data, error } = await this.supabase
         .from('app_documents')
         .select('payload')
         .eq('key', 'liftoff_state')
         .maybeSingle();
+      if (error) {
+        throw new StoreError(`Database read failed: ${error.message}`, 500);
+      }
       if (data?.payload) {
         this.state = this.normalizeState(data.payload as Partial<DatabaseState>);
         return this.state;
       }
       const initial = createInitialDatabaseState();
-      await this.supabase.from('app_documents').upsert({
+      const { error: upsertError } = await this.supabase.from('app_documents').upsert({
         key: 'liftoff_state',
         payload: initial,
         updated_at: new Date().toISOString(),
       });
+      if (upsertError) {
+        throw new StoreError(`Database init failed: ${upsertError.message}`, 500);
+      }
       this.state = initial;
       return this.state;
     }
@@ -678,7 +699,8 @@ export class LiftOffStore {
     passwordHash: string;
   }): Promise<StoredUser> {
     const normalizedEmail = input.email.trim().toLowerCase();
-    const now = new Date().toISOString();
+    const nowDate = new Date();
+    const now = nowDate.toISOString();
 
     return this.mutate((state) => {
       if (state.users.some((u) => u.email === normalizedEmail)) {
@@ -687,14 +709,20 @@ export class LiftOffStore {
       const code = state.accessCodes.find((c) => c.id === input.codeId);
       if (!code) throw new StoreError('Access code is no longer valid.', 403);
       if (!code.isActive) throw new StoreError('Access code has been deactivated.', 403);
-      if (code.expiresAt && new Date(code.expiresAt).getTime() <= Date.now()) {
+      if (code.expiresAt && new Date(code.expiresAt).getTime() <= nowDate.getTime()) {
         throw new StoreError('Access code has expired.', 403);
       }
       if (code.usesCount >= code.maxUses) {
         throw new StoreError('Access code has reached its maximum usage limit.', 403);
       }
 
+      const oneMonthExpiry = addOneMonthIso(nowDate);
+      if (!code.activatedAt) {
+        code.activatedAt = now;
+        code.expiresAt = oneMonthExpiry;
+      }
       code.usesCount += 1;
+
       const user: StoredUser = {
         id: crypto.randomUUID(),
         fullName: input.fullName.trim(),
@@ -703,6 +731,8 @@ export class LiftOffStore {
         passwordHash: input.passwordHash,
         role: 'student',
         accessCodeId: code.id,
+        accessActivatedAt: now,
+        accessExpiresAt: code.expiresAt ?? oneMonthExpiry,
         selectedSubjectIds: [],
         subjectsLocked: false,
         pendingSubjectChangeRequest: null,
@@ -717,6 +747,41 @@ export class LiftOffStore {
         createdAt: now,
       };
       state.users.push(user);
+      return user;
+    });
+  }
+
+  async renewStudentWithCode(input: {
+    userId: string;
+    codeId: string;
+  }): Promise<StoredUser> {
+    const nowDate = new Date();
+    const now = nowDate.toISOString();
+
+    return this.mutate((state) => {
+      const user = state.users.find((u) => u.id === input.userId && u.role === 'student');
+      if (!user) throw new StoreError('Student account not found.', 404);
+
+      const code = state.accessCodes.find((c) => c.id === input.codeId);
+      if (!code) throw new StoreError('Access code is no longer valid.', 403);
+      if (!code.isActive) throw new StoreError('Access code has been deactivated.', 403);
+      if (code.expiresAt && new Date(code.expiresAt).getTime() <= nowDate.getTime()) {
+        throw new StoreError('Access code has expired.', 403);
+      }
+      if (code.usesCount >= code.maxUses) {
+        throw new StoreError('Access code has reached its maximum usage limit.', 403);
+      }
+
+      const oneMonthExpiry = addOneMonthIso(nowDate);
+      if (!code.activatedAt) {
+        code.activatedAt = now;
+        code.expiresAt = oneMonthExpiry;
+      }
+      code.usesCount += 1;
+
+      user.accessCodeId = code.id;
+      user.accessActivatedAt = now;
+      user.accessExpiresAt = code.expiresAt ?? oneMonthExpiry;
       return user;
     });
   }

@@ -5,6 +5,7 @@ const NATIVE_SESSION_KEY = 'liftoff_native_session_token';
 
 let memorySessionToken: string | null = null;
 let onSessionExpiredHandler: ((message: string) => void) | null = null;
+let onAccessExpiredHandler: ((message: string) => void) | null = null;
 
 function normalizeApiBaseUrl(raw: string | undefined): string {
   const trimmed = typeof raw === 'string' ? raw.trim() : '';
@@ -67,6 +68,10 @@ export function setOnSessionExpiredHandler(handler: ((message: string) => void) 
   onSessionExpiredHandler = handler;
 }
 
+export function setOnAccessExpiredHandler(handler: ((message: string) => void) | null) {
+  onAccessExpiredHandler = handler;
+}
+
 export class ApiError extends Error {
   status: number;
   isOffline: boolean;
@@ -117,6 +122,9 @@ export async function apiRequest<T>(
     if (res.status === 401 && !options.skipExpiredHandler && authToken) {
       setSessionToken(null);
       onSessionExpiredHandler?.(message);
+    }
+    if (res.status === 403 && data?.code === 'ACCESS_EXPIRED' && !options.skipExpiredHandler) {
+      onAccessExpiredHandler?.(message);
     }
     throw new ApiError(message, res.status, false);
   }

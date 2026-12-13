@@ -107,7 +107,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
   const [copiedCode, setCopiedCode] = useState(false);
   const [codeLabel, setCodeLabel] = useState('JAMB Student Access');
   const [codeMaxUses, setCodeMaxUses] = useState(1);
-  const [codeExpiryHours, setCodeExpiryHours] = useState<string>('72');
+  const [codeExpiryHours, setCodeExpiryHours] = useState<string>('');
 
   // Students & Subject Corrections
   const [cohortAnalytics, setCohortAnalytics] = useState<AdminAnalyticsCohortSummary | null>(null);
@@ -1475,7 +1475,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                   </div>
                   <div>
                     <label htmlFor="code-exp" className="block text-sm font-medium text-slate-700 mb-1">
-                      Expires In
+                      Validity Rule
                     </label>
                     <select
                       id="code-exp"
@@ -1483,11 +1483,10 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                       onChange={(e) => setCodeExpiryHours(e.target.value)}
                       className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
                     >
-                      <option value="24">24 hours</option>
-                      <option value="72">3 days</option>
-                      <option value="168">7 days</option>
-                      <option value="720">30 days</option>
-                      <option value="">No expiration</option>
+                      <option value="">1 month after activation</option>
+                      <option value="24">Claim within 24h (then 1 month)</option>
+                      <option value="72">Claim within 3 days (then 1 month)</option>
+                      <option value="168">Claim within 7 days (then 1 month)</option>
                     </select>
                   </div>
                 </div>
@@ -1539,6 +1538,13 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                         c.expiresAt && new Date(c.expiresAt).getTime() <= Date.now(),
                       );
                       const exhausted = c.usesCount >= c.maxUses;
+                      const expiryNote = c.activatedAt
+                        ? `Activated ${new Date(c.activatedAt).toLocaleDateString()} · ${
+                            expired ? 'Expired' : 'Expires'
+                          } ${c.expiresAt ? new Date(c.expiresAt).toLocaleDateString() : ''}`
+                        : c.expiresAt
+                          ? `Unactivated · Claim before ${new Date(c.expiresAt).toLocaleDateString()}`
+                          : 'Unactivated · Valid 1 month upon activation';
                       return (
                         <div
                           key={c.id}
@@ -1553,10 +1559,13 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                               {expired
                                 ? 'Expired'
                                 : exhausted
-                                  ? 'Used up'
+                                  ? 'Activated (Used up)'
                                   : c.isActive
                                     ? 'Active'
                                     : 'Revoked'}
+                            </div>
+                            <div className="text-[11px] text-slate-500 tabular-nums">
+                              {expiryNote}
                             </div>
                           </div>
 

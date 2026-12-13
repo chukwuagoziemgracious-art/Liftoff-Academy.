@@ -28,6 +28,7 @@ import {
   getSaturdayWeekKey,
   getTimetableForDay,
   gradeMockAttempt,
+  isStudentAccessExpired,
   MOCK_SCORING_NOTICE,
   orderSubjectIdsEnglishFirst,
   pushNotification,
@@ -217,6 +218,36 @@ async function requireAuth(req: AuthenticatedRequest, res: Response, next: NextF
     res.status(401).json({ error: 'Session has been logged out.' });
     return;
   }
+  if (payload.role === 'student') {
+    try {
+      const state = await store.loadState();
+      const student = state.users.find((u) => u.id === payload.sub);
+      if (!student || student.role !== 'student') {
+        res.status(401).json({ error: 'Account not found.' });
+        return;
+      }
+      const allowWhileExpired =
+        req.path === '/api/auth/me' ||
+        req.path === '/api/auth/logout' ||
+        req.path === '/api/auth/renew-access';
+      if (!allowWhileExpired && isStudentAccessExpired(student, state)) {
+        res.status(403).json({
+          error:
+            'Your 1-month student access has expired. Enter a new access code from the administrator to continue.',
+          code: 'ACCESS_EXPIRED',
+        });
+        return;
+      }
+    } catch (err) {
+      if (err instanceof StoreError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      res.status(500).json({ error: 'Unable to verify account access.' });
+      return;
+    }
+  }
+
   req.authUser = {
     id: payload.sub,
     role: payload.role,
@@ -233,7 +264,7 @@ function requireAdmin(req: AuthenticatedRequest, res: Response, next: NextFuncti
   next();
 }
 
-function toPublicProfile(user: StoredUser): UserProfile {
+function toPublicProfile(user: StoredUser, accessExpired = false): UserProfile {
   return {
     id: user.id,
     fullName: user.fullName,
@@ -248,6 +279,9 @@ function toPublicProfile(user: StoredUser): UserProfile {
     notificationsEnabled: Boolean(user.notificationsEnabled),
     showOnLeaderboard: user.showOnLeaderboard ?? true,
     communityDisplayMode: user.communityDisplayMode === 'first_name_only' ? 'first_name_only' : 'full_name',
+    accessActivatedAt: user.accessActivatedAt ?? null,
+    accessExpiresAt: user.accessExpiresAt ?? null,
+    accessExpired: user.role === 'student' ? accessExpired : false,
     createdAt: user.createdAt,
   };
 }
@@ -438,7 +472,8 @@ app.post('/api/auth/login', async (req, res) => {
   }
 
   try {
-    const user = await store.findUserByEmail(email);
+    const state = await store.loadState();
+    const user = state.users.find((u) => u.email === email);
     if (!user || user.role !== 'student' || !verifyPassword(password, user.passwordHash)) {
       res.status(401).json({ error: 'Invalid email or password.' });
       return;
@@ -453,10 +488,11 @@ app.post('/api/auth/login', async (req, res) => {
       7 * 24 * 60 * 60,
     );
 
+    const accessExpired = isStudentAccessExpired(user, state);
     setAuthCookie(res, req, sessionToken);
     res.json({
       token: sessionToken,
-      user: toPublicProfile(user),
+      user: toPublicProfile(user, accessExpired),
     });
   } catch {
     res.status(500).json({ error: 'Unable to sign in.' });
@@ -574,14 +610,72 @@ app.get('/api/auth/me', requireAuth, async (req: AuthenticatedRequest, res) => {
       });
       return;
     }
-    const user = await store.findUserById(authUser.id);
+    const state = await store.loadState();
+    const user = state.users.find((u) => u.id === authUser.id);
     if (!user) {
       res.status(401).json({ error: 'Account not found.' });
       return;
     }
-    res.json({ token: activeToken, user: toPublicProfile(user) });
+    const accessExpired = isStudentAccessExpired(user, state);
+    res.json({ token: activeToken, user: toPublicProfile(user, accessExpired) });
   } catch {
     res.status(500).json({ error: 'Unable to fetch user profile.' });
+  }
+});
+
+app.post('/api/auth/renew-access', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const ip = getClientIp(req);
+  if (!checkRateLimit(`renew:${ip}`, 15, 60_000)) {
+    res.status(429).json({ error: 'Too many renewal attempts. Please wait a minute.' });
+    return;
+  }
+
+  if (req.authUser!.role !== 'student') {
+    res.status(403).json({ error: 'Only student accounts require access code renewal.' });
+    return;
+  }
+
+  const rawCode = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+  if (!rawCode || rawCode.length < 4 || rawCode.length > 48) {
+    res.status(400).json({ error: 'Please enter a valid access code.' });
+    return;
+  }
+
+  try {
+    const codeHash = hashAccessCode(rawCode);
+    const codeRecord = await store.findAccessCodeByHash(codeHash);
+
+    if (!codeRecord || !codeRecord.isActive) {
+      res.status(403).json({
+        error: 'Access code is invalid or inactive. Contact the administrator on WhatsApp.',
+      });
+      return;
+    }
+
+    if (codeRecord.expiresAt && new Date(codeRecord.expiresAt).getTime() <= Date.now()) {
+      res.status(403).json({
+        error: 'This access code has expired. Request a new code from the administrator.',
+      });
+      return;
+    }
+
+    if (codeRecord.usesCount >= codeRecord.maxUses) {
+      res.status(403).json({ error: 'This access code has already reached its usage limit.' });
+      return;
+    }
+
+    const updatedUser = await store.renewStudentWithCode({
+      userId: req.authUser!.id,
+      codeId: codeRecord.id,
+    });
+
+    res.json({ user: toPublicProfile(updatedUser, false) });
+  } catch (err) {
+    if (err instanceof StoreError) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
+    res.status(500).json({ error: 'Could not renew student access.' });
   }
 });
 
@@ -2378,14 +2472,29 @@ app.post('/api/notifications/:id/read', requireAuth, async (req: AuthenticatedRe
 // ADMINISTRATOR PORTAL & EXPANDED CONTROLS
 // ==========================================
 
-app.get('/api/admin/status', async (_req, res) => {
+const generatedAdminSetupToken = crypto.randomBytes(18).toString('base64url');
+
+function getActiveAdminSetupToken(): string {
+  return process.env.ADMIN_SETUP_TOKEN?.trim() || generatedAdminSetupToken;
+}
+
+app.get('/api/admin/status', async (req, res) => {
+  const ip = getClientIp(req);
+  if (!checkRateLimit(`adminstatus:${ip}`, 30, 60_000)) {
+    res.status(429).json({ error: 'Too many requests. Please wait a minute.' });
+    return;
+  }
   try {
     const envPasscodeSet = Boolean(process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim());
+    const envSetupTokenSet = Boolean(
+      process.env.ADMIN_SETUP_TOKEN && process.env.ADMIN_SETUP_TOKEN.trim(),
+    );
     const adminAccount = await store.findAdminAccount();
     res.json({
       envPasscodeConfigured: envPasscodeSet,
       adminClaimed: Boolean(adminAccount),
       requiresInitialSetup: !envPasscodeSet && !adminAccount,
+      setupTokenConfigured: envSetupTokenSet,
     });
   } catch {
     res.status(500).json({ error: 'Unable to check administrator status.' });
@@ -2393,10 +2502,33 @@ app.get('/api/admin/status', async (_req, res) => {
 });
 
 app.post('/api/admin/bootstrap', async (req, res) => {
+  const ip = getClientIp(req);
+  if (!checkRateLimit(`adminbootstrap:${ip}`, 5, 60_000)) {
+    res.status(429).json({ error: 'Too many setup attempts. Please wait a minute.' });
+    return;
+  }
+
   const envPasscode = process.env.ADMIN_PASSCODE?.trim();
   if (envPasscode) {
     res.status(403).json({
       error: 'Administrator passcode is configured via environment variables. Sign in using the passcode.',
+    });
+    return;
+  }
+
+  const existingAdmin = await store.findAdminAccount().catch(() => null);
+  if (existingAdmin) {
+    res.status(409).json({
+      error: 'Administrator account has already been claimed. Please sign in normally.',
+    });
+    return;
+  }
+
+  const setupToken = typeof req.body?.setupToken === 'string' ? req.body.setupToken.trim() : '';
+  const expectedSetupToken = getActiveAdminSetupToken();
+  if (!setupToken || !timingSafeEqualString(setupToken, expectedSetupToken)) {
+    res.status(403).json({
+      error: 'Valid server setup authorisation token is required to claim the administrator account.',
     });
     return;
   }
@@ -2453,60 +2585,71 @@ app.post('/api/admin/login', async (req, res) => {
   const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
 
-  if (envPasscode) {
-    if (!passcode || !timingSafeEqualString(passcode, envPasscode)) {
-      res.status(401).json({ error: 'Invalid administrator passcode.' });
-      return;
-    }
-    const token = signToken(
-      {
-        sub: 'env-admin',
-        role: 'admin',
-        purpose: 'session',
-      },
-      7 * 24 * 60 * 60,
-    );
-    setAuthCookie(res, req, token);
-    res.json({
-      token,
-      user: {
-        id: 'env-admin',
-        fullName: 'LiftOff Administrator',
-        email: 'admin@liftoff.local',
-        phone: '',
-        role: 'admin',
-        selectedSubjectIds: [],
-        subjectsLocked: false,
-        availableReadingMinutes: 180,
-        preferredReadingTimes: ['16:00', '20:30'],
-        notificationsEnabled: false,
-        createdAt: new Date().toISOString(),
-      },
-    });
-    return;
-  }
-
   try {
     const admin = await store.findAdminAccount();
+
+    if (admin && email && password) {
+      if (admin.email !== email || !verifyPassword(password, admin.passwordHash)) {
+        res.status(401).json({ error: 'Invalid administrator credentials.' });
+        return;
+      }
+      const token = signToken(
+        {
+          sub: admin.id,
+          role: 'admin',
+          purpose: 'session',
+        },
+        7 * 24 * 60 * 60,
+      );
+      setAuthCookie(res, req, token);
+      res.json({ token, user: toPublicProfile(admin) });
+      return;
+    }
+
+    if (envPasscode && passcode) {
+      if (!timingSafeEqualString(passcode, envPasscode)) {
+        res.status(401).json({ error: 'Invalid administrator passcode.' });
+        return;
+      }
+      const token = signToken(
+        {
+          sub: 'env-admin',
+          role: 'admin',
+          purpose: 'session',
+        },
+        7 * 24 * 60 * 60,
+      );
+      setAuthCookie(res, req, token);
+      res.json({
+        token,
+        user: {
+          id: 'env-admin',
+          fullName: 'LiftOff Administrator',
+          email: 'admin@liftoff.local',
+          phone: '',
+          role: 'admin',
+          selectedSubjectIds: [],
+          subjectsLocked: false,
+          availableReadingMinutes: 180,
+          preferredReadingTimes: ['16:00', '20:30'],
+          notificationsEnabled: false,
+          createdAt: new Date().toISOString(),
+        },
+      });
+      return;
+    }
+
+    if (envPasscode && !passcode) {
+      res.status(400).json({ error: 'Enter your administrator credentials or server passcode.' });
+      return;
+    }
+
     if (!admin) {
       res.status(400).json({ error: 'Administrator account has not been set up yet.' });
       return;
     }
-    if (admin.email !== email || !verifyPassword(password, admin.passwordHash)) {
-      res.status(401).json({ error: 'Invalid administrator credentials.' });
-      return;
-    }
 
-    const token = signToken(
-      {
-        sub: admin.id,
-        role: 'admin',
-        purpose: 'session',
-      },
-      7 * 24 * 60 * 60,
-    );
-    setAuthCookie(res, req, token);
-    res.json({ token, user: toPublicProfile(admin) });
+    res.status(401).json({ error: 'Invalid administrator credentials.' });
   } catch {
     res.status(500).json({ error: 'Administrator login failed.' });
   }
@@ -2675,6 +2818,7 @@ app.get('/api/admin/codes', requireAuth, requireAdmin, async (_req, res) => {
         label: c.label,
         maxUses: c.maxUses,
         usesCount: c.usesCount,
+        activatedAt: c.activatedAt ?? null,
         expiresAt: c.expiresAt,
         isActive: c.isActive,
         createdAt: c.createdAt,
@@ -2717,6 +2861,7 @@ app.post('/api/admin/codes', requireAuth, requireAdmin, async (req, res) => {
         label: created.label,
         maxUses: created.maxUses,
         usesCount: created.usesCount,
+        activatedAt: created.activatedAt ?? null,
         expiresAt: created.expiresAt,
         isActive: created.isActive,
         createdAt: created.createdAt,
@@ -2778,6 +2923,9 @@ app.get('/api/admin/students', requireAuth, requireAdmin, async (_req, res) => {
         email: s.email,
         phone: s.phone,
         createdAt: s.createdAt,
+        accessActivatedAt: s.accessActivatedAt ?? null,
+        accessExpiresAt: s.accessExpiresAt ?? null,
+        accessExpired: isStudentAccessExpired(s, state),
         selectedSubjectIds: s.selectedSubjectIds,
         selectedSubjectNames: s.selectedSubjectIds.map((id) => subjectMap.get(id) ?? id),
         subjectsLocked: s.subjectsLocked,
@@ -4902,6 +5050,26 @@ async function startServer() {
 
   httpServer.listen(port, '0.0.0.0', () => {
     console.log(`LiftOff Academy server running on http://0.0.0.0:${port}`);
+    void (async () => {
+      try {
+        const adminAccount = await store.findAdminAccount();
+        const hasEnvPasscode = Boolean(process.env.ADMIN_PASSCODE?.trim());
+        const hasEnvSetupToken = Boolean(process.env.ADMIN_SETUP_TOKEN?.trim());
+        if (!adminAccount && !hasEnvPasscode) {
+          if (hasEnvSetupToken) {
+            console.log(
+              '[LiftOff Admin] First-run setup pending on /admin using configured ADMIN_SETUP_TOKEN.',
+            );
+          } else {
+            console.log(
+              `[LiftOff Admin] First-run setup pending on /admin. One-time server setup token: ${generatedAdminSetupToken}`,
+            );
+          }
+        }
+      } catch {
+        // Non-blocking startup diagnostic
+      }
+    })();
   });
 }
 

@@ -27,6 +27,8 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { AccessExpiredGate } from './components/AccessExpiredGate';
+import { AdminAuthGate } from './components/AdminAuthGate';
 import { BrandMark } from './components/BrandMark';
 import { OfflineBanner } from './components/OfflineBanner';
 import { OfflineManagerModal } from './components/OfflineManagerModal';
@@ -35,6 +37,7 @@ import { WelcomeGate } from './components/WelcomeGate';
 import {
   apiRequest,
   loadPersistedSessionToken,
+  setOnAccessExpiredHandler,
   setOnSessionExpiredHandler,
   setSessionToken,
 } from './lib/api';
@@ -138,7 +141,27 @@ function WorkspaceLoader() {
   );
 }
 
+function isAdminPath(pathname: string): boolean {
+  const normalized = pathname.replace(/\/+$/, '') || '/';
+  return normalized === '/admin';
+}
+
+function isUserAccessExpired(currentUser: UserProfile | null): boolean {
+  if (!currentUser || currentUser.role !== 'student') return false;
+  if (currentUser.accessExpired) return true;
+  if (currentUser.accessExpiresAt) {
+    const expMs = Date.parse(currentUser.accessExpiresAt);
+    if (Number.isFinite(expMs) && expMs <= Date.now()) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export default function App() {
+  const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? isAdminPath(window.location.pathname) : false,
+  );
   const [settings, setSettings] = useState<PublicSettings>(DEFAULT_SETTINGS);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [restoringSession, setRestoringSession] = useState(true);
@@ -186,7 +209,7 @@ export default function App() {
   }
 
   async function refreshStudentContext() {
-    if (!user) return;
+    if (!user || isUserAccessExpired(user)) return;
     try {
       const [catalog, sundayRes, notifRes] = await Promise.all([
         apiRequest<{ subjects: Subject[] }>('/api/subjects/catalog'),
@@ -222,6 +245,10 @@ export default function App() {
       setSessionNotice(message || 'Your session expired. Please sign in again.');
     });
 
+    setOnAccessExpiredHandler(() => {
+      setUser((prev) => (prev ? { ...prev, accessExpired: true } : prev));
+    });
+
     (async () => {
       await loadPersistedSessionToken();
       try {
@@ -251,7 +278,16 @@ export default function App() {
     return () => {
       active = false;
       setOnSessionExpiredHandler(null);
+      setOnAccessExpiredHandler(null);
     };
+  }, []);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setIsAdminRoute(isAdminPath(window.location.pathname));
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
   useEffect(() => {
@@ -264,6 +300,10 @@ export default function App() {
       }
       if (mobileMenuOpen) {
         setMobileMenuOpen(false);
+        return;
+      }
+      if (!user && isAdminRoute) {
+        exitAdminRoute();
         return;
       }
       if (user && activeTab !== (user.role === 'admin' ? 'admin' : 'home')) {
@@ -282,10 +322,10 @@ export default function App() {
         void removeListener();
       }
     };
-  }, [activeTab, mobileMenuOpen, showOfflineModal, user]);
+  }, [activeTab, isAdminRoute, mobileMenuOpen, showOfflineModal, user]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || isUserAccessExpired(user)) return;
     refreshStudentContext();
     if (typeof navigator !== 'undefined' && navigator.onLine) {
       void handleSyncNow();
@@ -315,7 +355,7 @@ export default function App() {
         void removeNetworkListener();
       }
     };
-  }, [user?.id, user?.selectedSubjectIds.join(',')]);
+  }, [user?.id, user?.selectedSubjectIds.join(','), user?.accessExpired]);
 
   function handleAuthenticated(token: string, authenticatedUser: UserProfile) {
     setSessionToken(token);
@@ -340,7 +380,25 @@ export default function App() {
     setMobileMenuOpen(false);
   }
 
+  function openPrivateAdminRoute() {
+    if (!Capacitor.isNativePlatform() && typeof window !== 'undefined') {
+      window.history.pushState({}, '', '/admin');
+    }
+    setIsAdminRoute(true);
+  }
+
+  function exitAdminRoute() {
+    if (typeof window !== 'undefined' && isAdminPath(window.location.pathname)) {
+      window.history.pushState({}, '', '/');
+    }
+    setIsAdminRoute(false);
+    setActiveTab('home');
+  }
+
   function navigateTo(tab: AppTab) {
+    if (tab === 'admin' && user?.role !== 'admin') {
+      return;
+    }
     setActiveTab(tab);
     setMobileMenuOpen(false);
   }
@@ -355,6 +413,17 @@ export default function App() {
   }
 
   if (!user) {
+    if (isAdminRoute) {
+      return (
+        <AdminAuthGate
+          sessionNotice={sessionNotice}
+          onDismissSessionNotice={() => setSessionNotice(null)}
+          onAuthenticated={handleAuthenticated}
+          onExitAdminRoute={exitAdminRoute}
+        />
+      );
+    }
+
     return (
       <div className="min-h-screen flex flex-col bg-slate-50">
         <OfflineBanner pendingSyncCount={pendingSyncCount} onSyncNow={handleSyncNow} />
@@ -364,9 +433,46 @@ export default function App() {
             sessionNotice={sessionNotice}
             onDismissSessionNotice={() => setSessionNotice(null)}
             onAuthenticated={handleAuthenticated}
+            onOpenPrivateAdmin={openPrivateAdminRoute}
           />
         </div>
       </div>
+    );
+  }
+
+  if (isAdminRoute && user.role !== 'admin') {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 p-6 text-center text-slate-900">
+        <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 space-y-4">
+          <div className="w-11 h-11 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center mx-auto">
+            <ShieldCheck className="w-5 h-5" />
+          </div>
+          <h1 className="font-display text-xl font-bold text-slate-900">
+            Administrator Access Required
+          </h1>
+          <p className="text-sm text-slate-600">
+            This route is restricted to LiftOff Academy administrators.
+          </p>
+          <button
+            type="button"
+            onClick={exitAdminRoute}
+            className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold"
+          >
+            Return to Student Workspace
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (isUserAccessExpired(user)) {
+    return (
+      <AccessExpiredGate
+        user={user}
+        settings={settings}
+        onRenewed={(updated) => setUser(updated)}
+        onLogout={handleLogout}
+      />
     );
   }
 
