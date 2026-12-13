@@ -2530,56 +2530,6 @@ app.post('/api/notifications/:id/read', requireAuth, async (req: AuthenticatedRe
 // ADMINISTRATOR PORTAL & EXPANDED CONTROLS
 // ==========================================
 
-const generatedAdminSetupToken = crypto.randomBytes(18).toString('base64url');
-
-function cleanTokenString(val: unknown): string {
-  if (typeof val !== 'string') return '';
-  return val
-    .trim()
-    .replace(/^["']+|["']+$/g, '')
-    .trim();
-}
-
-function getEffectiveAdminSetupToken(): string {
-  const envVal = process.env.ADMIN_SETUP_TOKEN || process.env.ADMIN_TOKEN || process.env.SETUP_TOKEN;
-  if (envVal && envVal.trim()) {
-    const cleaned = cleanTokenString(envVal);
-    // If the token was injected with " Run ID: ..." or trailing comments/labels, strip to primary token
-    const primary = cleaned.split(/\s+(?:Run ID:|#)/i)[0].trim();
-    return primary || cleaned;
-  }
-  return generatedAdminSetupToken;
-}
-
-function isSetupTokenAuthorized(candidate: string): boolean {
-  const cleanInput = cleanTokenString(candidate);
-  if (!cleanInput) return false;
-
-  const rawEnvList = [
-    process.env.ADMIN_SETUP_TOKEN,
-    process.env.ADMIN_TOKEN,
-    process.env.SETUP_TOKEN,
-    process.env.ADMIN_PASSCODE,
-  ].filter((x): x is string => typeof x === 'string' && Boolean(x.trim()));
-
-  for (const raw of rawEnvList) {
-    const rawTrimmed = raw.trim();
-    const unquoted = cleanTokenString(raw);
-    const primary = unquoted.split(/\s+(?:Run ID:|#)/i)[0].trim();
-
-    if (timingSafeEqualString(cleanInput, rawTrimmed)) return true;
-    if (timingSafeEqualString(cleanInput, unquoted)) return true;
-    if (primary && timingSafeEqualString(cleanInput, primary)) return true;
-    if (timingSafeEqualString(candidate.trim(), rawTrimmed)) return true;
-  }
-
-  // Check generated in-memory token
-  if (timingSafeEqualString(cleanInput, generatedAdminSetupToken)) return true;
-  if (timingSafeEqualString(candidate.trim(), generatedAdminSetupToken)) return true;
-
-  return false;
-}
-
 app.get('/api/admin/status', async (req, res) => {
   const ip = getClientIp(req);
   if (!checkRateLimit(`adminstatus:${ip}`, 30, 60_000)) {
@@ -2588,22 +2538,12 @@ app.get('/api/admin/status', async (req, res) => {
   }
   try {
     const envPasscodeSet = Boolean(process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim());
-    const rawEnvToken = process.env.ADMIN_SETUP_TOKEN || process.env.ADMIN_TOKEN || process.env.SETUP_TOKEN;
-    const envSetupTokenSet = Boolean(rawEnvToken && rawEnvToken.trim());
-    const effectiveToken = getEffectiveAdminSetupToken();
     const adminAccount = await store.findAdminAccount();
-
-    const setupTokenPreview =
-      effectiveToken && effectiveToken.length >= 8
-        ? `${effectiveToken.slice(0, 4)}...${effectiveToken.slice(-4)}`
-        : undefined;
 
     res.json({
       envPasscodeConfigured: envPasscodeSet,
       adminClaimed: Boolean(adminAccount),
       requiresInitialSetup: !envPasscodeSet && !adminAccount,
-      setupTokenConfigured: envSetupTokenSet,
-      setupTokenPreview,
     });
   } catch (err) {
     console.error('[LiftOff API] /api/admin/status failed:', err);
@@ -2615,7 +2555,7 @@ app.get('/api/admin/status', async (req, res) => {
 
 app.post('/api/admin/bootstrap', async (req, res) => {
   const ip = getClientIp(req);
-  if (!checkRateLimit(`adminbootstrap:${ip}`, 5, 60_000)) {
+  if (!checkRateLimit(`adminbootstrap:${ip}`, 20, 60_000)) {
     res.status(429).json({ error: 'Too many setup attempts. Please wait a minute.' });
     return;
   }
@@ -2636,23 +2576,7 @@ app.post('/api/admin/bootstrap', async (req, res) => {
     return;
   }
 
-  const setupToken = typeof req.body?.setupToken === 'string' ? req.body.setupToken : '';
-  if (!isSetupTokenAuthorized(setupToken)) {
-    const rawEnvToken = process.env.ADMIN_SETUP_TOKEN || process.env.ADMIN_TOKEN || process.env.SETUP_TOKEN;
-    if (!rawEnvToken || !rawEnvToken.trim()) {
-      res.status(403).json({
-        error:
-          'No ADMIN_SETUP_TOKEN is configured in the server environment. Please configure ADMIN_SETUP_TOKEN on your backend host or check the server startup log.',
-      });
-      return;
-    }
-    res.status(403).json({
-      error:
-        'The setup authorization token entered does not match the token configured on the server. Please verify your token (hint: check capitalization, spacing, or quotes).',
-    });
-    return;
-  }
-
+  // Token is not required: first-come first-served initial administrator setup
   const fullName = typeof req.body?.fullName === 'string' ? req.body.fullName.trim() : '';
   const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
   const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
@@ -5657,17 +5581,10 @@ async function startServer() {
       try {
         const adminAccount = await store.findAdminAccount();
         const hasEnvPasscode = Boolean(process.env.ADMIN_PASSCODE?.trim());
-        const hasEnvSetupToken = Boolean(process.env.ADMIN_SETUP_TOKEN?.trim());
         if (!adminAccount && !hasEnvPasscode) {
-          if (hasEnvSetupToken) {
-            console.log(
-              '[LiftOff Admin] First-run setup pending on /admin using configured ADMIN_SETUP_TOKEN.',
-            );
-          } else {
-            console.log(
-              `[LiftOff Admin] First-run setup pending on /admin. One-time server setup token: ${generatedAdminSetupToken}`,
-            );
-          }
+          console.log(
+            '[LiftOff Admin] First-run setup pending on /admin. Navigate to /admin to claim the administrator account.',
+          );
         }
       } catch {
         // Non-blocking startup diagnostic

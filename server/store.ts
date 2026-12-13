@@ -710,8 +710,16 @@ export class LiftOffStore {
       if (state.users.some((u) => u.role === 'admin')) {
         throw new StoreError('Administrator account has already been claimed.', 409);
       }
-      if (state.users.some((u) => u.email === normalizedEmail)) {
-        throw new StoreError('An account with this email already exists.', 409);
+      const existingUserIdx = state.users.findIndex((u) => u.email === normalizedEmail);
+      if (existingUserIdx >= 0) {
+        state.users[existingUserIdx] = {
+          ...state.users[existingUserIdx],
+          fullName: input.fullName.trim(),
+          phone: input.phone.trim(),
+          passwordHash: input.passwordHash,
+          role: 'admin',
+        };
+        return state.users[existingUserIdx];
       }
       state.users.push(adminUser);
       return adminUser;

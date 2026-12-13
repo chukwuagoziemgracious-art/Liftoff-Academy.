@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Eye, EyeOff, KeyRound, Lock, ShieldCheck } from 'lucide-react';
+import { Eye, EyeOff, Lock, ShieldCheck, UserCheck } from 'lucide-react';
 import { apiRequest, ApiError } from '../lib/api';
 import type { UserProfile } from '../types/app';
 import { BrandMark } from './BrandMark';
@@ -8,8 +8,6 @@ interface AdminStatusResponse {
   envPasscodeConfigured: boolean;
   adminClaimed: boolean;
   requiresInitialSetup: boolean;
-  setupTokenConfigured?: boolean;
-  setupTokenPreview?: string;
 }
 
 interface AdminAuthGateProps {
@@ -29,10 +27,11 @@ export function AdminAuthGate({
   const [statusLoading, setStatusLoading] = useState(true);
   const [statusError, setStatusError] = useState<string | null>(null);
 
+  // 'auto' determines mode from server status; user can also explicitly toggle
+  const [viewMode, setViewMode] = useState<'auto' | 'setup' | 'signin'>('auto');
   const [usePasscodeMode, setUsePasscodeMode] = useState(false);
-  const [showSetupToken, setShowSetupToken] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
-  const [setupToken, setSetupToken] = useState('');
   const [adminName, setAdminName] = useState('');
   const [adminEmail, setAdminEmail] = useState('');
   const [adminPhone, setAdminPhone] = useState('');
@@ -80,7 +79,6 @@ export function AdminAuthGate({
         token: null,
         skipExpiredHandler: true,
         body: {
-          setupToken,
           fullName: adminName,
           email: adminEmail,
           phone: adminPhone,
@@ -92,6 +90,7 @@ export function AdminAuthGate({
       setError(err instanceof ApiError ? err.message : 'Administrator setup failed.');
       if (err instanceof ApiError && err.status === 409) {
         await loadStatus();
+        setViewMode('signin');
       }
     } finally {
       setLoading(false);
@@ -113,17 +112,23 @@ export function AdminAuthGate({
       });
       onAuthenticated(res.token, res.user);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Administrator sign-in failed.');
+      const msg = err instanceof ApiError ? err.message : 'Administrator sign-in failed.';
+      setError(msg);
+      if (msg.toLowerCase().includes('not been claimed')) {
+        setViewMode('setup');
+      }
     } finally {
       setLoading(false);
     }
   }
 
-  const showFirstRunSetup =
-    !statusLoading &&
-    adminStatus?.requiresInitialSetup === true &&
-    adminStatus.adminClaimed === false &&
-    adminStatus.envPasscodeConfigured === false;
+  const isSetupMode =
+    viewMode === 'setup' ||
+    (viewMode === 'auto' &&
+      !statusLoading &&
+      adminStatus?.requiresInitialSetup === true &&
+      adminStatus.adminClaimed === false &&
+      adminStatus.envPasscodeConfigured === false);
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
@@ -175,11 +180,11 @@ export function AdminAuthGate({
                   <span>Restricted Administration Route</span>
                 </div>
                 <h1 className="font-display text-2xl font-bold text-slate-900">
-                  {showFirstRunSetup ? 'Authorised Administrator Setup' : 'Administrator Sign In'}
+                  {isSetupMode ? 'Claim Administrator Account' : 'Administrator Sign In'}
                 </h1>
                 <p className="text-sm text-slate-600">
-                  {showFirstRunSetup
-                    ? 'Enter your server setup authorisation token to claim the initial administrator account.'
+                  {isSetupMode
+                    ? 'Enter your details below to claim the primary administrator account. Once claimed, these credentials are saved permanently.'
                     : 'Sign in with your administrator credentials to open the LiftOff Academy Admin Console.'}
                 </p>
               </div>
@@ -197,59 +202,8 @@ export function AdminAuthGate({
                 </div>
               )}
 
-              {showFirstRunSetup ? (
+              {isSetupMode ? (
                 <form onSubmit={handleAdminBootstrap} className="space-y-4">
-                  <div>
-                    <label
-                      htmlFor="adm-setup-token"
-                      className="block text-sm font-medium text-slate-700 mb-1.5"
-                    >
-                      Server Setup Authorisation Token
-                    </label>
-                    <div className="relative">
-                      <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        id="adm-setup-token"
-                        type={showSetupToken ? 'text' : 'password'}
-                        required
-                        autoComplete="off"
-                        value={setupToken}
-                        onChange={(e) => setSetupToken(e.target.value)}
-                        placeholder={
-                          adminStatus?.setupTokenConfigured
-                            ? 'Enter ADMIN_SETUP_TOKEN'
-                            : 'Enter server startup setup token'
-                        }
-                        className="w-full min-h-[46px] pl-10 pr-11 rounded-xl border border-slate-300 font-mono text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowSetupToken((v) => !v)}
-                        aria-label={showSetupToken ? 'Hide token' : 'Show token'}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1"
-                      >
-                        {showSetupToken ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                    </div>
-                    {adminStatus?.setupTokenConfigured ? (
-                      <p className="mt-1 text-xs text-emerald-700 flex items-center gap-1 font-medium">
-                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                        <span>
-                          Server has ADMIN_SETUP_TOKEN configured
-                          {adminStatus.setupTokenPreview
-                            ? ` (hint: starts with ${adminStatus.setupTokenPreview.slice(0, 4)}...)`
-                            : ''}
-                          .
-                        </span>
-                      </p>
-                    ) : (
-                      <p className="mt-1 text-xs text-amber-700 leading-relaxed">
-                        Server has not loaded ADMIN_SETUP_TOKEN yet. If you added it in Render, click
-                        <strong> Manual Deploy</strong> &gt; <strong>Deploy latest commit</strong> in Render.
-                      </p>
-                    )}
-                  </div>
-
                   <div>
                     <label htmlFor="adm-name" className="block text-sm font-medium text-slate-700 mb-1.5">
                       Administrator Full Name
@@ -260,7 +214,7 @@ export function AdminAuthGate({
                       required
                       value={adminName}
                       onChange={(e) => setAdminName(e.target.value)}
-                      placeholder="Abbason Hub Director"
+                      placeholder="e.g. Chukwuagoziem Gracious"
                       className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
                     />
                   </div>
@@ -275,7 +229,7 @@ export function AdminAuthGate({
                       required
                       value={adminEmail}
                       onChange={(e) => setAdminEmail(e.target.value)}
-                      placeholder="admin@theabbasonhub.com"
+                      placeholder="admin@example.com"
                       className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
                     />
                   </div>
@@ -298,15 +252,26 @@ export function AdminAuthGate({
                     <label htmlFor="adm-pass" className="block text-sm font-medium text-slate-700 mb-1.5">
                       Administrator Password (8+ characters)
                     </label>
-                    <input
-                      id="adm-pass"
-                      type="password"
-                      required
-                      minLength={8}
-                      value={adminPassword}
-                      onChange={(e) => setAdminPassword(e.target.value)}
-                      className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                    />
+                    <div className="relative">
+                      <input
+                        id="adm-pass"
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        minLength={8}
+                        value={adminPassword}
+                        onChange={(e) => setAdminPassword(e.target.value)}
+                        placeholder="Choose a secure password"
+                        className="w-full min-h-[46px] pl-3.5 pr-11 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((v) => !v)}
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1"
+                      >
+                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
                   </div>
 
                   {error && (
@@ -321,10 +286,24 @@ export function AdminAuthGate({
                   <button
                     type="submit"
                     disabled={loading}
-                    className="w-full min-h-[48px] px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-sm font-semibold"
+                    className="w-full min-h-[48px] px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2"
                   >
-                    {loading ? 'Creating Administrator...' : 'Claim Administrator Account'}
+                    <UserCheck className="w-4 h-4" />
+                    <span>{loading ? 'Claiming Administrator...' : 'Claim Administrator Account'}</span>
                   </button>
+
+                  <div className="pt-2 text-center">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setError(null);
+                        setViewMode('signin');
+                      }}
+                      className="text-xs text-slate-500 hover:text-slate-800 underline font-medium"
+                    >
+                      Already claimed? Sign in with existing credentials
+                    </button>
+                  </div>
                 </form>
               ) : (
                 <form onSubmit={handleAdminLogin} className="space-y-4">
@@ -361,7 +340,7 @@ export function AdminAuthGate({
                           required
                           value={adminEmail}
                           onChange={(e) => setAdminEmail(e.target.value)}
-                          placeholder="admin@theabbasonhub.com"
+                          placeholder="admin@example.com"
                           className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
                         />
                       </div>
@@ -372,15 +351,25 @@ export function AdminAuthGate({
                         >
                           Password
                         </label>
-                        <input
-                          id="adm-login-pass"
-                          type="password"
-                          required
-                          value={adminPassword}
-                          onChange={(e) => setAdminPassword(e.target.value)}
-                          placeholder="Enter your password"
-                          className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                        />
+                        <div className="relative">
+                          <input
+                            id="adm-login-pass"
+                            type={showPassword ? 'text' : 'password'}
+                            required
+                            value={adminPassword}
+                            onChange={(e) => setAdminPassword(e.target.value)}
+                            placeholder="Enter your password"
+                            className="w-full min-h-[46px] pl-3.5 pr-11 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowPassword((v) => !v)}
+                            aria-label={showPassword ? 'Hide password' : 'Show password'}
+                            className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1"
+                          >
+                            {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
                       </div>
                     </>
                   )}
@@ -417,6 +406,21 @@ export function AdminAuthGate({
                     <Lock className="w-4 h-4" />
                     <span>{loading ? 'Signing In...' : 'Enter Admin Console'}</span>
                   </button>
+
+                  {(!adminStatus?.adminClaimed || adminStatus?.requiresInitialSetup) && (
+                    <div className="pt-2 text-center">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setError(null);
+                          setViewMode('setup');
+                        }}
+                        className="text-xs text-emerald-700 hover:text-emerald-800 underline font-semibold"
+                      >
+                        First-time setup? Click here to claim administrator account
+                      </button>
+                    </div>
+                  )}
                 </form>
               )}
             </>
