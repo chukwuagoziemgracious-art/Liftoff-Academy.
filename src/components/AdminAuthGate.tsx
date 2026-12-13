@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { KeyRound, Lock, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, Eye, EyeOff, KeyRound, Lock, ShieldCheck } from 'lucide-react';
 import { apiRequest, ApiError } from '../lib/api';
 import type { UserProfile } from '../types/app';
 import { BrandMark } from './BrandMark';
@@ -9,6 +9,7 @@ interface AdminStatusResponse {
   adminClaimed: boolean;
   requiresInitialSetup: boolean;
   setupTokenConfigured?: boolean;
+  setupTokenPreview?: string;
 }
 
 interface AdminAuthGateProps {
@@ -29,6 +30,7 @@ export function AdminAuthGate({
   const [statusError, setStatusError] = useState<string | null>(null);
 
   const [usePasscodeMode, setUsePasscodeMode] = useState(false);
+  const [showSetupToken, setShowSetupToken] = useState(false);
 
   const [setupToken, setSetupToken] = useState('');
   const [adminName, setAdminName] = useState('');
@@ -208,7 +210,7 @@ export function AdminAuthGate({
                       <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         id="adm-setup-token"
-                        type="password"
+                        type={showSetupToken ? 'text' : 'password'}
                         required
                         autoComplete="off"
                         value={setupToken}
@@ -218,14 +220,34 @@ export function AdminAuthGate({
                             ? 'Enter ADMIN_SETUP_TOKEN'
                             : 'Enter server startup setup token'
                         }
-                        className="w-full min-h-[46px] pl-10 pr-3.5 rounded-xl border border-slate-300 font-mono text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                        className="w-full min-h-[46px] pl-10 pr-11 rounded-xl border border-slate-300 font-mono text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
                       />
+                      <button
+                        type="button"
+                        onClick={() => setShowSetupToken((v) => !v)}
+                        aria-label={showSetupToken ? 'Hide token' : 'Show token'}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1"
+                      >
+                        {showSetupToken ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
                     </div>
-                    <p className="mt-1 text-xs text-slate-500">
-                      {adminStatus?.setupTokenConfigured
-                        ? 'Matches the ADMIN_SETUP_TOKEN configured in your server environment.'
-                        : 'Printed once in your server startup logs or configured via ADMIN_SETUP_TOKEN.'}
-                    </p>
+                    {adminStatus?.setupTokenConfigured ? (
+                      <p className="mt-1 text-xs text-emerald-700 flex items-center gap-1 font-medium">
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          Server has ADMIN_SETUP_TOKEN configured
+                          {adminStatus.setupTokenPreview
+                            ? ` (hint: starts with ${adminStatus.setupTokenPreview.slice(0, 4)}...)`
+                            : ''}
+                          .
+                        </span>
+                      </p>
+                    ) : (
+                      <p className="mt-1 text-xs text-amber-700 leading-relaxed">
+                        Server has not loaded ADMIN_SETUP_TOKEN yet. If you added it in Render, click
+                        <strong> Manual Deploy</strong> &gt; <strong>Deploy latest commit</strong> in Render.
+                      </p>
+                    )}
                   </div>
 
                   <div>
