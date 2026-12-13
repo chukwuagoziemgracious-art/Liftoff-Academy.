@@ -63,9 +63,13 @@ export function WelcomeGate({
   const [recError, setRecError] = useState<string | null>(null);
   const [recLoading, setRecLoading] = useState(false);
 
-  const cleanWhatsappNumber = settings.adminWhatsappNumber.replace(/[^\d]/g, '');
+  const adminWhatsappNumberStr =
+    typeof settings?.adminWhatsappNumber === 'string'
+      ? settings.adminWhatsappNumber
+      : 'PLACEHOLDER_ADMIN_NUMBER';
+  const cleanWhatsappNumber = adminWhatsappNumberStr.replace(/[^\d]/g, '');
   const adminChatUrl =
-    settings.adminWhatsappNumber === 'PLACEHOLDER_ADMIN_NUMBER' || !cleanWhatsappNumber
+    adminWhatsappNumberStr === 'PLACEHOLDER_ADMIN_NUMBER' || !cleanWhatsappNumber
       ? 'https://wa.me/0000000000?text=Hello%20Admin%2C%20I%20just%20joined%20the%20LiftOff%20Academy%20WhatsApp%20group%20and%20would%20like%20an%20access%20code.'
       : `https://wa.me/${cleanWhatsappNumber}?text=${encodeURIComponent(
           'Hello Admin, I have joined the LiftOff Academy WhatsApp group and would like to request my access code.',

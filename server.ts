@@ -291,20 +291,35 @@ function toPublicProfile(user: StoredUser, accessExpired = false): UserProfile {
 
 function formatBackendStorageError(err: unknown, fallback: string): string {
   const raw = err instanceof Error ? err.message : '';
-  if (/app_documents|schema cache|does not exist/i.test(raw)) {
+  const errObj = err && typeof err === 'object' ? (err as Record<string, unknown>) : {};
+  const code = String(errObj.code || '');
+  const details = String(errObj.details || '');
+  const hint = String(errObj.hint || '');
+
+  if (/<!doctype html>|<html/i.test(raw) || /unexpected token '<'/i.test(raw)) {
+    return 'Supabase URL is pointing to Supabase Studio dashboard instead of the REST API. In your environment variables, ensure SUPABASE_URL uses your project API base URL (e.g. https://your-project.supabase.co) and not the dashboard URL (app.supabase.com).';
+  }
+
+  // PostgreSQL error code 42P01: undefined_table
+  if (code === '42P01' || /app_documents.*does not exist|relation "public\.app_documents" does not exist/i.test(raw)) {
     return 'Supabase table "app_documents" is missing. Open Supabase SQL Editor, run supabase/schema.sql, and try again.';
   }
-  if (/row-level security/i.test(raw)) {
-    return 'Supabase permission denied: ensure SUPABASE_SERVICE_ROLE_KEY on your backend host is the service_role secret key (not the anon key).';
+
+  // PostgreSQL error code 42501: insufficient_privilege (RLS or missing grants)
+  if (code === '42501' || /row-level security|permission denied|policy/i.test(raw)) {
+    return `Supabase permission denied (Code ${code || '42501'}: ${details || hint || raw}). Ensure SUPABASE_SERVICE_ROLE_KEY on your backend host is the service_role secret key (not the anon key) and RLS policies allow access.`;
   }
+
   if (/invalid api key|jwt|fetch failed|enotfound|econnrefused|timed out/i.test(raw)) {
-    return 'Backend cannot connect to Supabase. Verify SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY on your backend host.';
+    return `Backend cannot connect to Supabase (Code: ${code || 'network'}). Verify SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY on your backend host.`;
   }
+
   if (/EROFS|EACCES|EPERM|read-only/i.test(raw)) {
     return 'Backend storage directory is read-only. Configure SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY on your backend host.';
   }
+
   if (err instanceof StoreError && raw) {
-    return raw;
+    return `${raw}${code ? ` (Postgres Code ${code})` : ''}`;
   }
   return fallback;
 }
