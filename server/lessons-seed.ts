@@ -88,39 +88,42 @@ export function getAdvancedUtmeLessons(now: string): StoredLesson[] {
     {
       id: 'les-math-3',
       subjectId: 'subj-math',
-      topic: 'No-Calculator Speed Toolkit',
-      title: 'No-Calculator UTME Mastery: Special Angles, Triples & Exact Surds',
-      summary: 'Perform every JAMB Mathematics and Physics calculation mentally using basic +, -, ×, ÷, special angles, and Pythagorean triples.',
+      topic: 'Trigonometry & Exact Surds',
+      title: 'Special Angles, Pythagorean Triples & Exact Surds',
+      summary: 'Solve trigonometric and algebraic expressions cleanly using exact special angles, CAST quadrants, and Pythagorean triples.',
       content:
-        'JAMB prohibits physical scientific calculators; the CBT screen only gives +, −, ×, ÷. Train to keep answers exact:\n\n' +
-        '1. Memorize Special Angles (0°, 30°, 45°, 60°, 90°):\n' +
-        '• sin 30° = cos 60° = 1/2 = 0.5\n' +
-        '• sin 45° = cos 45° = 1/√2 = √2/2 (≈ 0.707)\n' +
-        '• sin 60° = cos 30° = √3/2 (≈ 0.866)\n' +
-        '• tan 30° = 1/√3 = √3/3; tan 45° = 1; tan 60° = √3 (≈ 1.732)\n' +
-        '• CAST Rule for Obtuse/Reflex Angles: sin(180° − θ) = sin θ, cos(180° − θ) = −cos θ, tan(180° − θ) = −tan θ.\n\n' +
-        '2. Common Pythagorean Triples (Instant Right Triangles):\n' +
-        '• (3, 4, 5) and multiples (6, 8, 10), (9, 12, 15), (12, 16, 20)\n' +
-        '• (5, 12, 13), (8, 15, 17), (7, 24, 25)\n' +
-        'Whenever a trig ratio like sin θ = 5/13 or an impedance Z = √(R² + X²) uses these numbers, read the third side instantly without square-root tables.\n\n' +
-        '3. Worked No-Calculator Example:\n' +
-        'Evaluate (sin 120° × tan 60°) / cos 30°.\n' +
-        'Solution: sin 120° = sin(180° − 60°) = √3/2; tan 60° = √3; cos 30° = √3/2.\n' +
-        'Notice (√3/2) cancels top and bottom immediately, leaving tan 60° = √3!',
+        '# SPECIAL ANGLES, PYTHAGOREAN TRIPLES & EXACT SURDS\n\n' +
+        '**1. Special Angles (0°, 30°, 45°, 60°, 90°)**\n' +
+        '• **sin 30° = cos 60° = 1/2 = 0.5**\n' +
+        '• **sin 45° = cos 45° = 1/√2 = √2/2 (≈ 0.707)**\n' +
+        '• **sin 60° = cos 30° = √3/2 (≈ 0.866)**\n' +
+        '• **tan 30° = 1/√3 = √3/3; tan 45° = 1; tan 60° = √3 (≈ 1.732)**\n' +
+        '• **CAST Rule for Obtuse Angles:** sin(180° − θ) = sin θ, cos(180° − θ) = −cos θ, tan(180° − θ) = −tan θ.\n\n' +
+        '**2. Common Pythagorean Triples (Instant Right Triangles)**\n' +
+        '• **(3, 4, 5)** and multiples (6, 8, 10), (9, 12, 15), (12, 16, 20)\n' +
+        '• **(5, 12, 13)**, **(8, 15, 17)**, **(7, 24, 25)**\n' +
+        'Whenever a trigonometric ratio like sin θ = 5/13 or an impedance Z = √(R² + X²) uses these numbers, identify the third side immediately.\n\n' +
+        '**3. Worked Example**\n' +
+        '**Problem:** Evaluate (sin 120° × tan 60°) / cos 30°.\n' +
+        '**Step-by-Step Solution:**\n' +
+        '1. Replace sin 120° = sin(180° − 60°) = √3/2.\n' +
+        '2. Substitute tan 60° = √3 and cos 30° = √3/2.\n' +
+        '3. Cancel (√3/2) in numerator and denominator immediately.\n' +
+        '**Answer:** √3',
       durationMinutes: 28,
       sortOrder: 3,
       createdAt: now,
       conceptChecks: [
         {
           id: 'cc-math-3a',
-          questionText: 'Without a calculator, what is the exact value of cos 150° + sin 30°?',
+          questionText: 'What is the exact value of cos 150° + sin 30°?',
           options: ['(1 − √3) / 2', '(1 + √3) / 2', '−√3 / 2', '0'],
           correctIndex: 0,
           explanation: 'cos 150° = −cos 30° = −√3/2 and sin 30° = 1/2. Adding gives (1 − √3)/2.',
         },
         {
           id: 'cc-math-3b',
-          questionText: 'If θ is acute and sin θ = 8/17, find tan θ mentally.',
+          questionText: 'If θ is acute and sin θ = 8/17, find the exact value of tan θ.',
           options: ['15/17', '8/15', '15/8', '17/8'],
           correctIndex: 1,
           explanation: 'Using the (8, 15, 17) Pythagorean triple, adjacent = 15, so tan θ = opposite/adjacent = 8/15.',
@@ -247,22 +250,23 @@ export function getAdvancedUtmeLessons(now: string): StoredLesson[] {
     {
       id: 'les-phy-3',
       subjectId: 'subj-physics',
-      topic: 'No-Calculator Mechanics & Waves',
+      topic: 'Mechanics, Calorimetry & Waves',
       title: 'UTME Physics Calculations: Projectiles, Equilibrium, SHM & Harmonics',
-      summary: 'Solve multi-step mechanics, pulleys, calorimetry, and standing-wave problems using g = 10 m/s² and exact mental arithmetic.',
+      summary: 'Solve multi-step mechanics, pulleys, calorimetry, and standing-wave problems step-by-step using g = 10 m/s².',
       content:
-        'Over 75–80% of UTME Physics tests multi-step numerical problem-solving without a scientific calculator:\n\n' +
-        '1. Projectiles & Inclined Planes (No Calculator):\n' +
+        '# PHYSICS CALCULATIONS: PROJECTILES, CALORIMETRY & WAVES\n\n' +
+        'Over 75% of UTME Physics tests multi-step numerical problem-solving with clean unit discipline:\n\n' +
+        '**1. Projectiles & Inclined Planes**\n' +
         '• Use g = 10 m/s², T = (2u sin θ)/g, H = (u² sin² θ)/(2g), R = (u² sin 2θ)/g.\n' +
         '• On an incline of angle θ: parallel component = mg sin θ, normal reaction N = mg cos θ, limiting friction F = μmg cos θ.\n\n' +
-        '2. Calorimetry & Mixtures:\n' +
+        '**2. Calorimetry & Mixtures**\n' +
         '• Heat lost by hot body = Heat gained by cold body + calorimeter: m₁c₁(θ₁ − θ) = m₂c₂(θ − θ₂) + m_c c_c(θ − θ₂).\n' +
-        '• Always include latent heat mL when melting ice (0°C) or condensing steam (100°C)!\n\n' +
-        '3. Standing Waves & Resonance Tubes:\n' +
+        '• Always include latent heat mL when melting ice (0°C) or condensing steam (100°C).\n\n' +
+        '**3. Standing Waves & Resonance Tubes**\n' +
         '• Closed pipe harmonics (odd only): fₙ = (2k − 1)v / (4L) -> f₁ : f₂ : f₃ = 1 : 3 : 5.\n' +
-        '• Open pipe & stretched string harmonics (all integers): fₙ = nv / (2L) -> f₁ : f₂ : f₃ = 1 : 2 : 3.\n' +
-        '• Worked Example: A projectile is launched at 40 m/s at 30° to the horizontal (g = 10 m/s²). Find max height H.\n' +
-        'H = (40² × sin² 30°) / (2 × 10) = (1600 × 1/4) / 20 = 400 / 20 = 20 m.',
+        '• Open pipe & stretched string harmonics (all integers): fₙ = nv / (2L) -> f₁ : f₂ : f₃ = 1 : 2 : 3.\n\n' +
+        '**Worked Example:** A projectile is launched at 40 m/s at 30° to the horizontal (g = 10 m/s²). Find maximum height H.\n' +
+        'H = (40² × sin² 30°) / (2 × 10) = (1600 × 1/4) / 20 = 400 / 20 = **20 m**.',
       durationMinutes: 28,
       sortOrder: 3,
       createdAt: now,
@@ -510,10 +514,10 @@ export function getAdvancedUtmeLessons(now: string): StoredLesson[] {
       subjectId: 'subj-economics',
       topic: 'Elasticity, Cost Curves & Multiplier',
       title: 'Quantitative Economics: Elasticity, Marginal Analysis, GDP & Multiplier',
-      summary: 'Calculate PED/YED/XED, profit maximization (MC = MR), national income identities, and the Keynesian multiplier without a calculator.',
+      summary: 'Calculate PED/YED/XED, profit maximization (MC = MR), national income identities, and the Keynesian multiplier step-by-step.',
       content:
-        'UTME Economics frequently tests quantitative microeconomics and macroeconomics:\n\n' +
-        '1. Elasticity & Revenue:\n' +
+        '# QUANTITATIVE ECONOMICS\n\n' +
+        '**1. Elasticity & Revenue**\n' +
         '• PED = (%ΔQ) / (%ΔP). If |PED| > 1 (elastic), cutting price RAISES total revenue.\n' +
         '• Cross-price elasticity (XED) > 0 => substitutes; XED < 0 => complements.\n\n' +
         '2. Cost & Market Structure Rules:\n' +
@@ -625,11 +629,12 @@ export function getAdvancedUtmeLessons(now: string): StoredLesson[] {
       title: 'Scale Conversions, Gradient, Local Time & Tropical Landforms',
       summary: 'Calculate RF map area conversions, slope gradients (1 in x), longitude time differences, and fluvial/coastal landforms mentally.',
       content:
-        '1. Map Calculations (No Calculator):\n' +
-        '• 15° longitude = 1 hour (1° = 4 minutes). East = Add (+), West = Subtract (−).\n' +
+        '# MAP WORK, TIME ZONES & GEOMORPHOLOGY\n\n' +
+        '**1. Map & Time Calculations**\n' +
+        '• 15° longitude = 1 hour (1° = 4 minutes). Moving East adds time (+); moving West subtracts time (−).\n' +
         '• Gradient = Vertical Interval (VI) / Horizontal Equivalent (HE) in identical units, simplified to 1 : n.\n' +
-        '• Area scale = (Linear RF scale)². On 1:50,000 (1 cm = 0.5 km), 1 cm² on map = 0.25 km² on ground!\n\n' +
-        '2. Physical & Regional Geography:\n' +
+        '• Area scale = (Linear RF scale)². On 1:50,000 (1 cm = 0.5 km), 1 cm² on map = 0.25 km² on ground.\n\n' +
+        '**2. Physical & Regional Geography**\n' +
         '• River processes: Upper course (V-shaped valley, potholes, waterfalls), Middle (meanders, river cliffs), Lower (ox-bow lakes, levees, deltas).\n' +
         '• Köppen climates in Nigeria & ECOWAS trade integration.',
       durationMinutes: 24,
@@ -678,12 +683,13 @@ export function getAdvancedUtmeLessons(now: string): StoredLesson[] {
       title: 'Plant Population, Fertilizer Calculations, Soil Science & Livestock Health',
       summary: 'Compute seed rates, NPK nutrient weights, plant population per hectare, Mendel breeding crosses, and farm depreciation.',
       content:
-        '1. Agronomic Calculations (No Calculator):\n' +
+        '# SOIL FERTILITY, AGRONOMY & FARM CALCULATIONS\n\n' +
+        '**1. Agronomic Calculations**\n' +
         '• 1 hectare = 10,000 m².\n' +
         '• Plant population = (Area in m²) / (Inter-row spacing × Intra-row spacing) × seeds per stand.\n' +
-        '• Example: Maize at 0.8 m × 0.5 m (area 0.4 m²/stand), 2 seeds/stand on 1 ha => (10,000 / 0.4) × 2 = 50,000 plants.\n' +
+        '• **Worked Example:** Maize at 0.8 m × 0.5 m (0.4 m²/stand), 2 seeds/stand on 1 ha => (10,000 / 0.4) × 2 = **50,000 plants**.\n' +
         '• NPK 15:15:15 fertilizer contains 15% N, 15% P₂O₅, 15% K₂O -> 100 kg bag supplies 15 kg of each nutrient.\n\n' +
-        '2. Soil & Animal Production:\n' +
+        '**2. Soil & Animal Production**\n' +
         '• Distinguish soil texture (irreversible mineral particle proportions) from soil structure (crumb/platy/blocky aggregation).\n' +
         '• Ruminant stomach order: Rumen -> Reticulum -> Omasum -> Abomasum (true stomach).',
       durationMinutes: 24,

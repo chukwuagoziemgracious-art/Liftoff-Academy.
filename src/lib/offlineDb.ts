@@ -1,6 +1,8 @@
 import { apiRequest } from './api';
 import type {
+  LearningAnalyticsSummary,
   Lesson,
+  NovelReaderProgress,
   OfflineSyncAction,
   PrescribedNovel,
   Quiz,
@@ -24,6 +26,7 @@ export interface OfflinePracticeItem {
 }
 
 export interface OfflineQuizBundle extends Quiz {
+  subjectName?: string;
   questions: Array<
     QuizQuestionPublic & {
       correctIndex: number;
@@ -39,7 +42,9 @@ export interface OfflineBundlePayload {
   syllabusTopics: SyllabusTopic[];
   quizzes: OfflineQuizBundle[];
   offlinePracticeQuestions: OfflinePracticeItem[];
+  topicMastery?: Record<string, { attempts: number; correct: number; accuracy: number }>;
   prescribedNovel: PrescribedNovel;
+  novelProgress?: NovelReaderProgress | null;
   studyPlan: StudyPlan | null;
 }
 
@@ -128,11 +133,80 @@ export async function downloadOfflineBundle(subjectIds?: string[]): Promise<Offl
       : '';
   const payload = await apiRequest<OfflineBundlePayload>(`/api/offline/bundle${query}`);
   await kvSet(BUNDLE_KEY, payload);
+  if (payload.novelProgress) {
+    const existingLocal = await getLocalNovelProgress();
+    const localTs = existingLocal?.updatedAt ? Date.parse(existingLocal.updatedAt) : 0;
+    const serverTs = payload.novelProgress.updatedAt ? Date.parse(payload.novelProgress.updatedAt) : 0;
+    if (!existingLocal || serverTs >= localTs) {
+      await saveLocalNovelProgress(payload.novelProgress);
+    }
+  }
   return payload;
 }
 
 export async function clearOfflineBundle(): Promise<void> {
   await kvDelete(BUNDLE_KEY);
+}
+
+export interface MockDraftRecord {
+  attemptId: string;
+  answers: Record<string, number>;
+  updatedAt: string;
+}
+
+export async function saveMockDraft(
+  attemptId: string,
+  answers: Record<string, number>,
+): Promise<void> {
+  await kvSet<MockDraftRecord>(`mock_draft:${attemptId}`, {
+    attemptId,
+    answers,
+    updatedAt: new Date().toISOString(),
+  });
+}
+
+export async function getMockDraft(attemptId: string): Promise<MockDraftRecord | null> {
+  return kvGet<MockDraftRecord>(`mock_draft:${attemptId}`);
+}
+
+export async function clearMockDraft(attemptId: string): Promise<void> {
+  await kvDelete(`mock_draft:${attemptId}`);
+}
+
+export async function saveQuizDraft<T>(key: string, data: T): Promise<void> {
+  await kvSet<T>(`quiz_draft:${key}`, data);
+}
+
+export async function getQuizDraft<T>(key: string): Promise<T | null> {
+  return kvGet<T>(`quiz_draft:${key}`);
+}
+
+export async function clearQuizDraft(key: string): Promise<void> {
+  await kvDelete(`quiz_draft:${key}`);
+}
+
+export async function saveLocalNovelProgress(progress: NovelReaderProgress): Promise<void> {
+  await kvSet<NovelReaderProgress>('novel_progress_local', progress);
+}
+
+export async function getLocalNovelProgress(): Promise<NovelReaderProgress | null> {
+  return kvGet<NovelReaderProgress>('novel_progress_local');
+}
+
+export async function saveCachedAnalytics(analytics: LearningAnalyticsSummary): Promise<void> {
+  await kvSet<LearningAnalyticsSummary>('cached_learning_analytics', analytics);
+}
+
+export async function getCachedAnalytics(): Promise<LearningAnalyticsSummary | null> {
+  return kvGet<LearningAnalyticsSummary>('cached_learning_analytics');
+}
+
+export async function saveCachedDashboard<T>(data: T): Promise<void> {
+  await kvSet<T>('cached_student_dashboard', data);
+}
+
+export async function getCachedDashboard<T>(): Promise<T | null> {
+  return kvGet<T>('cached_student_dashboard');
 }
 
 export async function getBookmarkedLessonIds(): Promise<string[]> {

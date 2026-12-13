@@ -19,12 +19,13 @@ import {
   Trash2,
   Trophy,
   Upload,
-  Users,
 } from 'lucide-react';
-import { apiRequest, ApiError } from '../lib/api';
+import { apiRequest, ApiError, getSessionToken, resolveApiUrl } from '../lib/api';
+import { AdminAnalyticsSection } from './AdminAnalyticsSection';
 import { LeaderboardCardGenerator } from './LeaderboardCardGenerator';
 import type {
   AccessCodeAdminView,
+  AdminAnalyticsCohortSummary,
   AdminSystemHealth,
   Announcement,
   BiblePassage,
@@ -43,7 +44,6 @@ import type {
   PrescribedNovel,
   PublicSettings,
   QuizSummary,
-  StudentAdminView,
   Subject,
   SyllabusTopic,
   SyllabusVerificationStatus,
@@ -110,10 +110,8 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
   const [codeExpiryHours, setCodeExpiryHours] = useState<string>('72');
 
   // Students & Subject Corrections
-  const [students, setStudents] = useState<StudentAdminView[]>([]);
+  const [cohortAnalytics, setCohortAnalytics] = useState<AdminAnalyticsCohortSummary | null>(null);
   const [catalogSubjects, setCatalogSubjects] = useState<Subject[]>([]);
-  const [editingStudentId, setEditingStudentId] = useState<string | null>(null);
-  const [editStudentSubjectIds, setEditStudentSubjectIds] = useState<string[]>([]);
   const [issuedRecovery, setIssuedRecovery] = useState<{
     studentName: string;
     recoveryCode: string;
@@ -205,7 +203,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
   const [bulkMockSourceLabel, setBulkMockSourceLabel] =
     useState<MockQuestionSourceLabel>('liftoff_original_practice');
   const [bulkMockStatus, setBulkMockStatus] =
-    useState<MockQuestionVerificationStatus>('pending_review');
+    useState<MockQuestionVerificationStatus>('awaiting_review');
 
   // Mock Bank Filtering, Drill-down & Inline Question Editor
   const [mqFilterSubject, setMqFilterSubject] = useState('all');
@@ -265,7 +263,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
     durationMinutes: 120,
     negativeMarking: false,
   });
-  const [aiTutorEnabled, setAiTutorEnabled] = useState(false);
+  const [aiTutorEnabled, setAiTutorEnabled] = useState(true);
   const [cooperativeTutorialsEnabled, setCooperativeTutorialsEnabled] = useState(true);
   const [mockClosingPolicy, setMockClosingPolicy] =
     useState<MockClosingPolicy>('auto_submit_saved');
@@ -298,7 +296,6 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
       const [
         ov,
         cd,
-        st,
         subRes,
         catalogRes,
         qzRes,
@@ -310,6 +307,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
         bpRes,
         novelRes,
         healthRes,
+        analyticsRes,
       ] = await Promise.all([
         apiRequest<{
           stats: typeof stats;
@@ -317,7 +315,6 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
           integrations: IntegrationStatus;
         }>('/api/admin/overview'),
         apiRequest<{ codes: AccessCodeAdminView[] }>('/api/admin/codes'),
-        apiRequest<{ students: StudentAdminView[] }>('/api/admin/students'),
         apiRequest<{ subjects: Subject[]; lessons: Lesson[] }>('/api/subjects'),
         apiRequest<{ subjects: Subject[] }>('/api/subjects/catalog'),
         apiRequest<{ quizzes: QuizSummary[] }>('/api/quizzes'),
@@ -339,6 +336,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
         apiRequest<{ passages: BiblePassage[] }>('/api/admin/bible-passages'),
         apiRequest<{ novel: PrescribedNovel }>('/api/novel').catch(() => null),
         apiRequest<{ health: AdminSystemHealth }>('/api/admin/system/health').catch(() => null),
+        apiRequest<AdminAnalyticsCohortSummary>('/api/admin/analytics').catch(() => null),
       ]);
 
       setStats(ov.stats);
@@ -353,12 +351,12 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
       if (ov.settings.mockScoringConfig) {
         setMockScoringConfig(ov.settings.mockScoringConfig);
       }
-      setAiTutorEnabled(ov.settings.aiTutorEnabled);
+      setAiTutorEnabled(true);
       setCooperativeTutorialsEnabled(ov.settings.cooperativeTutorialsEnabled);
       setMockClosingPolicy(ov.settings.mockClosingPolicy);
 
       setCodes(cd.codes);
-      setStudents(st.students);
+      if (analyticsRes) setCohortAnalytics(analyticsRes);
       setSubjects(subRes.subjects);
       setCatalogSubjects(catalogRes.subjects);
       setLessons(subRes.lessons);
@@ -453,21 +451,22 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
     await loadAll();
   }
 
-  async function handleSaveStudentSubjects(studentId: string) {
-    if (editStudentSubjectIds.length !== 4) {
+  async function handleSaveStudentSubjects(studentId: string, subjectIds: string[]): Promise<boolean> {
+    if (subjectIds.length !== 4) {
       setErrorMsg('Student must have exactly 4 registered JAMB subjects.');
-      return;
+      return false;
     }
     try {
       await apiRequest(`/api/admin/students/${studentId}/subjects`, {
         method: 'PATCH',
-        body: { subjectIds: editStudentSubjectIds },
+        body: { subjectIds },
       });
-      setEditingStudentId(null);
       await loadAll();
       notify('Student JAMB subject combination updated and study plan recalculated.');
+      return true;
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Unable to update student subjects.');
+      return false;
     }
   }
 
@@ -826,7 +825,10 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
           body: {
             questionIds: selectedQuestionIds,
             verificationStatus,
-            humanReviewed: true,
+            humanReviewed:
+              verificationStatus === 'reviewed' ||
+              verificationStatus === 'approved' ||
+              verificationStatus === 'rejected',
           },
         },
       );
@@ -1112,9 +1114,14 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
   async function handleDownloadBackupJson() {
     setBackupBusy(true);
     try {
-      const res = await fetch('/api/admin/system/backup', {
-        credentials: 'include',
-        headers: { 'X-Requested-With': 'LiftOff' },
+      const headers: Record<string, string> = { 'X-Requested-With': 'LiftOff' };
+      const token = getSessionToken();
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+      const res = await fetch(resolveApiUrl('/api/admin/system/backup'), {
+        credentials: token ? 'omit' : 'include',
+        headers,
       });
       if (!res.ok) throw new Error('Unable to export database backup.');
       const blob = await res.blob();
@@ -1156,8 +1163,8 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
 
   const tabs: Array<{ id: AdminTab; label: string }> = [
     { id: 'overview', label: 'Overview' },
+    { id: 'students', label: 'Student Analytics' },
     { id: 'codes', label: 'Access Codes' },
-    { id: 'students', label: 'Students' },
     { id: 'syllabus', label: 'Syllabus' },
     { id: 'curriculum', label: 'Lessons' },
     { id: 'quizzes', label: 'CBT Drills' },
@@ -1264,6 +1271,70 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                 </div>
               </div>
 
+              {cohortAnalytics && (
+                <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h2 className="font-display text-lg font-bold text-slate-900">
+                        Real-Time Student Cohort Snapshot
+                      </h2>
+                      <p className="text-xs sm:text-sm text-slate-600">
+                        Live activity, performance segments, study hours, and test averages across{' '}
+                        {cohortAnalytics.totalStudents} student(s)
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setTab('students')}
+                      className="min-h-[40px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold whitespace-nowrap shrink-0"
+                    >
+                      Open Full Student Analytics →
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 tabular-nums">
+                    <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
+                      <div className="text-[11px] text-slate-500">Active Today</div>
+                      <div className="font-display text-xl font-bold text-slate-900">
+                        {cohortAnalytics.activeTodayCount}/{cohortAnalytics.totalStudents}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3">
+                      <div className="text-[11px] text-emerald-800">High Performing</div>
+                      <div className="font-display text-xl font-bold text-emerald-800">
+                        {cohortAnalytics.highPerformingCount}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-rose-50/70 border border-rose-200 p-3">
+                      <div className="text-[11px] text-rose-800">Struggling / Behind</div>
+                      <div className="font-display text-xl font-bold text-rose-800">
+                        {cohortAnalytics.strugglingCount + cohortAnalytics.fallingBehindCount}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
+                      <div className="text-[11px] text-slate-500">Inactive</div>
+                      <div className="font-display text-xl font-bold text-slate-900">
+                        {cohortAnalytics.inactiveCount}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
+                      <div className="text-[11px] text-slate-500">Avg Study Hours</div>
+                      <div className="font-display text-xl font-bold text-slate-900">
+                        {cohortAnalytics.avgStudyHours}h
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
+                      <div className="text-[11px] text-slate-500">Avg CBT Score</div>
+                      <div className="font-display text-xl font-bold text-slate-900">
+                        {cohortAnalytics.avgTestScorePct !== null
+                          ? `${cohortAnalytics.avgTestScorePct}%`
+                          : '—'}
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              )}
+
               {integrations && (
                 <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1307,20 +1378,16 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                     <div className="py-3 flex items-center justify-between gap-4">
                       <div>
                         <div className="font-medium text-slate-900">
-                          Gemini AI Key & Tutor Approval
+                          Personal AI Tutor &amp; Cooperative Moderator
                         </div>
                         <div className="text-xs text-slate-500">
                           {integrations.aiApiKeyConfigured
-                            ? integrations.aiTutorEnabled
-                              ? 'Server GEMINI_API_KEY detected and Administrator Approval is ON.'
-                              : 'Server GEMINI_API_KEY detected, but Administrator Approval toggle is currently OFF.'
-                            : 'GEMINI_API_KEY is not set in server environment (.env). AI Tutor and 8 PM AI moderation remain disabled until configured and approved.'}
+                            ? 'AI Tutor mode is permanently enabled and server GEMINI_API_KEY is active.'
+                            : 'AI Tutor mode is permanently enabled. Set GEMINI_API_KEY in server environment (.env) to serve replies.'}
                         </div>
                       </div>
-                      <span className="text-xs font-semibold text-slate-800 shrink-0">
-                        {integrations.aiApiKeyConfigured && integrations.aiTutorEnabled
-                          ? 'Active'
-                          : 'Offline'}
+                      <span className="text-xs font-semibold text-emerald-700 shrink-0">
+                        Always Active
                       </span>
                     </div>
 
@@ -1519,157 +1586,15 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
             </div>
           )}
 
-          {/* STUDENTS DIRECTORY + READING ACCOUNTABILITY + SUBJECT CORRECTION */}
+          {/* REAL-TIME STUDENT ANALYTICS & PERFORMANCE MONITOR */}
           {tab === 'students' && (
-            <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
-              <div className="flex items-center gap-2">
-                <Users className="w-5 h-5 text-emerald-600" />
-                <h2 className="font-display text-lg font-bold text-slate-900">
-                  Registered Students ({students.length})
-                </h2>
-              </div>
-
-              {issuedRecovery && (
-                <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-sm space-y-1">
-                  <div className="font-semibold text-amber-900">
-                    One-time recovery code for {issuedRecovery.studentName}:
-                  </div>
-                  <div className="font-mono text-lg font-bold text-slate-900">
-                    {issuedRecovery.recoveryCode}
-                  </div>
-                  <div className="text-xs text-amber-800">
-                    Share this 6-digit code with the student on WhatsApp (valid for 1 hour).
-                  </div>
-                </div>
-              )}
-
-              {students.length === 0 ? (
-                <p className="text-sm text-slate-500">No students have registered yet.</p>
-              ) : (
-                <div className="space-y-4">
-                  {students.map((st) => {
-                    const isEditing = editingStudentId === st.id;
-                    return (
-                      <div
-                        key={st.id}
-                        className="border border-slate-200 rounded-xl p-4 space-y-3"
-                      >
-                        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                          <div>
-                            <div className="font-semibold text-slate-900">
-                              {st.fullName} · <span className="font-mono text-xs">{st.phone}</span>
-                            </div>
-                            <div className="text-xs text-slate-500">
-                              {st.email} · {st.completedLessons} lessons · {st.completedTopics}{' '}
-                              syllabus topics · {st.totalReadingHours}h read ({st.consistencyPercentage}%
-                              consistency) · CBT Avg:{' '}
-                              {st.averageScore !== null ? `${st.averageScore}%` : '—'}
-                            </div>
-                            <div className="text-xs text-emerald-700 font-medium mt-1">
-                              4 Subjects:{' '}
-                              {st.selectedSubjectNames.length > 0
-                                ? st.selectedSubjectNames.join(' · ')
-                                : 'Not registered yet'}
-                            </div>
-                            {st.pendingSubjectChangeRequest && (
-                              <div className="text-xs text-amber-800 font-semibold mt-1">
-                                Pending Correction Request:{' '}
-                                {st.pendingSubjectChangeRequest
-                                  .map(
-                                    (id) =>
-                                      catalogSubjects.find((s) => s.id === id)?.name ?? id,
-                                  )
-                                  .join(' · ')}
-                              </div>
-                            )}
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-2 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (isEditing) {
-                                  setEditingStudentId(null);
-                                } else {
-                                  setEditingStudentId(st.id);
-                                  setEditStudentSubjectIds(
-                                    st.pendingSubjectChangeRequest ?? st.selectedSubjectIds,
-                                  );
-                                }
-                              }}
-                              className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-800 hover:bg-slate-50"
-                            >
-                              {isEditing ? 'Close Editor' : 'Correct Subjects'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleIssueRecovery(st.id)}
-                              className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-800 hover:bg-slate-50"
-                            >
-                              {st.hasPendingRecovery ? 'Issue Requested Reset' : 'Generate Reset Code'}
-                            </button>
-                          </div>
-                        </div>
-
-                        {isEditing && (
-                          <div className="pt-3 border-t border-slate-100 space-y-3">
-                            <div className="text-xs font-semibold text-slate-700">
-                              Use of English is compulsory. Select 3 additional UTME subjects for{' '}
-                              {st.fullName} ({editStudentSubjectIds.length}/4):
-                            </div>
-                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
-                              {catalogSubjects
-                                .filter((s) => s.isEligibleUtme !== false)
-                                .map((s) => {
-                                  const isCompulsory =
-                                    s.id === 'subj-english' || s.isCoreCompulsory;
-                                  const picked =
-                                    isCompulsory || editStudentSubjectIds.includes(s.id);
-                                  return (
-                                    <button
-                                      key={s.id}
-                                      type="button"
-                                      onClick={() => {
-                                        if (isCompulsory) return;
-                                        setEditStudentSubjectIds((prev) => {
-                                          const withEnglish = prev.includes('subj-english')
-                                            ? prev
-                                            : ['subj-english', ...prev.slice(0, 3)];
-                                          return withEnglish.includes(s.id)
-                                            ? withEnglish.filter((id) => id !== s.id)
-                                            : withEnglish.length < 4
-                                              ? [...withEnglish, s.id]
-                                              : withEnglish;
-                                        });
-                                      }}
-                                      className={`min-h-[38px] px-2.5 py-1.5 rounded-lg border text-left text-xs ${
-                                        picked
-                                          ? 'border-emerald-600 bg-emerald-50 font-semibold text-emerald-950'
-                                          : 'border-slate-200 text-slate-700'
-                                      }`}
-                                    >
-                                      {s.name}
-                                      {isCompulsory ? ' (Required)' : ''}
-                                    </button>
-                                  );
-                                })}
-                            </div>
-                            <button
-                              type="button"
-                              disabled={editStudentSubjectIds.length !== 4}
-                              onClick={() => handleSaveStudentSubjects(st.id)}
-                              className="min-h-[40px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold"
-                            >
-                              Save Corrected 4 Subjects
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+            <AdminAnalyticsSection
+              catalogSubjects={catalogSubjects}
+              onRefreshParentStudents={loadAll}
+              onIssueRecovery={handleIssueRecovery}
+              issuedRecovery={issuedRecovery}
+              onSaveStudentSubjects={handleSaveStudentSubjects}
+            />
           )}
 
           {/* SYLLABUS MANAGER */}
@@ -2624,7 +2549,9 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                         className="w-full min-h-[40px] px-3 rounded-xl border border-slate-300 text-xs bg-white"
                       >
                         <option value="approved">Status: Approved</option>
-                        <option value="pending_review">Status: Pending Review</option>
+                        <option value="reviewed">Status: Reviewed</option>
+                        <option value="awaiting_review">Status: Awaiting Review</option>
+                        <option value="draft">Status: Draft</option>
                       </select>
                     </div>
                     <input
@@ -2676,7 +2603,10 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                           }
                           className="w-full min-h-[38px] px-2.5 rounded-xl border border-slate-300 text-xs bg-white"
                         >
-                          <option value="pending_review">Queue for Review</option>
+                          <option value="awaiting_review">Awaiting Review</option>
+                          <option value="generated">Generated (Needs Audit)</option>
+                          <option value="draft">Draft</option>
+                          <option value="reviewed">Reviewed (Unpublished)</option>
                           <option value="approved">Auto-Approve</option>
                         </select>
                       </div>
@@ -2846,6 +2776,36 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                             {mockCoverageReport.duplicateCount}
                           </div>
                         </div>
+                      </div>
+
+                      <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-700">
+                        <div className="flex flex-wrap items-center gap-3 tabular-nums">
+                          <span>Draft: <strong>{mockCoverageReport.draftQuestions ?? 0}</strong></span>
+                          <span>Generated: <strong>{mockCoverageReport.generatedQuestions ?? 0}</strong></span>
+                          <span>Awaiting Review: <strong>{mockCoverageReport.awaitingReviewQuestions ?? 0}</strong></span>
+                          <span>Reviewed: <strong>{mockCoverageReport.reviewedQuestions ?? 0}</strong></span>
+                        </div>
+                        {mockCoverageReport.qualityAudit && (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className={
+                                mockCoverageReport.qualityAudit.shortExplanationsCount > 0
+                                  ? 'text-amber-700 font-semibold'
+                                  : 'text-emerald-700 font-semibold'
+                              }
+                            >
+                              Short Explanations (&lt;25c): {mockCoverageReport.qualityAudit.shortExplanationsCount}
+                            </span>
+                            {mockCoverageReport.qualityAudit.skewedAnswerSubjects.length > 0 && (
+                              <span className="text-amber-700 font-semibold">
+                                · Answer Bias Alert:{' '}
+                                {mockCoverageReport.qualityAudit.skewedAnswerSubjects
+                                  .map((s) => `${s.subjectName} (${s.maxOptionShare}%)`)
+                                  .join(', ')}
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </div>
 
                       <div className="overflow-x-auto border border-slate-200 rounded-xl">
@@ -3109,7 +3069,10 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                           className="w-full min-h-[38px] px-2.5 rounded-lg border border-slate-300 text-xs bg-white"
                         >
                           <option value="approved">Approved</option>
-                          <option value="pending_review">Pending Review</option>
+                          <option value="reviewed">Reviewed</option>
+                          <option value="awaiting_review">Awaiting Review</option>
+                          <option value="generated">Generated</option>
+                          <option value="draft">Draft</option>
                           <option value="rejected">Rejected</option>
                         </select>
                       </div>
@@ -3172,7 +3135,9 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                       if (mqFilterDifficulty !== 'all' && q.difficulty !== mqFilterDifficulty)
                         return false;
                       const st: MockQuestionVerificationStatus =
-                        q.verificationStatus ?? (q.isApproved ? 'approved' : 'pending_review');
+                        (q.verificationStatus as string) === 'pending_review'
+                          ? 'awaiting_review'
+                          : q.verificationStatus ?? (q.isApproved ? 'approved' : 'awaiting_review');
                       if (mqFilterStatus !== 'all' && st !== mqFilterStatus) return false;
                       if (mqFilterSource !== 'all' && q.sourceLabel !== mqFilterSource) return false;
                       if (mqFilterAudit === 'human_reviewed' && !q.humanReviewed) return false;
@@ -3211,10 +3176,17 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                               </button>
                               <button
                                 type="button"
-                                onClick={() => handleBulkQuestionStatus('pending_review')}
+                                onClick={() => handleBulkQuestionStatus('reviewed')}
+                                className="px-2.5 py-1 rounded-lg bg-blue-600 text-white text-[11px] font-semibold"
+                              >
+                                Reviewed
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleBulkQuestionStatus('awaiting_review')}
                                 className="px-2.5 py-1 rounded-lg bg-amber-600 text-white text-[11px] font-semibold"
                               >
-                                Pending
+                                Awaiting Review
                               </button>
                               <button
                                 type="button"
@@ -3287,7 +3259,10 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                             className="min-h-[36px] px-2 rounded-lg border border-slate-300 text-xs bg-white"
                           >
                             <option value="all">All Review Statuses</option>
-                            <option value="pending_review">Pending Review</option>
+                            <option value="draft">Draft</option>
+                            <option value="generated">Generated</option>
+                            <option value="awaiting_review">Awaiting Review</option>
+                            <option value="reviewed">Reviewed</option>
                             <option value="approved">Approved</option>
                             <option value="rejected">Rejected</option>
                           </select>
@@ -3335,7 +3310,9 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                         <div className="divide-y divide-slate-100 max-h-[30rem] overflow-y-auto">
                           {visibleQuestions.map((q) => {
                             const status =
-                              q.verificationStatus ?? (q.isApproved ? 'approved' : 'pending_review');
+                              (q.verificationStatus as string) === 'pending_review'
+                                ? 'awaiting_review'
+                                : q.verificationStatus ?? (q.isApproved ? 'approved' : 'awaiting_review');
                             const checked = selectedQuestionIds.includes(q.id);
                             return (
                               <div key={q.id} className="py-3 flex items-start justify-between gap-3">
@@ -3873,14 +3850,15 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                   </strong>
                 </div>
 
-                <label className="flex items-center gap-2.5 text-sm text-slate-800">
+                <div className="flex items-center gap-2.5 text-sm text-emerald-800 font-medium">
                   <input
                     type="checkbox"
-                    checked={aiTutorEnabled}
-                    onChange={(e) => setAiTutorEnabled(e.target.checked)}
+                    checked={true}
+                    readOnly
+                    className="accent-emerald-600"
                   />
-                  <span>Approve & Enable Personal AI Tutor + AI Cooperative Moderator</span>
-                </label>
+                  <span>Personal AI Tutor + AI Cooperative Moderator (Always Active)</span>
+                </div>
 
                 <label className="flex items-center gap-2.5 text-sm text-slate-800">
                   <input

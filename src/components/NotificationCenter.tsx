@@ -49,11 +49,9 @@ export function NotificationCenter({
 
   async function handleMarkRead(id: string) {
     await apiRequest(`/api/notifications/${id}/read`, { method: 'POST' });
-    setNotifications((prev) => {
-      const next = prev.map((n) => (n.id === id ? { ...n, isRead: true } : n));
-      onUnreadCountChange(next.filter((n) => !n.isRead).length);
-      return next;
-    });
+    const next = notifications.map((n) => (n.id === id ? { ...n, isRead: true } : n));
+    setNotifications(next);
+    onUnreadCountChange(next.filter((n) => !n.isRead).length);
   }
 
   async function handleMarkAllRead() {

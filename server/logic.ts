@@ -10,15 +10,25 @@ import type {
 import type {
   AdaptivePracticeMode,
   AdaptivePracticeQuestion,
+  AdminAnalyticsCohortSummary,
+  AdminInactivityStatus,
+  AdminPerformanceSegment,
+  AdminStudentActivityEvent,
+  AdminStudentPerformanceReport,
   LearningAnalyticsSummary,
   MistakeNotebookItem,
   MockCoverageReport,
+  MockQualityAuditSummary,
   MockSubjectCountStatus,
   MockSubjectCoverageSummary,
   PlannerDayItem,
+  ReadinessEstimateSummary,
   ReadingStats,
+  StudentLearningActivityItem,
   StudyPlanSummary,
   TopicMasterySummary,
+  WeaknessBreakdownItem,
+  WeaknessCategory,
 } from '../src/types/app.ts';
 
 export const MOCK_SCORING_NOTICE =
@@ -372,6 +382,10 @@ export function buildStudyPlan(state: DatabaseState, user: StoredUser): StudyPla
       const topic = orderedBalanced[cursor];
       cursor += 1;
       const quiz = state.quizzes.find((q) => q.subjectId === topic.subjectId) ?? null;
+      const matchingLesson =
+        state.lessons.find((l) => l.syllabusTopicId === topic.id) ??
+        state.lessons.find((l) => l.subjectId === topic.subjectId) ??
+        null;
       dayTopics.push({
         topicId: topic.id,
         subjectId: topic.subjectId,
@@ -383,6 +397,7 @@ export function buildStudyPlan(state: DatabaseState, user: StoredUser): StudyPla
         recommendedMinutes: topic.recommendedMinutes,
         completed: completedTopicIds.has(topic.id),
         practiceQuizId: quiz?.id ?? null,
+        lessonId: matchingLesson?.id ?? null,
         examYear: topic.examYear,
         source: topic.source,
         sourceUrl: topic.sourceUrl,
@@ -608,22 +623,60 @@ export function buildMockCoverageReport(state: DatabaseState): MockCoverageRepor
   const eligibleSubjects = state.subjects.filter((s) => s.isEligibleUtme !== false);
   const subjectMap = new Map(state.subjects.map((s) => [s.id, s.name]));
 
-  // Detect duplicate normalized prompts per subject
+  // Detect duplicate normalized prompts per subject & run automated quality audit
   const dupGroups = new Map<string, { subjectId: string; text: string; ids: string[] }>();
   let approvedQuestions = 0;
-  let pendingReviewQuestions = 0;
+  let draftQuestions = 0;
+  let generatedQuestions = 0;
+  let awaitingReviewQuestions = 0;
+  let reviewedQuestions = 0;
   let rejectedQuestions = 0;
   let humanReviewedQuestions = 0;
   let unlinkedQuestionsCount = 0;
+  let shortExplanationsCount = 0;
+  const sampleIssues: MockQualityAuditSummary['sampleIssues'] = [];
 
   for (const q of state.mockQuestions) {
-    const status = q.verificationStatus ?? (q.isApproved ? 'approved' : 'pending_review');
+    const rawStatus = q.verificationStatus as string | undefined;
+    const status =
+      rawStatus === 'pending_review'
+        ? 'awaiting_review'
+        : rawStatus ?? (q.isApproved ? 'approved' : 'awaiting_review');
+
     if (status === 'approved' && q.isApproved) approvedQuestions += 1;
     else if (status === 'rejected') rejectedQuestions += 1;
-    else pendingReviewQuestions += 1;
+    else if (status === 'draft') draftQuestions += 1;
+    else if (status === 'generated') generatedQuestions += 1;
+    else if (status === 'reviewed') reviewedQuestions += 1;
+    else awaitingReviewQuestions += 1;
 
     if (q.humanReviewed) humanReviewedQuestions += 1;
     if (!q.syllabusTopicId) unlinkedQuestionsCount += 1;
+
+    if (!q.explanation || q.explanation.trim().length < 25) {
+      shortExplanationsCount += 1;
+      if (sampleIssues.length < 8) {
+        sampleIssues.push({
+          questionId: q.id,
+          subjectName: subjectMap.get(q.subjectId) ?? q.subjectId,
+          issue: 'Explanation is shorter than 25 characters',
+        });
+      }
+    }
+
+    if (
+      !Array.isArray(q.options) ||
+      q.options.length !== 4 ||
+      new Set(q.options.map((o) => o.trim().toLowerCase())).size < 4
+    ) {
+      if (sampleIssues.length < 8) {
+        sampleIssues.push({
+          questionId: q.id,
+          subjectName: subjectMap.get(q.subjectId) ?? q.subjectId,
+          issue: 'Question contains duplicate or missing answer options',
+        });
+      }
+    }
 
     const normKey = `${q.subjectId}::${q.questionText.trim().toLowerCase()}`;
     const existing = dupGroups.get(normKey);
@@ -638,6 +691,9 @@ export function buildMockCoverageReport(state: DatabaseState): MockCoverageRepor
     }
   }
 
+  const pendingReviewQuestions =
+    draftQuestions + generatedQuestions + awaitingReviewQuestions + reviewedQuestions;
+
   const duplicates = Array.from(dupGroups.values())
     .filter((g) => g.ids.length > 1)
     .map((g) => ({
@@ -646,6 +702,8 @@ export function buildMockCoverageReport(state: DatabaseState): MockCoverageRepor
       questionText: g.text,
       questionIds: g.ids,
     }));
+
+  const skewedAnswerSubjects: MockQualityAuditSummary['skewedAnswerSubjects'] = [];
 
   const bySubject: MockSubjectCoverageSummary[] = eligibleSubjects.map((subj) => {
     const targetMinimum = subj.id === 'subj-english' ? 500 : 400;
@@ -672,12 +730,21 @@ export function buildMockCoverageReport(state: DatabaseState): MockCoverageRepor
     let mediumCount = 0;
     let hardCount = 0;
     let calculationCount = 0;
+    const optionDist = [0, 0, 0, 0];
 
     for (const q of subjQuestions) {
-      const status = q.verificationStatus ?? (q.isApproved ? 'approved' : 'pending_review');
+      const rawStatus = q.verificationStatus as string | undefined;
+      const status =
+        rawStatus === 'pending_review'
+          ? 'awaiting_review'
+          : rawStatus ?? (q.isApproved ? 'approved' : 'awaiting_review');
       if (status === 'approved' && q.isApproved) subjApproved += 1;
       else if (status === 'rejected') subjRejected += 1;
       else subjPending += 1;
+
+      if (q.correctIndex >= 0 && q.correctIndex <= 3) {
+        optionDist[q.correctIndex] += 1;
+      }
 
       if (q.difficulty === 'easy') easyCount += 1;
       else if (q.difficulty === 'medium') mediumCount += 1;
@@ -703,7 +770,19 @@ export function buildMockCoverageReport(state: DatabaseState): MockCoverageRepor
         const b = topicBuckets.get(q.syllabusTopicId)!;
         b.total += 1;
         if (status === 'approved' && q.isApproved) b.approved += 1;
-        else if (status === 'pending_review') b.pending += 1;
+        else if (status !== 'rejected') b.pending += 1;
+      }
+    }
+
+    if (subjQuestions.length >= 20) {
+      const maxOptionCount = Math.max(...optionDist);
+      const maxShare = Math.round((maxOptionCount / subjQuestions.length) * 100);
+      if (maxShare > 45) {
+        skewedAnswerSubjects.push({
+          subjectId: subj.id,
+          subjectName: subj.name,
+          maxOptionShare: maxShare,
+        });
       }
     }
 
@@ -753,11 +832,20 @@ export function buildMockCoverageReport(state: DatabaseState): MockCoverageRepor
     totalQuestions: state.mockQuestions.length,
     approvedQuestions,
     pendingReviewQuestions,
+    draftQuestions,
+    generatedQuestions,
+    awaitingReviewQuestions,
+    reviewedQuestions,
     rejectedQuestions,
     humanReviewedQuestions,
     unlinkedQuestionsCount,
     duplicateCount: duplicates.length,
     duplicates,
+    qualityAudit: {
+      shortExplanationsCount,
+      skewedAnswerSubjects,
+      sampleIssues,
+    },
     bySubject,
   };
 }
@@ -1089,6 +1177,77 @@ export function pushNotification(
 // ADAPTIVE LEARNING, MISTAKE NOTEBOOK & SPACED REPETITION
 // ==========================================
 
+export function classifyQuestionWeakness(params: {
+  questionText: string;
+  explanation: string;
+  topic: string;
+  subjectId: string;
+  hadPreviousPracticeOrMistake: boolean;
+}): WeaknessCategory {
+  const { questionText, explanation, topic, subjectId, hadPreviousPracticeOrMistake } = params;
+  const combined = `${topic} ${questionText} ${explanation}`.toLowerCase();
+
+  if (hadPreviousPracticeOrMistake) {
+    return 'retention_decay';
+  }
+
+  if (
+    /\b(not|except|least|incorrect|false|opposite|antonym|capitalized|emphatic|tone|infer|attitude|implies)\b/i.test(
+      questionText,
+    ) ||
+    (subjectId === 'subj-english' && /stress|rhyme|comprehension|register|idiom/i.test(combined))
+  ) {
+    return 'question_misinterpretation';
+  }
+
+  const isCalculationSubjectOrNumeric =
+    /\d/.test(questionText) &&
+    (subjectId === 'subj-math' ||
+      subjectId === 'subj-physics' ||
+      subjectId === 'subj-chemistry' ||
+      subjectId === 'subj-accounting' ||
+      subjectId === 'subj-economics' ||
+      /calculate|find|evaluate|solve|determine|simplify|ratio|percentage|angle|integrate|differentiate/i.test(
+        questionText,
+      ));
+
+  if (isCalculationSubjectOrNumeric) {
+    if (
+      /formula|law|theorem|equation|identity|rule|faraday|ohm|snell|boyle|charles|hess|determinant|elasticity|multiplier|depreciation|acid-test|quick ratio/i.test(
+        combined,
+      )
+    ) {
+      return 'formula_misuse';
+    }
+    return 'calculation_error';
+  }
+
+  return 'conceptual_gap';
+}
+
+const WEAKNESS_META: Record<WeaknessCategory, { label: string; guidance: string }> = {
+  conceptual_gap: {
+    label: 'Conceptual Gap',
+    guidance: 'Re-read the syllabus lesson summary and check core definitions before attempting speed drills.',
+  },
+  calculation_error: {
+    label: 'Calculation / Arithmetic Slip',
+    guidance: 'Practice step-by-step mental math and unit conversions without rushing (+/- × ÷ checks).',
+  },
+  formula_misuse: {
+    label: 'Formula / Law Misapplication',
+    guidance: 'Write out the exact governing formula and boundary conditions (units, signs, Kelvin/radian) before plugging values.',
+  },
+  question_misinterpretation: {
+    label: 'Stem / Wording Misinterpretation',
+    guidance: 'Spot qualifiers like EXCEPT, NOT, opposite, or capitalized emphatic stress before checking choices.',
+  },
+  retention_decay: {
+    label: 'Retention Decay (Repeat Miss)',
+    guidance: 'Prioritize Spaced Repetition reviews so previously studied concepts stay locked in long-term memory.',
+  },
+};
+
 export function recordQuestionOutcomesForUser(
   state: DatabaseState,
   userId: string,
@@ -1132,7 +1291,7 @@ export function recordQuestionOutcomesForUser(
     const explanation = mq?.explanation ?? qq?.explanation ?? '';
     if (!questionText || !options) continue;
 
-    // 1. Update Syllabus Topic Mastery
+    // 1. Update Syllabus Topic Mastery (strictly from assessed practice accuracy)
     if (syllabusTopicId) {
       const prev = mastery[syllabusTopicId] ?? { attempts: 0, correct: 0, lastPracticedAt: nowIso };
       mastery[syllabusTopicId] = {
@@ -1144,6 +1303,7 @@ export function recordQuestionOutcomesForUser(
 
     // 2. Update Spaced Repetition Queue (SM-2 inspired intervals: 1 -> 3 -> 7 -> 14 -> 30 days)
     const srIdx = srQueue.findIndex((s) => s.questionId === item.questionId);
+    const hadPriorSuccess = srIdx >= 0 && srQueue[srIdx].repetitions >= 1;
     if (item.isCorrect) {
       if (srIdx >= 0) {
         const cur = srQueue[srIdx];
@@ -1174,13 +1334,22 @@ export function recordQuestionOutcomesForUser(
       }
     }
 
-    // 3. Update Mistake Notebook
+    // 3. Update Mistake Notebook with deterministic weakness classification
     const mIdx = mistakes.findIndex((m) => m.questionId === item.questionId);
     if (!item.isCorrect) {
+      const weaknessCategory = classifyQuestionWeakness({
+        questionText,
+        explanation,
+        topic: topicTitle,
+        subjectId,
+        hadPreviousPracticeOrMistake: mIdx >= 0 || hadPriorSuccess,
+      });
+
       if (mIdx >= 0) {
         mistakes[mIdx].missCount += 1;
         mistakes[mIdx].lastSelectedIndex = item.selectedIndex;
         mistakes[mIdx].mastered = false;
+        mistakes[mIdx].weaknessCategory = weaknessCategory;
         mistakes[mIdx].lastMissedAt = nowIso;
         mistakes[mIdx].nextReviewAt = addDaysIso(1);
       } else {
@@ -1194,6 +1363,7 @@ export function recordQuestionOutcomesForUser(
           lastSelectedIndex: item.selectedIndex,
           correctIndex,
           explanation,
+          weaknessCategory,
           missCount: 1,
           mastered: false,
           lastMissedAt: nowIso,
@@ -1294,6 +1464,81 @@ export function buildLearningAnalytics(
       submittedAt: a.submittedAt!,
     }));
 
+  // Weakness Breakdown across active unmastered mistakes
+  const weaknessCounts = new Map<WeaknessCategory, number>();
+  for (const m of mistakes) {
+    const cat: WeaknessCategory =
+      m.weaknessCategory ??
+      classifyQuestionWeakness({
+        questionText: m.questionText,
+        explanation: m.explanation,
+        topic: m.topic,
+        subjectId: m.subjectId,
+        hadPreviousPracticeOrMistake: m.missCount > 1,
+      });
+    weaknessCounts.set(cat, (weaknessCounts.get(cat) ?? 0) + 1);
+  }
+  const weaknessBreakdown: WeaknessBreakdownItem[] = Array.from(weaknessCounts.entries())
+    .map(([category, count]) => ({
+      category,
+      label: WEAKNESS_META[category].label,
+      count,
+      guidance: WEAKNESS_META[category].guidance,
+    }))
+    .sort((a, b) => b.count - a.count);
+
+  // Conservative UTME Readiness Estimate (400-point scale with explicit confidence indicator)
+  const totalEvidenceQuestions = subjectMastery.reduce((sum, s) => sum + s.questionsAttempted, 0);
+  const coveredSubjectsCount = subjectMastery.filter((s) => s.questionsAttempted > 0).length;
+  const mockCount = mockHistory.length;
+  const latestMock = mockCount > 0 ? mockHistory[mockCount - 1] : null;
+
+  // Estimate per-subject contribution (0–100); unpracticed subjects use conservative baseline 42
+  const estimatedSubjectSum = subjectMastery.reduce((sum, s) => {
+    if (s.accuracy === null) return sum + 42;
+    const confidenceWeight = Math.min(1, s.questionsAttempted / 25);
+    const blended = s.accuracy * confidenceWeight + 50 * (1 - confidenceWeight);
+    return sum + blended;
+  }, 0);
+
+  const practiceProjection = Math.round(estimatedSubjectSum);
+  const projectedMidpointRaw = latestMock
+    ? Math.round(latestMock.scoreOver400 * 0.65 + practiceProjection * 0.35)
+    : practiceProjection;
+  const projectedMidpoint = Math.max(120, Math.min(375, projectedMidpointRaw));
+
+  let confidence: ReadinessEstimateSummary['confidence'] = 'low';
+  let halfBand = 42;
+  let confidenceReason =
+    'Limited practice evidence so far. Attempt drills across all 4 UTME subjects to narrow your readiness band.';
+
+  if (totalEvidenceQuestions >= 120 && coveredSubjectsCount >= 4 && mockCount >= 1) {
+    confidence = 'high';
+    halfBand = 16;
+    confidenceReason = `Calibrated from ${totalEvidenceQuestions} graded practice questions across all 4 subjects and ${mockCount} full Saturday mock(s).`;
+  } else if (totalEvidenceQuestions >= 35 && coveredSubjectsCount >= 2) {
+    confidence = 'medium';
+    halfBand = 26;
+    confidenceReason = `Based on ${totalEvidenceQuestions} practice questions across ${coveredSubjectsCount}/4 subjects${mockCount > 0 ? ` and ${mockCount} mock exam` : ''}. Sit a weekly Saturday mock to reach high confidence.`;
+  } else if (totalEvidenceQuestions > 0) {
+    confidence = 'low';
+    halfBand = 38;
+    confidenceReason = `Early signal from ${totalEvidenceQuestions} question(s) in ${coveredSubjectsCount}/4 subjects; unpracticed subjects are weighted conservatively.`;
+  }
+
+  const readinessEstimate: ReadinessEstimateSummary = {
+    minScore: Math.max(100, projectedMidpoint - halfBand),
+    maxScore: Math.min(390, projectedMidpoint + halfBand),
+    projectedMidpoint,
+    confidence,
+    totalEvidenceQuestions,
+    coveredSubjectsCount,
+    mockCount,
+    confidenceReason,
+    disclaimer:
+      'Practice readiness indicator only—not an official JAMB UTME score guarantee. Official CBT grading and equating belong solely to JAMB.',
+  };
+
   const urgentRecommendations: string[] = [];
   if (dueSr.length > 0) {
     urgentRecommendations.push(
@@ -1324,6 +1569,8 @@ export function buildLearningAnalytics(
     weakTopics,
     strongTopics,
     mockHistory,
+    weaknessBreakdown,
+    readinessEstimate,
     urgentRecommendations,
   };
 }
@@ -1441,4 +1688,816 @@ export function selectAdaptivePracticeQuestions(
     isBookmarked: bookmarks.has(q.id),
   }));
 }
+
+function daysBetweenDateKeys(olderKey: string, newerKey: string): number {
+  const [y1, m1, d1] = olderKey.split('-').map(Number);
+  const [y2, m2, d2] = newerKey.split('-').map(Number);
+  if (!y1 || !m1 || !d1 || !y2 || !m2 || !d2) return 0;
+  const ms1 = Date.UTC(y1, m1 - 1, d1);
+  const ms2 = Date.UTC(y2, m2 - 1, d2);
+  return Math.max(0, Math.round((ms2 - ms1) / 86_400_000));
+}
+
+function collectStudentActivityEvents(
+  state: DatabaseState,
+  user: StoredUser,
+  nowMs = Date.now(),
+): AdminStudentActivityEvent[] {
+  const subjectMap = new Map(state.subjects.map((s) => [s.id, s.name]));
+  const lessonMap = new Map(state.lessons.map((l) => [l.id, l]));
+  const topicMap = new Map(state.syllabusTopics.map((t) => [t.id, t]));
+  const quizMap = new Map(state.quizzes.map((q) => [q.id, q]));
+
+  const events: AdminStudentActivityEvent[] = [];
+
+  for (const rs of state.readingSessions) {
+    if (rs.userId !== user.id) continue;
+    const secs = rs.isCompleted ? rs.accumulatedSeconds : getActiveSessionElapsedSeconds(rs, nowMs);
+    const mins = Math.max(1, Math.round(secs / 60));
+    const ts = rs.endedAt ?? rs.startedAt;
+    events.push({
+      id: `read-${rs.id}`,
+      type: 'reading',
+      title: `${subjectMap.get(rs.subjectId) ?? 'Subject'} study session`,
+      detail: rs.isCompleted ? `${mins} min logged` : `${mins} min active timer`,
+      timestamp: ts,
+    });
+  }
+
+  for (const lp of state.lessonProgress) {
+    if (lp.userId !== user.id) continue;
+    const lesson = lessonMap.get(lp.lessonId);
+    events.push({
+      id: `lesson-${lp.lessonId}-${lp.completedAt}`,
+      type: 'lesson',
+      title: lesson ? `Completed lesson: ${lesson.title}` : 'Completed lesson',
+      detail: lesson ? (subjectMap.get(lesson.subjectId) ?? lesson.topic) : 'Study note',
+      timestamp: lp.completedAt,
+    });
+  }
+
+  for (const sp of state.syllabusProgress) {
+    if (sp.userId !== user.id) continue;
+    const topic = topicMap.get(sp.topicId);
+    events.push({
+      id: `syl-${sp.topicId}-${sp.completedAt}`,
+      type: 'syllabus',
+      title: topic ? `Finished syllabus topic: ${topic.title}` : 'Completed syllabus topic',
+      detail: topic ? (subjectMap.get(topic.subjectId) ?? topic.section) : 'Syllabus',
+      timestamp: sp.completedAt,
+    });
+  }
+
+  for (const qa of state.quizAttempts) {
+    if (qa.userId !== user.id) continue;
+    const quiz = quizMap.get(qa.quizId);
+    const pct = qa.totalQuestions > 0 ? Math.round((qa.score / qa.totalQuestions) * 100) : 0;
+    events.push({
+      id: `quiz-${qa.id}`,
+      type: 'quiz',
+      title: quiz ? `CBT Drill: ${quiz.title}` : 'CBT Practice Drill',
+      detail: `Scored ${qa.score}/${qa.totalQuestions} (${pct}%)`,
+      timestamp: qa.completedAt,
+    });
+  }
+
+  for (const ma of state.mockAttempts) {
+    if (ma.userId !== user.id) continue;
+    const ts = ma.submittedAt ?? ma.startedAt;
+    events.push({
+      id: `mock-${ma.id}`,
+      type: 'mock',
+      title: `Saturday Mock (${ma.weekKey})`,
+      detail:
+        ma.status === 'submitted'
+          ? `Score ${ma.scoreOver400}/400 (${ma.rawCorrect}/${ma.totalQuestions})`
+          : ma.status === 'in_progress'
+            ? 'Mock in progress'
+            : 'Mock timed out',
+      timestamp: ts,
+    });
+  }
+
+  for (const am of state.aiTutorMessages) {
+    if (am.userId !== user.id || am.role !== 'user') continue;
+    events.push({
+      id: `ai-${am.id}`,
+      type: 'ai_tutor',
+      title: `AI Tutor question${am.subjectName ? ` (${am.subjectName})` : ''}`,
+      detail: am.content.length > 72 ? `${am.content.slice(0, 72)}...` : am.content,
+      timestamp: am.createdAt,
+    });
+  }
+
+  const normalizedName = user.fullName.trim().toLowerCase();
+  const firstName = normalizedName.split(/\s+/)[0] ?? normalizedName;
+  for (const ts of state.tutorialSessions) {
+    const studentMsgs = ts.messages.filter(
+      (m) =>
+        m.authorRole === 'student' &&
+        (m.authorName.trim().toLowerCase() === normalizedName ||
+          m.authorName.trim().toLowerCase() === firstName),
+    );
+    const latestMsg = studentMsgs[studentMsgs.length - 1];
+    if (latestMsg) {
+      events.push({
+        id: `tut-${ts.id}-${latestMsg.id}`,
+        type: 'tutorial',
+        title: `8PM Class: ${ts.subjectName}`,
+        detail: `Participated in ${ts.topicTitle} (${studentMsgs.length} contribution${studentMsgs.length === 1 ? '' : 's'})`,
+        timestamp: latestMsg.createdAt,
+      });
+    }
+  }
+
+  for (const asg of state.assignments) {
+    const sub = asg.submissions.find((s) => s.userId === user.id);
+    if (sub) {
+      const pct = sub.totalQuestions > 0 ? Math.round((sub.score / sub.totalQuestions) * 100) : 0;
+      events.push({
+        id: `asg-${sub.id}`,
+        type: 'assignment',
+        title: `Assignment: ${asg.title}`,
+        detail: `Scored ${sub.score}/${sub.totalQuestions} (${pct}%)`,
+        timestamp: sub.submittedAt,
+      });
+    }
+  }
+
+  for (const cm of state.messages) {
+    if (cm.userId !== user.id) continue;
+    events.push({
+      id: `comm-${cm.id}`,
+      type: 'community',
+      title: 'Community Study Post',
+      detail: cm.content.length > 70 ? `${cm.content.slice(0, 70)}...` : cm.content,
+      timestamp: cm.createdAt,
+    });
+  }
+
+  const novelProg = state.novelProgressByUser[user.id];
+  if (novelProg?.updatedAt) {
+    events.push({
+      id: `novel-${user.id}`,
+      type: 'novel',
+      title: `Novel Study: ${state.prescribedNovel.title}`,
+      detail: `${novelProg.scrollPercent}% read · ${novelProg.bookmarkedChapterIds.length} bookmark(s)`,
+      timestamp: novelProg.updatedAt,
+    });
+  }
+
+  return events
+    .filter((e) => Number.isFinite(Date.parse(e.timestamp)))
+    .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
+}
+
+export function buildStudentLearningActivities(
+  state: DatabaseState,
+  user: StoredUser,
+  limit = 10,
+): StudentLearningActivityItem[] {
+  return collectStudentActivityEvents(state, user)
+    .filter((e) => e.type !== 'community' && e.type !== 'tutorial')
+    .slice(0, limit)
+    .map((e) => ({
+      id: e.id,
+      type: e.type as StudentLearningActivityItem['type'],
+      title: e.title,
+      subtitle: e.detail,
+      timestamp: e.timestamp,
+    }));
+}
+
+export function buildAdminStudentAnalyticsReport(
+  state: DatabaseState,
+  nowMs = Date.now(),
+): AdminAnalyticsCohortSummary {
+  const clock = getLagosClock(new Date(nowMs));
+  const subjectMap = new Map(state.subjects.map((s) => [s.id, s.name]));
+  const quizMap = new Map(state.quizzes.map((q) => [q.id, q]));
+  const students = state.users
+    .filter((u) => u.role === 'student')
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+  const tutorialsHeldTotal = state.tutorialSessions.length;
+  const assignmentsTotal = state.assignments.filter((a) => a.reviewStatus === 'approved_published').length;
+  const mocksAvailable = state.mockPapers.filter((p) => p.isApproved).length;
+
+  const studentReports: AdminStudentPerformanceReport[] = students.map((student) => {
+    const selectedSubjectIds = student.selectedSubjectIds;
+    const selectedSubjectNames = selectedSubjectIds.map((id) => subjectMap.get(id) ?? id);
+    const hasSelectedSubjects = selectedSubjectIds.length > 0;
+    const selectedSet = new Set(selectedSubjectIds);
+
+    const readingStats = computeReadingStats(state, student, nowMs);
+    const learningAnalytics = buildLearningAnalytics(state, student);
+    const allEvents = collectStudentActivityEvents(state, student, nowMs);
+    const lastActiveAt = allEvents.length > 0 ? allEvents[0].timestamp : null;
+
+    const regDateKey = getLagosClock(new Date(student.createdAt)).dateKey;
+    const daysSinceRegistration = daysBetweenDateKeys(regDateKey, clock.dateKey);
+    const lastActiveDateKey = lastActiveAt ? getLagosClock(new Date(lastActiveAt)).dateKey : null;
+    const daysInactive = lastActiveDateKey
+      ? daysBetweenDateKeys(lastActiveDateKey, clock.dateKey)
+      : daysSinceRegistration;
+    const isActiveToday = lastActiveDateKey === clock.dateKey;
+
+    let inactivityStatus: AdminInactivityStatus;
+    if (!lastActiveAt) {
+      inactivityStatus = 'never_started';
+    } else if (isActiveToday) {
+      inactivityStatus = 'active_today';
+    } else if (daysInactive <= 2) {
+      inactivityStatus = 'recent';
+    } else if (daysInactive <= 4) {
+      inactivityStatus = 'at_risk';
+    } else {
+      inactivityStatus = 'inactive';
+    }
+
+    // Attendance across real records
+    const activeDateKeys = new Set<string>();
+    const readingDatesSeconds = new Map<string, number>();
+    for (const rs of state.readingSessions) {
+      if (rs.userId !== student.id) continue;
+      activeDateKeys.add(rs.dateKey);
+      const secs = rs.isCompleted ? rs.accumulatedSeconds : getActiveSessionElapsedSeconds(rs, nowMs);
+      readingDatesSeconds.set(rs.dateKey, (readingDatesSeconds.get(rs.dateKey) ?? 0) + secs);
+    }
+    for (const ev of allEvents) {
+      activeDateKeys.add(getLagosClock(new Date(ev.timestamp)).dateKey);
+    }
+    const dailyGoalSeconds = Math.max(180, student.availableReadingMinutes || 180) * 60;
+    const daysMeetingGoal = Array.from(readingDatesSeconds.values()).filter(
+      (secs) => secs >= dailyGoalSeconds,
+    ).length;
+
+    let weeklyActiveDays = 0;
+    for (let i = 0; i < 7; i += 1) {
+      const dk = addDaysToDateKey(clock.dateKey, -i);
+      if (activeDateKeys.has(dk)) weeklyActiveDays += 1;
+    }
+
+    const normalizedName = student.fullName.trim().toLowerCase();
+    const firstName = normalizedName.split(/\s+/)[0] ?? normalizedName;
+    const tutorialsParticipated = state.tutorialSessions.filter((ts) =>
+      ts.messages.some(
+        (m) =>
+          m.authorRole === 'student' &&
+          (m.authorName.trim().toLowerCase() === normalizedName ||
+            m.authorName.trim().toLowerCase() === firstName),
+      ),
+    ).length;
+
+    let assignmentsSubmitted = 0;
+    const assignmentScores: Array<{
+      id: string;
+      kind: 'assignment';
+      title: string;
+      scoreLabel: string;
+      percentage: number;
+      completedAt: string;
+    }> = [];
+    for (const asg of state.assignments) {
+      const sub = asg.submissions.find((s) => s.userId === student.id);
+      if (sub) {
+        assignmentsSubmitted += 1;
+        const pct = sub.totalQuestions > 0 ? Math.round((sub.score / sub.totalQuestions) * 100) : 0;
+        assignmentScores.push({
+          id: sub.id,
+          kind: 'assignment',
+          title: asg.title,
+          scoreLabel: `${sub.score}/${sub.totalQuestions} (${pct}%)`,
+          percentage: pct,
+          completedAt: sub.submittedAt,
+        });
+      }
+    }
+
+    // Lesson & Syllabus Progress scoped to student's registered subjects
+    const registeredLessons = hasSelectedSubjects
+      ? state.lessons.filter((l) => selectedSet.has(l.subjectId))
+      : state.lessons;
+    const registeredLessonIds = new Set(registeredLessons.map((l) => l.id));
+    const completedLessons = state.lessonProgress.filter(
+      (p) => p.userId === student.id && registeredLessonIds.has(p.lessonId),
+    ).length;
+    const totalRegisteredLessons = registeredLessons.length;
+    const lessonCompletionPct =
+      totalRegisteredLessons > 0 ? Math.round((completedLessons / totalRegisteredLessons) * 100) : 0;
+
+    const registeredTopics = state.syllabusTopics.filter(
+      (t) =>
+        t.verificationStatus !== 'rejected' &&
+        (!hasSelectedSubjects || selectedSet.has(t.subjectId)),
+    );
+    const registeredTopicIds = new Set(registeredTopics.map((t) => t.id));
+    const completedTopics = state.syllabusProgress.filter(
+      (p) => p.userId === student.id && registeredTopicIds.has(p.topicId),
+    ).length;
+    const totalRegisteredTopics = registeredTopics.length;
+    const syllabusCompletionPct =
+      totalRegisteredTopics > 0 ? Math.round((completedTopics / totalRegisteredTopics) * 100) : 0;
+
+    const novelProg = state.novelProgressByUser[student.id];
+    const novelChaptersBookmarked = novelProg?.bookmarkedChapterIds.length ?? 0;
+    const novelScrollPercent = novelProg?.scrollPercent ?? 0;
+
+    // Test Scores (CBT Quizzes + Mock Exams + Assignments)
+    const studentQuizzes = state.quizAttempts
+      .filter((a) => a.userId === student.id)
+      .sort((a, b) => b.completedAt.localeCompare(a.completedAt));
+    const quizPercentages = studentQuizzes.map((a) =>
+      a.totalQuestions > 0 ? Math.round((a.score / a.totalQuestions) * 100) : 0,
+    );
+    const averageQuizScore =
+      quizPercentages.length > 0
+        ? Math.round(quizPercentages.reduce((s, v) => s + v, 0) / quizPercentages.length)
+        : null;
+    const latestQuizScore = quizPercentages.length > 0 ? quizPercentages[0] : null;
+    const bestQuizScore = quizPercentages.length > 0 ? Math.max(...quizPercentages) : null;
+
+    const submittedMocks = state.mockAttempts
+      .filter((a) => a.userId === student.id && a.status === 'submitted' && a.submittedAt)
+      .sort((a, b) => (b.submittedAt ?? '').localeCompare(a.submittedAt ?? ''));
+    const mockAttemptsCount = submittedMocks.length;
+    const latestMockScoreOver400 = mockAttemptsCount > 0 ? submittedMocks[0].scoreOver400 : null;
+    const bestMockScoreOver400 =
+      mockAttemptsCount > 0 ? Math.max(...submittedMocks.map((m) => m.scoreOver400)) : null;
+
+    const recentTestScores = [
+      ...studentQuizzes.map((qa) => {
+        const quiz = quizMap.get(qa.quizId);
+        const pct = qa.totalQuestions > 0 ? Math.round((qa.score / qa.totalQuestions) * 100) : 0;
+        return {
+          id: qa.id,
+          kind: 'quiz' as const,
+          title: quiz?.title ?? 'CBT Practice Drill',
+          scoreLabel: `${qa.score}/${qa.totalQuestions} (${pct}%)`,
+          percentage: pct,
+          completedAt: qa.completedAt,
+        };
+      }),
+      ...submittedMocks.map((ma) => ({
+        id: ma.id,
+        kind: 'mock' as const,
+        title: `Weekly Mock (${ma.weekKey})`,
+        scoreLabel: `${ma.scoreOver400}/400`,
+        percentage: Math.round((ma.scoreOver400 / 400) * 100),
+        completedAt: ma.submittedAt!,
+      })),
+      ...assignmentScores,
+    ]
+      .sort((a, b) => Date.parse(b.completedAt) - Date.parse(a.completedAt))
+      .slice(0, 10);
+
+    // Overall Topic Mastery (weighted average across practiced questions in registered subjects)
+    const practicedSubjects = learningAnalytics.subjectMastery.filter(
+      (sm) => sm.questionsAttempted > 0 && sm.accuracy !== null,
+    );
+    const totalTopicQuestions = practicedSubjects.reduce((s, sm) => s + sm.questionsAttempted, 0);
+    const overallTopicMasteryPct =
+      totalTopicQuestions > 0
+        ? Math.round(
+            practicedSubjects.reduce(
+              (s, sm) => s + (sm.accuracy ?? 0) * sm.questionsAttempted,
+              0,
+            ) / totalTopicQuestions,
+          )
+        : null;
+
+    const todayReadingMinutes = Math.floor(readingStats.todaySeconds / 60);
+    const weeklyReadingHours = Number((readingStats.weeklySeconds / 3600).toFixed(2));
+    const aiTutorQuestionsCount = state.aiTutorMessages.filter(
+      (m) => m.userId === student.id && m.role === 'user',
+    ).length;
+    const communityMessagesCount = state.messages.filter((m) => m.userId === student.id).length;
+
+    // Strengths & Weaknesses derived strictly from real student data
+    const strengthsSummary: string[] = [];
+    const weaknessesSummary: string[] = [];
+
+    if (averageQuizScore !== null && averageQuizScore >= 75) {
+      strengthsSummary.push(`Strong CBT accuracy (${averageQuizScore}% avg across ${studentQuizzes.length} drills)`);
+    }
+    if (bestMockScoreOver400 !== null && bestMockScoreOver400 >= 250) {
+      strengthsSummary.push(`Competitive Mock performance (${bestMockScoreOver400}/400 best)`);
+    }
+    if (readingStats.streakDays >= 3) {
+      strengthsSummary.push(`${readingStats.streakDays}-day continuous reading streak`);
+    }
+    if (readingStats.consistencyPercentage >= 70 && readingStats.totalHours > 0) {
+      strengthsSummary.push(`${readingStats.consistencyPercentage}% study target consistency (${readingStats.totalHours}h logged)`);
+    }
+    for (const st of learningAnalytics.strongTopics.slice(0, 2)) {
+      strengthsSummary.push(`High mastery in ${st.subjectName}: ${st.topicTitle} (${st.accuracy}%)`);
+    }
+    for (const sm of learningAnalytics.subjectMastery) {
+      if (sm.accuracy !== null && sm.accuracy >= 75 && strengthsSummary.length < 4) {
+        strengthsSummary.push(`${sm.subjectName} practice accuracy at ${sm.accuracy}%`);
+      }
+    }
+
+    if (averageQuizScore !== null && averageQuizScore < 55) {
+      weaknessesSummary.push(`Low CBT drill average (${averageQuizScore}% across ${studentQuizzes.length} drills)`);
+    }
+    if (latestMockScoreOver400 !== null && latestMockScoreOver400 < 200) {
+      weaknessesSummary.push(`Latest Saturday Mock score needs lift (${latestMockScoreOver400}/400)`);
+    }
+    for (const wt of learningAnalytics.weakTopics.slice(0, 3)) {
+      weaknessesSummary.push(`Weak topic in ${wt.subjectName}: ${wt.topicTitle} (${wt.accuracy}%)`);
+    }
+    if (learningAnalytics.unmasteredMistakesCount > 0) {
+      const topWeakness = learningAnalytics.weaknessBreakdown?.[0];
+      weaknessesSummary.push(
+        `${learningAnalytics.unmasteredMistakesCount} unmastered mistakes${
+          topWeakness ? ` (${topWeakness.label})` : ''
+        }`,
+      );
+    }
+    if (readingStats.missedDays >= 2) {
+      weaknessesSummary.push(`Missed 3h reading target on ${readingStats.missedDays} study day(s)`);
+    }
+    if (!lastActiveAt) {
+      weaknessesSummary.push('No lessons, reading sessions, or CBT drills recorded yet');
+    } else if (daysInactive >= 3) {
+      weaknessesSummary.push(`No recorded learning activity in ${daysInactive} day(s)`);
+    }
+
+    // Performance Segment & Actionable Insights
+    const segmentReasons: string[] = [];
+    const actionableInsights: string[] = [];
+    let performanceSegment: AdminPerformanceSegment;
+
+    const effectiveTestPct =
+      averageQuizScore !== null && latestMockScoreOver400 !== null
+        ? Math.round(averageQuizScore * 0.5 + (latestMockScoreOver400 / 4) * 0.5)
+        : averageQuizScore ??
+          (latestMockScoreOver400 !== null ? Math.round(latestMockScoreOver400 / 4) : null) ??
+          overallTopicMasteryPct;
+
+    if (!lastActiveAt || daysInactive >= 5) {
+      performanceSegment = 'inactive';
+      if (!lastActiveAt) {
+        segmentReasons.push('Registered account with zero recorded study, lesson, or test activity.');
+        actionableInsights.push(
+          'Send a welcome check-in to help the student start their first lesson and 3-hour reading timer.',
+        );
+      } else {
+        segmentReasons.push(`No recorded platform activity for ${daysInactive} days.`);
+        actionableInsights.push(
+          `Reach out regarding ${daysInactive} days of inactivity and assign one short 15-minute CBT drill to restart momentum.`,
+        );
+      }
+      if (!hasSelectedSubjects) {
+        actionableInsights.push('Student has not completed 4-subject UTME setup yet.');
+      }
+    } else if (
+      (effectiveTestPct !== null && effectiveTestPct < 50) ||
+      (learningAnalytics.weakTopics.length >= 2 && (overallTopicMasteryPct ?? 100) < 55) ||
+      learningAnalytics.unmasteredMistakesCount >= 8
+    ) {
+      performanceSegment = 'struggling';
+      if (effectiveTestPct !== null && effectiveTestPct < 50) {
+        segmentReasons.push(`Current assessment average is ${effectiveTestPct}% (below 50% benchmark).`);
+      }
+      if (learningAnalytics.weakTopics.length > 0) {
+        segmentReasons.push(
+          `${learningAnalytics.weakTopics.length} weak topic(s), lowest: ${learningAnalytics.weakTopics[0].topicTitle} (${learningAnalytics.weakTopics[0].accuracy}%).`,
+        );
+      }
+      if (learningAnalytics.unmasteredMistakesCount >= 8) {
+        segmentReasons.push(
+          `${learningAnalytics.unmasteredMistakesCount} unresolved items in Mistake Notebook.`,
+        );
+      }
+      if (learningAnalytics.weakTopics[0]) {
+        actionableInsights.push(
+          `Recommend targeted revision of "${learningAnalytics.weakTopics[0].topicTitle}" (${learningAnalytics.weakTopics[0].subjectName}) followed by AI Tutor guided examples.`,
+        );
+      }
+      if (learningAnalytics.unmasteredMistakesCount > 0) {
+        actionableInsights.push(
+          `Direct student to clear ${learningAnalytics.unmasteredMistakesCount} active mistakes via the Mistake Notebook drill.`,
+        );
+      }
+      if (readingStats.totalHours < 2) {
+        actionableInsights.push(
+          'Increase daily reading timer usage before attempting more timed drills.',
+        );
+      }
+    } else if (
+      daysInactive <= 2 &&
+      effectiveTestPct !== null &&
+      effectiveTestPct >= 75 &&
+      (readingStats.consistencyPercentage >= 60 ||
+        readingStats.streakDays >= 3 ||
+        weeklyActiveDays >= 4 ||
+        completedLessons + completedTopics >= 5)
+    ) {
+      performanceSegment = 'high_performing';
+      segmentReasons.push(
+        `Strong ${effectiveTestPct}% assessment mastery paired with ${
+          readingStats.streakDays >= 3
+            ? `${readingStats.streakDays}-day active streak`
+            : `${readingStats.consistencyPercentage}% study consistency`
+        }.`,
+      );
+      if (bestMockScoreOver400 !== null) {
+        segmentReasons.push(`Mock exam score: ${bestMockScoreOver400}/400.`);
+      }
+      actionableInsights.push(
+        mockAttemptsCount === 0
+          ? 'Invite student to sit the upcoming Saturday Mock Exam to validate 400-scale readiness.'
+          : 'Challenge student with Progressive Hard-mode CBT drills and peer coaching in 8PM tutorials.',
+      );
+      if (learningAnalytics.weakTopics[0]) {
+        actionableInsights.push(
+          `Polish minor gap in ${learningAnalytics.weakTopics[0].topicTitle} (${learningAnalytics.weakTopics[0].accuracy}%) to push scores above 320/400.`,
+        );
+      }
+    } else if (
+      daysInactive >= 2 ||
+      (readingStats.consistencyPercentage < 40 && daysSinceRegistration >= 2 && readingStats.streakDays < 2) ||
+      (readingStats.missedDays >= 3 && readingStats.streakDays < 2) ||
+      (studentQuizzes.length === 0 && mockAttemptsCount === 0 && daysSinceRegistration >= 2)
+    ) {
+      performanceSegment = 'falling_behind';
+      if (daysInactive >= 2) {
+        segmentReasons.push(`Quiet for ${daysInactive} day(s) — consistency at risk.`);
+      }
+      if (readingStats.missedDays >= 3 || readingStats.consistencyPercentage < 40) {
+        segmentReasons.push(
+          `Reading consistency is ${readingStats.consistencyPercentage}% (${readingStats.missedDays} missed day(s)).`,
+        );
+      }
+      if (studentQuizzes.length === 0 && mockAttemptsCount === 0) {
+        segmentReasons.push('No CBT drills or mock exams completed yet for baseline evaluation.');
+      }
+      actionableInsights.push(
+        studentQuizzes.length === 0
+          ? 'Prompt student to complete their first CBT practice drill so topic mastery can be measured.'
+          : 'Send a consistency reminder targeting their preferred evening study slot and today’s syllabus plan.',
+      );
+      if (syllabusCompletionPct < 15) {
+        actionableInsights.push(
+          `Syllabus progress is ${syllabusCompletionPct}% (${completedTopics}/${totalRegisteredTopics} topics) — review daily topic pace.`,
+        );
+      }
+    } else {
+      performanceSegment = 'on_track';
+      segmentReasons.push(
+        `Active study habit (${readingStats.totalHours}h logged, ${completedLessons} lessons, ${studentQuizzes.length} CBT drills).`,
+      );
+      if (studentQuizzes.length === 0) {
+        actionableInsights.push(
+          'Encourage completing a subject CBT drill this week to calibrate topic mastery.',
+        );
+      } else if (learningAnalytics.dueSpacedRepetitionCount > 0) {
+        actionableInsights.push(
+          `Prompt student to review ${learningAnalytics.dueSpacedRepetitionCount} due spaced-repetition card(s).`,
+        );
+      } else {
+        actionableInsights.push(
+          'Maintain current daily reading pace and attend the 8:00 PM cooperative tutorial.',
+        );
+      }
+    }
+
+    if (student.pendingSubjectChangeRequest) {
+      actionableInsights.unshift('Pending 4-subject UTME correction request awaiting admin review.');
+    }
+
+    // Transparent composite score (0–100) purely for sorting/comparing real engagement & mastery
+    const scorePart = effectiveTestPct ?? 0;
+    const progressPart = Math.round((lessonCompletionPct + syllabusCompletionPct) / 2);
+    const habitPart = readingStats.consistencyPercentage;
+    const recencyPart = !lastActiveAt ? 0 : isActiveToday ? 100 : daysInactive <= 2 ? 75 : 30;
+    const performanceScore = !lastActiveAt
+      ? 0
+      : Math.round(scorePart * 0.4 + habitPart * 0.25 + progressPart * 0.2 + recencyPart * 0.15);
+
+    return {
+      id: student.id,
+      fullName: student.fullName,
+      email: student.email,
+      phone: student.phone,
+      createdAt: student.createdAt,
+      selectedSubjectIds,
+      selectedSubjectNames,
+      subjectsLocked: student.subjectsLocked,
+      pendingSubjectChangeRequest: student.pendingSubjectChangeRequest,
+      hasPendingRecovery: Boolean(student.recoveryRequestedAt),
+
+      lastActiveAt,
+      daysInactive,
+      isActiveToday,
+      inactivityStatus,
+      recentActivities: allEvents.slice(0, 12),
+
+      activeStudyDays: activeDateKeys.size,
+      daysMeetingGoal,
+      weeklyActiveDays,
+      tutorialsParticipated,
+      tutorialsHeldTotal,
+      assignmentsSubmitted,
+      assignmentsTotal,
+      mocksAttended: mockAttemptsCount,
+      mocksAvailable,
+      aiTutorQuestionsCount,
+      communityMessagesCount,
+
+      todayReadingMinutes,
+      weeklyReadingHours,
+      totalReadingHours: readingStats.totalHours,
+      streakDays: readingStats.streakDays,
+      missedDays: readingStats.missedDays,
+      consistencyPercentage: readingStats.consistencyPercentage,
+
+      completedLessons,
+      totalRegisteredLessons,
+      lessonCompletionPct,
+      completedTopics,
+      totalRegisteredTopics,
+      syllabusCompletionPct,
+      novelChaptersBookmarked,
+      novelScrollPercent,
+
+      quizzesTaken: studentQuizzes.length,
+      averageQuizScore,
+      latestQuizScore,
+      bestQuizScore,
+      mockAttemptsCount,
+      latestMockScoreOver400,
+      bestMockScoreOver400,
+      recentTestScores,
+      readinessEstimate: learningAnalytics.readinessEstimate!,
+
+      overallTopicMasteryPct,
+      subjectMastery: learningAnalytics.subjectMastery,
+      strongTopics: learningAnalytics.strongTopics,
+      weakTopics: learningAnalytics.weakTopics,
+      weaknessBreakdown: learningAnalytics.weaknessBreakdown ?? [],
+      unmasteredMistakesCount: learningAnalytics.unmasteredMistakesCount,
+      dueSpacedRepetitionCount: learningAnalytics.dueSpacedRepetitionCount,
+      strengthsSummary: strengthsSummary.slice(0, 5),
+      weaknessesSummary: weaknessesSummary.slice(0, 5),
+
+      performanceSegment,
+      performanceScore,
+      segmentReasons,
+      actionableInsights,
+    };
+  });
+
+  const totalStudents = studentReports.length;
+  const activeTodayCount = studentReports.filter((s) => s.isActiveToday).length;
+  const highPerformingCount = studentReports.filter(
+    (s) => s.performanceSegment === 'high_performing',
+  ).length;
+  const onTrackCount = studentReports.filter((s) => s.performanceSegment === 'on_track').length;
+  const strugglingCount = studentReports.filter(
+    (s) => s.performanceSegment === 'struggling',
+  ).length;
+  const fallingBehindCount = studentReports.filter(
+    (s) => s.performanceSegment === 'falling_behind',
+  ).length;
+  const inactiveCount = studentReports.filter((s) => s.performanceSegment === 'inactive').length;
+  const pendingSubjectRequestsCount = studentReports.filter(
+    (s) => s.pendingSubjectChangeRequest !== null,
+  ).length;
+
+  const avgStudyHours =
+    totalStudents > 0
+      ? Number(
+          (
+            studentReports.reduce((s, st) => s + st.totalReadingHours, 0) / totalStudents
+          ).toFixed(2),
+        )
+      : 0;
+  const avgConsistencyPct =
+    totalStudents > 0
+      ? Math.round(
+          studentReports.reduce((s, st) => s + st.consistencyPercentage, 0) / totalStudents,
+        )
+      : 0;
+  const avgProgressPct =
+    totalStudents > 0
+      ? Math.round(
+          studentReports.reduce(
+            (s, st) => s + Math.round((st.lessonCompletionPct + st.syllabusCompletionPct) / 2),
+            0,
+          ) / totalStudents,
+        )
+      : 0;
+
+  const scoredStudents = studentReports.filter((s) => s.averageQuizScore !== null);
+  const avgTestScorePct =
+    scoredStudents.length > 0
+      ? Math.round(
+          scoredStudents.reduce((s, st) => s + (st.averageQuizScore ?? 0), 0) /
+            scoredStudents.length,
+        )
+      : null;
+
+  const mockedStudents = studentReports.filter((s) => s.latestMockScoreOver400 !== null);
+  const avgMockScoreOver400 =
+    mockedStudents.length > 0
+      ? Math.round(
+          mockedStudents.reduce((s, st) => s + (st.latestMockScoreOver400 ?? 0), 0) /
+            mockedStudents.length,
+        )
+      : null;
+
+  // Aggregate cohort-wide weak topics across students
+  const weakTopicAgg = new Map<
+    string,
+    { topicId: string; topicTitle: string; subjectName: string; accSum: number; count: number }
+  >();
+  for (const st of studentReports) {
+    for (const wt of st.weakTopics) {
+      const prev = weakTopicAgg.get(wt.topicId) ?? {
+        topicId: wt.topicId,
+        topicTitle: wt.topicTitle,
+        subjectName: wt.subjectName,
+        accSum: 0,
+        count: 0,
+      };
+      prev.accSum += wt.accuracy;
+      prev.count += 1;
+      weakTopicAgg.set(wt.topicId, prev);
+    }
+  }
+  const cohortWeakTopics = Array.from(weakTopicAgg.values())
+    .map((item) => ({
+      topicId: item.topicId,
+      topicTitle: item.topicTitle,
+      subjectName: item.subjectName,
+      avgAccuracy: Math.round(item.accSum / item.count),
+      studentCount: item.count,
+    }))
+    .sort((a, b) => b.studentCount - a.studentCount || a.avgAccuracy - b.avgAccuracy)
+    .slice(0, 6);
+
+  const cohortInsights: string[] = [];
+  if (totalStudents === 0) {
+    cohortInsights.push(
+      'No student accounts registered yet. Generate access codes to onboard your first cohort.',
+    );
+  } else {
+    if (strugglingCount + fallingBehindCount > 0) {
+      cohortInsights.push(
+        `${strugglingCount + fallingBehindCount} student(s) are currently struggling or falling behind and may need a targeted check-in.`,
+      );
+    }
+    if (inactiveCount > 0) {
+      cohortInsights.push(
+        `${inactiveCount} student(s) have 5+ days of inactivity or haven't started studying yet.`,
+      );
+    }
+    if (cohortWeakTopics[0]) {
+      cohortInsights.push(
+        `Most frequent weak topic across students: "${cohortWeakTopics[0].topicTitle}" (${cohortWeakTopics[0].subjectName}, ${cohortWeakTopics[0].avgAccuracy}% avg accuracy). Consider scheduling an 8PM tutorial on it.`,
+      );
+    }
+    if (highPerformingCount > 0) {
+      cohortInsights.push(
+        `${highPerformingCount} student(s) meet the High Performing benchmark (>=75% assessment accuracy + consistent study habits).`,
+      );
+    }
+    if (pendingSubjectRequestsCount > 0) {
+      cohortInsights.push(
+        `${pendingSubjectRequestsCount} JAMB subject correction request(s) awaiting administrator review.`,
+      );
+    }
+    if (cohortInsights.length === 0) {
+      cohortInsights.push(
+        `${activeTodayCount} of ${totalStudents} registered student(s) have active study records today.`,
+      );
+    }
+  }
+
+  return {
+    generatedAt: new Date(nowMs).toISOString(),
+    totalStudents,
+    activeTodayCount,
+    highPerformingCount,
+    onTrackCount,
+    strugglingCount,
+    fallingBehindCount,
+    inactiveCount,
+    pendingSubjectRequestsCount,
+    avgStudyHours,
+    avgConsistencyPct,
+    avgTestScorePct,
+    avgMockScoreOver400,
+    avgProgressPct,
+    totalQuizAttempts: state.quizAttempts.length,
+    totalMockAttempts: state.mockAttempts.filter((m) => m.status === 'submitted').length,
+    cohortWeakTopics,
+    cohortInsights,
+    students: studentReports,
+  };
+}
+
 

@@ -1,4 +1,5 @@
 import { GoogleGenAI, Type } from '@google/genai';
+import { cleanAiMathText } from '../src/lib/cleanAiMath.ts';
 import type { AiServiceStatus } from '../src/types/app.ts';
 
 function getGeminiClient(): GoogleGenAI | null {
@@ -39,23 +40,23 @@ async function withRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promise<T> {
   throw lastError;
 }
 
-export function getAiAvailability(aiTutorEnabled: boolean): AiServiceStatus {
-  if (!aiTutorEnabled) {
-    return {
-      available: false,
-      reason: 'admin_disabled',
-      message:
-        'AI Tutor & AI-led tutorials require administrator approval before activation. Enable AI Tutor in the Administrator Console.',
-    };
+async function generateWithFallback(
+  ai: GoogleGenAI,
+  buildRequest: (model: string) => Parameters<GoogleGenAI['models']['generateContent']>[0],
+) {
+  const models = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'];
+  let lastError: unknown;
+  for (const model of models) {
+    try {
+      return await withRetry(() => ai.models.generateContent(buildRequest(model)), 2);
+    } catch (err) {
+      lastError = err;
+    }
   }
-  if (!process.env.GEMINI_API_KEY?.trim()) {
-    return {
-      available: false,
-      reason: 'api_key_missing',
-      message:
-        'Server AI API key (GEMINI_API_KEY) is not configured yet. Add GEMINI_API_KEY in your server environment variables to activate live AI tutoring.',
-    };
-  }
+  throw lastError;
+}
+
+export function getAiAvailability(_aiTutorEnabled: boolean = true): AiServiceStatus {
   return {
     available: true,
     message: 'AI Tutor is online and ready.',
@@ -83,7 +84,14 @@ export async function generatePersonalTutorReply(params: {
 
   const ai = getGeminiClient();
   if (!ai) {
-    return { ok: false, status: availability };
+    return {
+      ok: false,
+      status: {
+        available: false,
+        reason: 'api_key_missing',
+        message: 'Server GEMINI_API_KEY is not configured. Please add it to your environment.',
+      },
+    };
   }
 
   const systemInstruction = [
@@ -104,11 +112,12 @@ export async function generatePersonalTutorReply(params: {
       : '',
     `Teaching Rules:`,
     `1. Teach progressively in clear, rigorous SS3 / Further-Math / UTME-standard language suited for Nigerian candidates.`,
-    `2. For Maths and Physics problems, remember JAMB provides no scientific calculator — show exact no-calculator mental arithmetic, special trig angles, log laws, surds, and clean rational arithmetic step-by-step.`,
+    `2. For Maths and Physics problems, show exact mental arithmetic, special trig angles, log laws, surds, and clean rational steps clearly.`,
     `3. Break difficult concepts into bite-sized numbered steps with concrete worked examples.`,
     `4. Proactively target the student's weak topics and recent mistake patterns when explaining or suggesting follow-up drills.`,
     `5. Ask 1-2 short check-for-understanding questions or practice exercises when appropriate, and give clear feedback/corrections when the student answers.`,
     `6. Never claim a syllabus topic has been marked complete and never fabricate unverified verbatim quotes from copyrighted books.`,
+    `7. Formatting Rule (CRITICAL): Write all mathematics and science expressions in clean, human-readable Unicode textbook notation (e.g. x², m s⁻¹, 30°, √3, (4√3)/3, ×, ÷, ±, ≤, ≥, ≠, ⇒, θ, α, β, π). NEVER use LaTeX/TeX dollar delimiters ($ or $$), NEVER use backslash commands like \\frac, \\sqrt, \\circ, \\times, \\implies, \\text, \\vec, \\left, \\right, and avoid #### headings or --- horizontal rule lines.`,
   ]
     .filter(Boolean)
     .join('\n');
@@ -123,18 +132,16 @@ export async function generatePersonalTutorReply(params: {
       ? `Recent conversation:\n${conversationLines}\n\nStudent: ${params.userMessage}`
       : params.userMessage;
 
-    const response = await withRetry(() =>
-      ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: prompt,
-        config: {
-          systemInstruction,
-        },
-      }),
-    );
+    const response = await generateWithFallback(ai, (model) => ({
+      model,
+      contents: prompt,
+      config: {
+        systemInstruction,
+      },
+    }));
 
-    const text = response.text?.trim();
-    if (!text) {
+    const rawText = response.text?.trim();
+    if (!rawText) {
       return {
         ok: false,
         status: {
@@ -145,7 +152,7 @@ export async function generatePersonalTutorReply(params: {
       };
     }
 
-    return { ok: true, text };
+    return { ok: true, text: cleanAiMathText(rawText) };
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : 'AI service error';
     return {
@@ -169,28 +176,35 @@ export async function generateCooperativeTutorialOpening(params: {
   if (!availability.available) return { ok: false, status: availability };
 
   const ai = getGeminiClient();
-  if (!ai) return { ok: false, status: availability };
+  if (!ai) {
+    return {
+      ok: false,
+      status: {
+        available: false,
+        reason: 'api_key_missing',
+        message: 'Server GEMINI_API_KEY is not configured.',
+      },
+    };
+  }
 
   try {
-    const response = await withRetry(() =>
-      ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: `Start tonight's 8:00 PM LiftOff Academy cooperative group tutorial for ${params.subjectName} on "${params.topicTitle}" (subtopics: ${params.subtopics.join(', ')}).
+    const response = await generateWithFallback(ai, (model) => ({
+      model,
+      contents: `Start tonight's 8:00 PM LiftOff Academy cooperative group tutorial for ${params.subjectName} on "${params.topicTitle}" (subtopics: ${params.subtopics.join(', ')}).
 Structure the opening cleanly with:
 1. Brief Welcome & Topic Introduction
-2. Clear SS3-level Explanation of Core Principles (including no-calculator arithmetic/special angles where applicable)
+2. Clear SS3-level Explanation of Core Principles (including exact arithmetic and special angles where applicable)
 3. Two Worked UTME-Style Examples
 4. Two Interactive Questions directed at the students to answer right now in the chat before we move to knowledge checks and summary.
 Keep it concise, engaging, and interactive.`,
-        config: {
-          systemInstruction:
-            'You are the LiftOff Academy Cooperative Tutorial AI Instructor leading an interactive 8:00 PM UTME group lesson.',
-        },
-      }),
-    );
+      config: {
+        systemInstruction:
+          'You are the LiftOff Academy Cooperative Tutorial AI Instructor leading an interactive 8:00 PM UTME group lesson. Write math in clean Unicode textbook notation (x², √3, 30°, ×, ⇒) without LaTeX $ delimiters or backslash commands.',
+      },
+    }));
 
-    const text = response.text?.trim();
-    if (!text) {
+    const rawText = response.text?.trim();
+    if (!rawText) {
       return {
         ok: false,
         status: {
@@ -200,7 +214,7 @@ Keep it concise, engaging, and interactive.`,
         },
       };
     }
-    return { ok: true, text };
+    return { ok: true, text: cleanAiMathText(rawText) };
   } catch (err) {
     return {
       ok: false,
@@ -225,7 +239,16 @@ export async function generateCooperativeTutorialReply(params: {
   if (!availability.available) return { ok: false, status: availability };
 
   const ai = getGeminiClient();
-  if (!ai) return { ok: false, status: availability };
+  if (!ai) {
+    return {
+      ok: false,
+      status: {
+        available: false,
+        reason: 'api_key_missing',
+        message: 'Server GEMINI_API_KEY is not configured.',
+      },
+    };
+  }
 
   try {
     const thread = params.recentMessages
@@ -233,25 +256,23 @@ export async function generateCooperativeTutorialReply(params: {
       .map((m) => `${m.authorName} (${m.authorRole}): ${m.content}`)
       .join('\n');
 
-    const response = await withRetry(() =>
-      ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: `Cooperative tutorial topic: ${params.subjectName} — ${params.topicTitle}.
+    const response = await generateWithFallback(ai, (model) => ({
+      model,
+      contents: `Cooperative tutorial topic: ${params.subjectName} — ${params.topicTitle}.
 Recent thread:
 ${thread}
 
 ${params.studentName} just wrote: "${params.studentMessage}"
 
 Respond interactively in the group: acknowledge ${params.studentName} by name, correct any misconception gently or validate their reasoning, keep the lesson focused on ${params.topicTitle}, and pose a quick follow-up check if helpful.`,
-        config: {
-          systemInstruction:
-            'You are moderating a live 8 PM JAMB cooperative group tutorial. Be encouraging, accurate, and concise.',
-        },
-      }),
-    );
+      config: {
+        systemInstruction:
+          'You are moderating a live 8 PM JAMB cooperative group tutorial. Be encouraging, accurate, and concise. Write math in clean Unicode textbook notation (x², √3, 30°, ×, ⇒) without LaTeX $ delimiters or backslash commands.',
+      },
+    }));
 
-    const text = response.text?.trim();
-    if (!text) {
+    const rawText = response.text?.trim();
+    if (!rawText) {
       return {
         ok: false,
         status: {
@@ -261,7 +282,7 @@ Respond interactively in the group: acknowledge ${params.studentName} by name, c
         },
       };
     }
-    return { ok: true, text };
+    return { ok: true, text: cleanAiMathText(rawText) };
   } catch (err) {
     return {
       ok: false,
@@ -295,39 +316,46 @@ export async function generateCooperativeAssignmentQuestions(params: {
   if (!availability.available) return { ok: false, status: availability };
 
   const ai = getGeminiClient();
-  if (!ai) return { ok: false, status: availability };
+  if (!ai) {
+    return {
+      ok: false,
+      status: {
+        available: false,
+        reason: 'api_key_missing',
+        message: 'Server GEMINI_API_KEY is not configured.',
+      },
+    };
+  }
 
   try {
-    const response = await withRetry(() =>
-      ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: `Generate a lesson summary and 5 original SS3 UTME-level practice multiple-choice questions on ${params.subjectName}: "${params.topicTitle}". Each question must have exactly 4 options, correctIndex (0-3), and a clear explanation. Note: these are practice questions, not official JAMB past questions.`,
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              summary: { type: Type.STRING },
-              questions: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    questionText: { type: Type.STRING },
-                    options: {
-                      type: Type.ARRAY,
-                      items: { type: Type.STRING },
-                    },
-                    correctIndex: { type: Type.INTEGER },
-                    explanation: { type: Type.STRING },
+    const response = await generateWithFallback(ai, (model) => ({
+      model,
+      contents: `Generate a lesson summary and 5 original SS3 UTME-level practice multiple-choice questions on ${params.subjectName}: "${params.topicTitle}". Each question must have exactly 4 options, correctIndex (0-3), and a clear explanation. Note: these are practice questions, not official JAMB past questions.`,
+      config: {
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            summary: { type: Type.STRING },
+            questions: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  questionText: { type: Type.STRING },
+                  options: {
+                    type: Type.ARRAY,
+                    items: { type: Type.STRING },
                   },
+                  correctIndex: { type: Type.INTEGER },
+                  explanation: { type: Type.STRING },
                 },
               },
             },
           },
         },
-      }),
-    );
+      },
+    }));
 
     const parsed = JSON.parse((response.text ?? '{}').trim()) as {
       summary?: string;
@@ -351,15 +379,17 @@ export async function generateCooperativeAssignmentQuestions(params: {
       )
       .slice(0, 5)
       .map((q) => ({
-        questionText: q.questionText,
-        options: [q.options[0], q.options[1], q.options[2], q.options[3]] as [
-          string,
-          string,
-          string,
-          string,
-        ],
+        questionText: cleanAiMathText(q.questionText),
+        options: [
+          cleanAiMathText(q.options[0]),
+          cleanAiMathText(q.options[1]),
+          cleanAiMathText(q.options[2]),
+          cleanAiMathText(q.options[3]),
+        ] as [string, string, string, string],
         correctIndex: q.correctIndex,
-        explanation: q.explanation || 'Review the tutorial notes for the full solution.',
+        explanation: cleanAiMathText(
+          q.explanation || 'Review the tutorial notes for the full solution.',
+        ),
       }));
 
     if (validQuestions.length === 0) {
@@ -375,7 +405,9 @@ export async function generateCooperativeAssignmentQuestions(params: {
 
     return {
       ok: true,
-      summary: parsed.summary || `Summary of ${params.subjectName}: ${params.topicTitle}.`,
+      summary: cleanAiMathText(
+        parsed.summary || `Summary of ${params.subjectName}: ${params.topicTitle}.`,
+      ),
       questions: validQuestions,
     };
   } catch (err) {
@@ -417,7 +449,16 @@ export async function extractNovelStudyGuideFromText(params: {
   if (!availability.available) return { ok: false, status: availability };
 
   const ai = getGeminiClient();
-  if (!ai) return { ok: false, status: availability };
+  if (!ai) {
+    return {
+      ok: false,
+      status: {
+        available: false,
+        reason: 'api_key_missing',
+        message: 'Server GEMINI_API_KEY is not configured.',
+      },
+    };
+  }
 
   const trimmedContent = params.chapterContent.trim().slice(0, 18000);
   if (trimmedContent.length < 40) {
@@ -432,10 +473,9 @@ export async function extractNovelStudyGuideFromText(params: {
   }
 
   try {
-    const response = await withRetry(() =>
-      ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: `Analyze ONLY the provided text from "${params.novelTitle}" — Chapter ${params.chapterNumber}: "${params.chapterTitle}".
+    const response = await generateWithFallback(ai, (model) => ({
+      model,
+      contents: `Analyze ONLY the provided text from "${params.novelTitle}" — Chapter ${params.chapterNumber}: "${params.chapterTitle}".
 Do NOT invent facts, characters, or events outside the supplied text.
 Produce:
 1. summary: concise 3-4 sentence plot summary grounded strictly in the text.
@@ -447,33 +487,32 @@ Produce:
 
 Chapter text:
 ${trimmedContent}`,
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              summary: { type: Type.STRING },
-              keyEvents: { type: Type.ARRAY, items: { type: Type.STRING } },
-              themes: { type: Type.ARRAY, items: { type: Type.STRING } },
-              charactersMentioned: { type: Type.ARRAY, items: { type: Type.STRING } },
-              examFocusNotes: { type: Type.STRING },
-              questions: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    questionText: { type: Type.STRING },
-                    options: { type: Type.ARRAY, items: { type: Type.STRING } },
-                    correctIndex: { type: Type.INTEGER },
-                    explanation: { type: Type.STRING },
-                  },
+      config: {
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            summary: { type: Type.STRING },
+            keyEvents: { type: Type.ARRAY, items: { type: Type.STRING } },
+            themes: { type: Type.ARRAY, items: { type: Type.STRING } },
+            charactersMentioned: { type: Type.ARRAY, items: { type: Type.STRING } },
+            examFocusNotes: { type: Type.STRING },
+            questions: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  questionText: { type: Type.STRING },
+                  options: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  correctIndex: { type: Type.INTEGER },
+                  explanation: { type: Type.STRING },
                 },
               },
             },
           },
         },
-      }),
-    );
+      },
+    }));
 
     const parsed = JSON.parse((response.text ?? '{}').trim()) as {
       summary?: string;

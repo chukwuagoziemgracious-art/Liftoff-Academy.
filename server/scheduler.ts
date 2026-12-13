@@ -173,13 +173,20 @@ export async function runScheduledTick(store: LiftOffStore) {
                 subjectName: slot.subjectName,
                 title: `${slot.subjectName}: ${topicTitle} — Daily Assignment`,
                 dueAt: `${dueDateKey}T12:00:00+01:00`,
-                reviewStatus: 'approved_published',
+                reviewStatus: 'pending_review',
                 questions: assignGen.questions.map((q) => ({
                   id: crypto.randomUUID(),
                   ...q,
                 })),
                 submissions: [],
                 createdAt: new Date().toISOString(),
+              });
+              pushNotification(draft, {
+                userId: 'all',
+                type: 'assignment',
+                title: `New Daily Assignment Ready: ${slot.subjectName}`,
+                body: `Complete tonight's ${slot.subjectName} follow-up quiz before 12:00 PM on the next study day. Verified results and rankings will be published after administrator review.`,
+                dedupeKey: `assign-new:${clock.dateKey}`,
               });
             }
           }
@@ -280,6 +287,37 @@ export async function runScheduledTick(store: LiftOffStore) {
           }
         });
         tickActions.push(`Sent ${usersDueReminder.length} reading reminder(s)`);
+      }
+
+      // 5b. Spaced-Repetition / Revision Reminders (Mon–Sat, max 1/day per student with due cards after 10 AM WAT)
+      if (clock.hour >= 10) {
+        const nowMs = Date.now();
+        const usersDueRevision = state.users.filter((u) => {
+          if (u.role !== 'student') return false;
+          if (hasDedupeKey(`rev:${u.id}:${clock.dateKey}`)) return false;
+          const srItems = Object.values(state.spacedRepetitionByUser[u.id] ?? {});
+          return srItems.some((item) => Date.parse(item.dueAt) <= nowMs);
+        });
+
+        if (usersDueRevision.length > 0) {
+          await store.mutate((draft) => {
+            for (const u of usersDueRevision) {
+              const dueCount = Object.values(draft.spacedRepetitionByUser[u.id] ?? {}).filter(
+                (item) => Date.parse(item.dueAt) <= nowMs,
+              ).length;
+              if (dueCount > 0) {
+                pushNotification(draft, {
+                  userId: u.id,
+                  type: 'revision',
+                  title: `Spaced-Repetition Revision Due (${dueCount} items)`,
+                  body: `You have ${dueCount} question${dueCount === 1 ? '' : 's'} due for spaced-repetition revision today. Open CBT & Drills → Spaced Repetition to lock them into long-term memory.`,
+                  dedupeKey: `rev:${u.id}:${clock.dateKey}`,
+                });
+              }
+            }
+          });
+          tickActions.push(`Sent ${usersDueRevision.length} revision reminder(s)`);
+        }
       }
     }
 

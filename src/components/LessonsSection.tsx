@@ -1,15 +1,27 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowRight,
   Bookmark,
   BookOpen,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Circle,
   Download,
   ExternalLink,
   FileText,
   HelpCircle,
+  Layers,
+  Play,
+  RotateCcw,
+  Search,
 } from 'lucide-react';
+import bioCellImg from '../assets/images/bio_cell_structure_1797072186711.jpg';
+import bioEcologyImg from '../assets/images/bio_ecology_foodweb_1797072188521.jpg';
+import bioGeneticsImg from '../assets/images/bio_genetics_dna_1797072187079.jpg';
+import bioPhysiologyImg from '../assets/images/bio_human_nephron_heart_1797072187796.jpg';
+import bioPhotoImg from '../assets/images/bio_photosynthesis_cycle_1797072187708.jpg';
 import { apiRequest } from '../lib/api';
 import {
   downloadOfflineBundle,
@@ -18,37 +30,386 @@ import {
   queueOfflineAction,
   toggleBookmarkedLessonId,
 } from '../lib/offlineDb';
-import type { Lesson, Subject } from '../types/app';
+import type { Lesson, Subject, SyllabusTopic } from '../types/app';
+
+interface TopicMasteryMap {
+  [topicId: string]: { attempts: number; correct: number; accuracy: number };
+}
 
 interface LessonsSectionProps {
   initialSubjectId?: string | null;
   initialLessonId?: string | null;
+  onPracticeTopic?: (subjectId: string, syllabusTopicId: string, topicTitle: string) => void;
   onQueuedOfflineAction?: () => Promise<void>;
+}
+
+interface BiologyFigure {
+  src: string;
+  title: string;
+  alt: string;
+  caption: string;
+}
+
+const QUESTIONS_PER_PAGE = 5;
+
+function getBiologyDiagram(lesson: Lesson): BiologyFigure {
+  const haystack = `${lesson.title} ${lesson.topic} ${lesson.summary}`.toLowerCase();
+
+  if (/photosynth|nutrition|respir|calvin|chloroplast|glycolysis|krebs/.test(haystack)) {
+    return {
+      src: bioPhotoImg,
+      title: 'Figure: Chloroplast Structure, Light Stage & Calvin Cycle Pathways',
+      alt: 'Labeled textbook diagram showing chloroplast thylakoid grana light reactions and stroma Calvin cycle',
+      caption:
+        'Photosynthetic energy conversion inside the chloroplast: photolysis of water in thylakoid grana generates ATP and NADPH to drive carbon(IV) oxide fixation in the stroma.',
+    };
+  }
+
+  if (/heredit|genetic|dna|chromosom|mendel|variation|evolution|biotech|reproduct/.test(haystack)) {
+    return {
+      src: bioGeneticsImg,
+      title: 'Figure: Chromosome Structure, DNA Double Helix & Mendelian Monohybrid Cross',
+      alt: 'Labeled biology diagram of chromosomes, DNA double helix base pairing, and Punnett square Tt x Tt cross',
+      caption:
+        'Chromosomal organization of hereditary units (DNA -> gene loci -> chromatids) alongside a monohybrid cross (Tt × Tt) yielding a 1 TT : 2 Tt : 1 tt genotypic ratio.',
+    };
+  }
+
+  if (/excret|nephron|kidney|homeostas|transport|heart|circul|nerv|co-ordinat|coordinat|form and function/.test(haystack)) {
+    return {
+      src: bioPhysiologyImg,
+      title: 'Figure: Mammalian Nephron Structure, Ultrafiltration & Osmoregulation',
+      alt: 'Labeled diagram of human kidney nephron showing Bowman capsule, glomerulus, proximal tubule, loop of Henle, and collecting duct',
+      caption:
+        'Functional anatomy of the kidney nephron: high-pressure ultrafiltration in the glomerulus/Bowman’s capsule followed by selective reabsorption of glucose, ions, and ADH-regulated water along the tubules.',
+    };
+  }
+
+  if (/ecolog|biome|habitat|soil|symbio|population|environment|adaptive|colouration|adaptation/.test(haystack)) {
+    return {
+      src: bioEcologyImg,
+      title: 'Figure: Trophic Energy Pyramid, Nutrient Cycling & Soil Profile',
+      alt: 'Labeled ecology diagram displaying trophic pyramid of energy, nutrient decomposers, and soil horizons',
+      caption:
+        'Ecosystem energy transfer (~10% efficiency across trophic levels from producers to top consumers), mineral recycling by decomposers, and stratified soil horizons (A, B, and C).',
+    };
+  }
+
+  return {
+    src: bioCellImg,
+    title: 'Figure: Ultrastructure of Plant & Animal Eukaryotic Cells',
+    alt: 'Labeled comparative diagram of plant and animal cells showing nucleus, mitochondria, chloroplast, vacuole, cell wall, and ribosomes',
+    caption:
+      'Comparative cellular organization highlighting shared organelles (nucleus, mitochondria, endoplasmic reticulum, Golgi apparatus, ribosomes) and plant-specific features (cellulose cell wall, chloroplasts, large central vacuole).',
+  };
+}
+
+function renderInlineFormatting(str: string, strongClass = 'font-bold text-slate-900') {
+  const tokens = str.split(/(\*\*[^*]+\*\*)/g);
+  return tokens.map((part, i) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return (
+        <strong key={i} className={strongClass}>
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    // Strip any stray unclosed ** marker cleanly
+    return part.replace(/\*\*/g, '');
+  });
+}
+
+function renderMarkdownContent(
+  content: string,
+  lesson: Lesson,
+  isBiology: boolean,
+  textScale: 'compact' | 'standard' | 'large',
+) {
+  const lines = content.split('\n');
+  const elements: React.ReactNode[] = [];
+  const bioFigure = isBiology ? getBiologyDiagram(lesson) : null;
+
+  const bodySizeClass =
+    textScale === 'large'
+      ? 'text-base sm:text-[17px] leading-8'
+      : textScale === 'compact'
+        ? 'text-sm leading-6'
+        : 'text-[15px] sm:text-base leading-7';
+
+  let paragraphBuffer: string[] = [];
+  let bulletBuffer: string[] = [];
+  let orderedBuffer: string[] = [];
+  let inWorkedExample = false;
+  let workedExampleBuffer: React.ReactNode[] = [];
+  let exampleCounter = 0;
+
+  function pushElement(node: React.ReactNode) {
+    if (inWorkedExample) {
+      workedExampleBuffer.push(node);
+    } else {
+      elements.push(node);
+    }
+  }
+
+  function flushWorkedExample() {
+    if (!inWorkedExample) return;
+    if (workedExampleBuffer.length > 0) {
+      exampleCounter += 1;
+      elements.push(
+        <div
+          key={`wx-${exampleCounter}-${elements.length}`}
+          className="my-5 border-l-4 border-emerald-600 bg-emerald-50/35 pl-4 pr-3 py-3 rounded-r-xl space-y-2"
+        >
+          {workedExampleBuffer}
+        </div>,
+      );
+    }
+    workedExampleBuffer = [];
+    inWorkedExample = false;
+  }
+
+  function flushParagraph() {
+    if (paragraphBuffer.length === 0) return;
+    const text = paragraphBuffer.join(' ');
+    paragraphBuffer = [];
+    pushElement(
+      <p key={`p-${elements.length}-${workedExampleBuffer.length}`} className={`text-slate-700 ${bodySizeClass}`}>
+        {renderInlineFormatting(text)}
+      </p>,
+    );
+  }
+
+  function flushLists() {
+    if (bulletBuffer.length > 0) {
+      const items = [...bulletBuffer];
+      bulletBuffer = [];
+      pushElement(
+        <ul
+          key={`ul-${elements.length}-${workedExampleBuffer.length}`}
+          className={`my-2.5 ml-5 list-disc space-y-2 text-slate-700 ${bodySizeClass}`}
+        >
+          {items.map((item, idx) => (
+            <li key={idx} className="pl-1">
+              {renderInlineFormatting(item)}
+            </li>
+          ))}
+        </ul>,
+      );
+    }
+    if (orderedBuffer.length > 0) {
+      const items = [...orderedBuffer];
+      orderedBuffer = [];
+      pushElement(
+        <ol
+          key={`ol-${elements.length}-${workedExampleBuffer.length}`}
+          className={`my-2.5 ml-5 list-decimal space-y-2 text-slate-700 ${bodySizeClass}`}
+        >
+          {items.map((item, idx) => (
+            <li key={idx} className="pl-1">
+              {renderInlineFormatting(item)}
+            </li>
+          ))}
+        </ol>,
+      );
+    }
+  }
+
+  function flushAll() {
+    flushParagraph();
+    flushLists();
+  }
+
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trim();
+
+    if (!trimmed) {
+      flushAll();
+      continue;
+    }
+
+    // Markdown # / ## / ### Headings
+    if (trimmed.startsWith('# ')) {
+      flushAll();
+      flushWorkedExample();
+      elements.push(
+        <h2
+          key={`h1-${i}`}
+          className="font-display text-xl sm:text-2xl font-bold text-slate-900 pt-2 pb-2.5 border-b border-slate-200 tracking-tight"
+        >
+          {renderInlineFormatting(trimmed.slice(2))}
+        </h2>,
+      );
+      continue;
+    }
+
+    if (trimmed.startsWith('## ')) {
+      flushAll();
+      flushWorkedExample();
+      elements.push(
+        <h3
+          key={`h2-${i}`}
+          className="font-display text-lg sm:text-xl font-bold text-emerald-950 pt-4 pb-1"
+        >
+          {renderInlineFormatting(trimmed.slice(3))}
+        </h3>,
+      );
+      continue;
+    }
+
+    if (trimmed.startsWith('### ')) {
+      flushAll();
+      elements.push(
+        <h4 key={`h3-${i}`} className="font-display text-base sm:text-lg font-bold text-slate-900 pt-3">
+          {renderInlineFormatting(trimmed.slice(4))}
+        </h4>,
+      );
+      continue;
+    }
+
+    // Check for Worked Example header line e.g. **Worked Example 1 — ...**
+    const isWorkedHeader = /^\*\*Worked (Example|Calculation|Analytical Example)[^*]*\*\*:?$/i.test(
+      trimmed,
+    );
+    if (isWorkedHeader) {
+      flushAll();
+      flushWorkedExample();
+      inWorkedExample = true;
+      const cleanHeading = trimmed.replace(/^\*\*|\*\*:?$/g, '');
+      workedExampleBuffer.push(
+        <div
+          key={`wh-${i}`}
+          className="font-display text-sm sm:text-base font-bold text-emerald-900 border-b border-emerald-200/70 pb-1.5"
+        >
+          {cleanHeading}
+        </div>,
+      );
+      continue;
+    }
+
+    // Check for standalone bold section header line: **1. Learning Objectives** or **2.1 ...**
+    const isStandaloneBoldHeading =
+      trimmed.startsWith('**') &&
+      trimmed.endsWith('**') &&
+      trimmed.indexOf('**', 2) === trimmed.length - 2 &&
+      trimmed.length < 140;
+
+    if (isStandaloneBoldHeading) {
+      const inner = trimmed.slice(2, -2).trim();
+      const isMinorLabel = /^(Problem|Options|Step-by-Step Solution|Solution|Final Answer|Correct Answer|Answer):?$/i.test(
+        inner,
+      );
+      if (isMinorLabel) {
+        flushAll();
+        pushElement(
+          <div key={`lbl-${i}`} className="font-bold text-slate-900 text-sm sm:text-base pt-1">
+            {inner}
+          </div>,
+        );
+      } else {
+        flushAll();
+        flushWorkedExample();
+        elements.push(
+          <h3
+            key={`bh-${i}`}
+            className="font-display text-base sm:text-lg font-bold text-slate-900 pt-5 pb-1 border-b border-slate-100"
+          >
+            {inner}
+          </h3>,
+        );
+      }
+      continue;
+    }
+
+    // Numbered items: 1. ... or 2. ...
+    const orderedMatch = trimmed.match(/^\d+\.\s+(.*)$/);
+    if (orderedMatch) {
+      flushParagraph();
+      if (bulletBuffer.length > 0) flushLists();
+      orderedBuffer.push(orderedMatch[1]);
+      continue;
+    }
+
+    // Bullet items: • ... or - ... or * ...
+    if (trimmed.startsWith('• ') || trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
+      flushParagraph();
+      if (orderedBuffer.length > 0) flushLists();
+      bulletBuffer.push(trimmed.slice(2));
+      continue;
+    }
+
+    flushLists();
+    paragraphBuffer.push(trimmed);
+  }
+
+  flushAll();
+  flushWorkedExample();
+
+  return (
+    <div className="space-y-3">
+      {bioFigure && (
+        <figure className="my-4 rounded-xl border border-emerald-200 bg-white overflow-hidden">
+          <div className="bg-emerald-50/70 px-4 py-2.5 border-b border-emerald-100 flex items-center gap-2 text-emerald-950 font-bold text-xs sm:text-sm">
+            <BookOpen className="w-4 h-4 text-emerald-700 shrink-0" />
+            <span>{bioFigure.title}</span>
+          </div>
+          <div className="p-3 sm:p-4 bg-white flex justify-center">
+            <img
+              src={bioFigure.src}
+              alt={bioFigure.alt}
+              className="w-full max-w-2xl rounded-lg object-contain max-h-[380px] border border-slate-100"
+              loading="lazy"
+            />
+          </div>
+          <figcaption className="px-4 py-3 bg-slate-50 border-t border-slate-100 text-xs sm:text-sm text-slate-600 leading-relaxed">
+            {bioFigure.caption}
+          </figcaption>
+        </figure>
+      )}
+      {elements}
+    </div>
+  );
 }
 
 export function LessonsSection({
   initialSubjectId,
   initialLessonId,
+  onPracticeTopic,
   onQueuedOfflineAction,
 }: LessonsSectionProps) {
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [lessons, setLessons] = useState<Lesson[]>([]);
+  const [syllabusTopics, setSyllabusTopics] = useState<SyllabusTopic[]>([]);
+  const [topicMastery, setTopicMastery] = useState<TopicMasteryMap>({});
   const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(
     initialSubjectId ?? null,
   );
   const [selectedLessonId, setSelectedLessonId] = useState<string | null>(
     initialLessonId ?? null,
   );
+  const [viewMode, setViewMode] = useState<'lessons' | 'syllabus'>('lessons');
+  const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [offlineNotice, setOfflineNotice] = useState('');
   const [savingOffline, setSavingOffline] = useState(false);
   const [bookmarkedIds, setBookmarkedIds] = useState<string[]>([]);
   const [checkSelections, setCheckSelections] = useState<Record<string, number>>({});
+  const [revealedAnswerIds, setRevealedAnswerIds] = useState<Record<string, boolean>>({});
+  const [showAltExplanationIds, setShowAltExplanationIds] = useState<Record<string, boolean>>({});
+  const [checkPage, setCheckPage] = useState(0);
+  const [showAllChecks, setShowAllChecks] = useState(false);
+  const [textScale, setTextScale] = useState<'compact' | 'standard' | 'large'>('standard');
+  const [readingTheme, setReadingTheme] = useState<'paper' | 'warm'>('paper');
+  const readerTopRef = useRef<HTMLDivElement | null>(null);
+  const autoCompletedRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (initialSubjectId) setSelectedSubjectId(initialSubjectId);
-    if (initialLessonId) setSelectedLessonId(initialLessonId);
+    if (initialLessonId) {
+      setSelectedLessonId(initialLessonId);
+      setViewMode('lessons');
+      setCheckPage(0);
+    }
   }, [initialSubjectId, initialLessonId]);
 
   useEffect(() => {
@@ -58,11 +419,18 @@ export function LessonsSection({
       if (active) setBookmarkedIds(ids);
     });
 
-    apiRequest<{ subjects: Subject[]; lessons: Lesson[] }>('/api/subjects')
+    apiRequest<{
+      subjects: Subject[];
+      lessons: Lesson[];
+      syllabusTopics?: SyllabusTopic[];
+      topicMastery?: TopicMasteryMap;
+    }>('/api/subjects')
       .then((res) => {
         if (!active) return;
         setSubjects(res.subjects);
         setLessons(res.lessons);
+        setSyllabusTopics(res.syllabusTopics ?? []);
+        setTopicMastery(res.topicMastery ?? {});
         if (!selectedSubjectId && res.subjects.length > 0) {
           setSelectedSubjectId(res.subjects[0].id);
         }
@@ -77,10 +445,12 @@ export function LessonsSection({
             })) as Subject[],
           );
           setLessons(cached.lessons);
+          setSyllabusTopics(cached.syllabusTopics ?? []);
+          setTopicMastery(cached.topicMastery ?? {});
           if (!selectedSubjectId && cached.subjects.length > 0) {
             setSelectedSubjectId(cached.subjects[0].id);
           }
-          setOfflineNotice('Viewing downloaded offline lessons.');
+          setOfflineNotice('Viewing downloaded offline lessons & syllabus topics.');
         }
       })
       .finally(() => {
@@ -96,52 +466,174 @@ export function LessonsSection({
     [subjects, selectedSubjectId],
   );
 
-  const subjectLessons = useMemo(
+  const allSubjectLessons = useMemo(
     () => lessons.filter((l) => l.subjectId === currentSubject?.id),
     [lessons, currentSubject],
   );
 
+  const subjectLessons = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return allSubjectLessons.filter((l) =>
+      q
+        ? l.title.toLowerCase().includes(q) ||
+          l.topic.toLowerCase().includes(q) ||
+          l.summary.toLowerCase().includes(q)
+        : true,
+    );
+  }, [allSubjectLessons, searchQuery]);
+
+  const subjectTopics = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return syllabusTopics
+      .filter((t) => t.subjectId === currentSubject?.id)
+      .filter((t) =>
+        q
+          ? t.title.toLowerCase().includes(q) ||
+            t.section.toLowerCase().includes(q) ||
+            t.subtopics.some((s) => s.toLowerCase().includes(q))
+          : true,
+      );
+  }, [syllabusTopics, currentSubject, searchQuery]);
+
+  const lessonByTopicId = useMemo(() => {
+    const map = new Map<string, Lesson>();
+    for (const l of lessons) {
+      if (l.syllabusTopicId && !map.has(l.syllabusTopicId)) {
+        map.set(l.syllabusTopicId, l);
+      }
+    }
+    return map;
+  }, [lessons]);
+
   const activeLesson = useMemo(
-    () => subjectLessons.find((l) => l.id === selectedLessonId) ?? null,
-    [subjectLessons, selectedLessonId],
+    () => lessons.find((l) => l.id === selectedLessonId) ?? null,
+    [lessons, selectedLessonId],
   );
 
-  async function handleToggleComplete(lessonId: string) {
+  const activeLessonIndex = useMemo(
+    () => (activeLesson ? allSubjectLessons.findIndex((l) => l.id === activeLesson.id) : -1),
+    [activeLesson, allSubjectLessons],
+  );
+
+  const prevLesson = activeLessonIndex > 0 ? allSubjectLessons[activeLessonIndex - 1] : null;
+  const nextLesson =
+    activeLessonIndex >= 0 && activeLessonIndex + 1 < allSubjectLessons.length
+      ? allSubjectLessons[activeLessonIndex + 1]
+      : null;
+
+  const lessonChecks = activeLesson?.conceptChecks ?? [];
+  const totalChecks = lessonChecks.length;
+  const passThreshold = totalChecks >= 20 ? 15 : Math.max(1, Math.ceil(totalChecks * 0.75));
+
+  const checkStats = useMemo(() => {
+    let answered = 0;
+    let correct = 0;
+    for (const chk of lessonChecks) {
+      const sel = checkSelections[chk.id];
+      if (sel !== undefined) {
+        answered += 1;
+        if (sel === chk.correctIndex && !revealedAnswerIds[chk.id]) {
+          correct += 1;
+        }
+      }
+    }
+    return {
+      answered,
+      correct,
+      passed: totalChecks > 0 && correct >= passThreshold,
+    };
+  }, [lessonChecks, checkSelections, revealedAnswerIds, totalChecks, passThreshold]);
+
+  async function setLessonCompletion(lessonId: string, desiredCompleted?: boolean) {
     setTogglingId(lessonId);
     const existing = lessons.find((l) => l.id === lessonId);
-    const nextCompleted = !existing?.completed;
+    const targetCompleted = desiredCompleted ?? !existing?.completed;
     try {
       const res = await apiRequest<{ lessonId: string; completed: boolean }>(
         `/api/lessons/${lessonId}/complete`,
-        { method: 'POST' },
+        {
+          method: 'POST',
+          body: desiredCompleted !== undefined ? { completed: desiredCompleted } : undefined,
+        },
       );
       setLessons((prev) =>
         prev.map((l) => (l.id === lessonId ? { ...l, completed: res.completed } : l)),
       );
-      setSubjects((prev) =>
-        prev.map((s) => {
-          if (s.id !== currentSubject?.id) return s;
-          const delta = res.completed ? 1 : -1;
-          return {
-            ...s,
-            completedCount: Math.max(0, (s.completedCount ?? 0) + delta),
-          };
-        }),
-      );
+      if (Boolean(existing?.completed) !== res.completed) {
+        setSubjects((prev) =>
+          prev.map((s) => {
+            if (s.id !== (existing?.subjectId ?? currentSubject?.id)) return s;
+            const delta = res.completed ? 1 : -1;
+            return {
+              ...s,
+              completedCount: Math.max(0, (s.completedCount ?? 0) + delta),
+            };
+          }),
+        );
+      }
     } catch {
-      // Queue offline lesson toggle if network unavailable
       await queueOfflineAction({
         type: 'lesson_complete',
         lessonId,
-        completed: nextCompleted,
+        completed: targetCompleted,
       });
       setLessons((prev) =>
-        prev.map((l) => (l.id === lessonId ? { ...l, completed: nextCompleted } : l)),
+        prev.map((l) => (l.id === lessonId ? { ...l, completed: targetCompleted } : l)),
       );
       setOfflineNotice('Saved completion offline — will sync automatically when online.');
       await onQueuedOfflineAction?.();
     } finally {
       setTogglingId(null);
+    }
+  }
+
+  // Automatically record completion once student scores >= 15/20 on the lesson's mastery checks
+  useEffect(() => {
+    if (!activeLesson) return;
+    if (checkStats.passed && !activeLesson.completed && !autoCompletedRef.current.has(activeLesson.id)) {
+      autoCompletedRef.current.add(activeLesson.id);
+      void setLessonCompletion(activeLesson.id, true);
+    }
+  }, [activeLesson, checkStats.passed]);
+
+  function openLesson(lessonId: string) {
+    setSelectedLessonId(lessonId);
+    setCheckPage(0);
+    setShowAllChecks(false);
+    setTimeout(() => {
+      readerTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 30);
+  }
+
+  function handleRetryMissedChecks() {
+    if (!activeLesson) return;
+    const missedIds: string[] = [];
+    const firstMissedIndices: number[] = [];
+
+    lessonChecks.forEach((chk, idx) => {
+      const sel = checkSelections[chk.id];
+      const wasSolvedCleanly = sel === chk.correctIndex && !revealedAnswerIds[chk.id];
+      if (!wasSolvedCleanly) {
+        missedIds.push(chk.id);
+        firstMissedIndices.push(idx);
+      }
+    });
+
+    if (missedIds.length === 0) return;
+
+    setCheckSelections((prev) => {
+      const next = { ...prev };
+      for (const id of missedIds) delete next[id];
+      return next;
+    });
+    setRevealedAnswerIds((prev) => {
+      const next = { ...prev };
+      for (const id of missedIds) delete next[id];
+      return next;
+    });
+
+    if (!showAllChecks && firstMissedIndices.length > 0) {
+      setCheckPage(Math.floor(firstMissedIndices[0] / QUESTIONS_PER_PAGE));
     }
   }
 
@@ -171,13 +663,31 @@ export function LessonsSection({
     );
   }
 
+  const activeTopicMastery =
+    activeLesson?.syllabusTopicId && topicMastery[activeLesson.syllabusTopicId]
+      ? topicMastery[activeLesson.syllabusTopicId]
+      : null;
+
+  const totalCheckPages = Math.max(1, Math.ceil(totalChecks / QUESTIONS_PER_PAGE));
+  const clampedPage = Math.min(checkPage, totalCheckPages - 1);
+  const visibleChecks = showAllChecks
+    ? lessonChecks.map((check, idx) => ({ check, idx }))
+    : lessonChecks
+        .slice(clampedPage * QUESTIONS_PER_PAGE, (clampedPage + 1) * QUESTIONS_PER_PAGE)
+        .map((check, localIdx) => ({
+          check,
+          idx: clampedPage * QUESTIONS_PER_PAGE + localIdx,
+        }));
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" ref={readerTopRef}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
-          <h1 className="font-display text-2xl font-bold text-slate-900">Lessons &amp; Study Notes</h1>
+          <h1 className="font-display text-2xl font-bold text-slate-900">
+            Lessons &amp; IBASS Curriculum Library
+          </h1>
           <p className="text-sm text-slate-600">
-            SS3 &amp; Further-Math standard notes, no-calculator worked examples, and inline concept checks.
+            Structured SS3 textbook chapters, worked calculation examples, and 20-question mastery checks across all syllabus topics.
           </p>
         </div>
         <button
@@ -222,8 +732,8 @@ export function LessonsSection({
       </div>
 
       {activeLesson ? (
-        /* Lesson Reader View */
-        <article className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-8 space-y-6">
+        /* Textbook Reader View */
+        <article className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-8 space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
             <button
               type="button"
@@ -234,7 +744,49 @@ export function LessonsSection({
               <span>Back to {currentSubject?.name}</span>
             </button>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs">
+                {(['compact', 'standard', 'large'] as const).map((sz) => (
+                  <button
+                    key={sz}
+                    type="button"
+                    onClick={() => setTextScale(sz)}
+                    className={`px-2.5 py-1 rounded-lg font-semibold ${
+                      textScale === sz
+                        ? 'bg-white text-slate-900 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {sz === 'compact' ? 'A-' : sz === 'standard' ? 'A' : 'A+'}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setReadingTheme((t) => (t === 'paper' ? 'warm' : 'paper'))}
+                className="min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                {readingTheme === 'paper' ? 'Warm Paper' : 'Crisp White'}
+              </button>
+
+              {activeLesson.syllabusTopicId && onPracticeTopic && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onPracticeTopic(
+                      activeLesson.subjectId,
+                      activeLesson.syllabusTopicId!,
+                      activeLesson.syllabusTopicTitle ?? activeLesson.title,
+                    )
+                  }
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold flex items-center gap-1.5"
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  <span>Practice Topic Drill</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => handleToggleBookmark(activeLesson.id)}
@@ -251,7 +803,7 @@ export function LessonsSection({
               <button
                 type="button"
                 disabled={togglingId === activeLesson.id}
-                onClick={() => handleToggleComplete(activeLesson.id)}
+                onClick={() => setLessonCompletion(activeLesson.id)}
                 className={`min-h-[42px] px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 transition-colors ${
                   activeLesson.completed
                     ? 'bg-emerald-600 text-white hover:bg-emerald-700'
@@ -261,58 +813,158 @@ export function LessonsSection({
                 {activeLesson.completed ? (
                   <>
                     <CheckCircle2 className="w-4 h-4" />
-                    <span>Completed</span>
+                    <span>Lesson Learned</span>
                   </>
                 ) : (
                   <>
                     <Circle className="w-4 h-4" />
-                    <span>Mark as Completed</span>
+                    <span>Mark Learned</span>
                   </>
                 )}
               </button>
             </div>
           </div>
 
-          <div className="space-y-2">
-            <div className="text-xs font-medium text-emerald-700">
-              {currentSubject?.name} · {activeLesson.topic} · {activeLesson.durationMinutes} min
+          <header className="space-y-2 border-b border-slate-100 pb-5">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-emerald-700 tabular-nums">
+              <span>
+                Chapter {activeLessonIndex >= 0 ? activeLessonIndex + 1 : 1} of{' '}
+                {allSubjectLessons.length} · {currentSubject?.name} · {activeLesson.topic} ·{' '}
+                {activeLesson.durationMinutes} min
+              </span>
+              {activeTopicMastery && (
+                <span className="rounded bg-slate-100 px-2 py-0.5 text-slate-700 font-semibold">
+                  CBT Mastery: {activeTopicMastery.accuracy}% ({activeTopicMastery.correct}/
+                  {activeTopicMastery.attempts})
+                </span>
+              )}
             </div>
             <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">
               {activeLesson.title}
             </h2>
-            <p className="text-sm sm:text-base text-slate-600">{activeLesson.summary}</p>
+            <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
+              {renderInlineFormatting(activeLesson.summary)}
+            </p>
+          </header>
+
+          {/* Continuous Textbook Reading Column */}
+          <div
+            className={`max-w-3xl mx-auto rounded-2xl border p-5 sm:p-8 ${
+              readingTheme === 'warm'
+                ? 'bg-[#fcfaf2] border-amber-200/70'
+                : 'bg-slate-50/70 border-slate-200'
+            }`}
+          >
+            {renderMarkdownContent(
+              activeLesson.content,
+              activeLesson,
+              currentSubject?.id === 'subj-biology',
+              textScale,
+            )}
           </div>
 
-          <div className="prose prose-slate max-w-none bg-slate-50 border border-slate-200 rounded-xl p-5 sm:p-6 whitespace-pre-line text-slate-800 text-sm sm:text-base leading-relaxed">
-            {activeLesson.content}
-          </div>
+          {/* 20-Question Lesson Mastery Check with 15/20 Threshold & Continue Flow */}
+          {totalChecks > 0 && (
+            <section className="max-w-3xl mx-auto space-y-5 rounded-2xl border border-emerald-200 bg-emerald-50/35 p-4 sm:p-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-emerald-200/70 pb-4">
+                <div className="flex items-start gap-2.5">
+                  <HelpCircle className="h-5 w-5 text-emerald-700 shrink-0 mt-0.5" />
+                  <div>
+                    <h3 className="font-display text-base font-bold text-slate-900">
+                      Lesson Mastery Test ({totalChecks} Questions · {passThreshold}/{totalChecks} to Pass)
+                    </h3>
+                    <p className="text-xs text-slate-600 mt-0.5">
+                      Score at least {passThreshold} out of {totalChecks} (75%) to confirm you learned this lesson and continue to the next chapter.
+                    </p>
+                  </div>
+                </div>
 
-          {/* Inline Concept Checks */}
-          {activeLesson.conceptChecks && activeLesson.conceptChecks.length > 0 && (
-            <div className="space-y-4 rounded-2xl border border-emerald-200 bg-emerald-50/40 p-5">
-              <div className="flex items-center gap-2">
-                <HelpCircle className="h-5 w-5 text-emerald-700" />
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900">
-                    Concept Check Before You Move On
-                  </h3>
-                  <p className="text-xs text-slate-600">
-                    Test your understanding of this lesson’s formulas and traps right away.
-                  </p>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span
+                    className={`rounded-lg px-3 py-1.5 text-xs font-bold tabular-nums border ${
+                      checkStats.passed
+                        ? 'bg-emerald-600 text-white border-emerald-600'
+                        : 'bg-white text-slate-900 border-slate-200'
+                    }`}
+                  >
+                    Score: {checkStats.correct} / {totalChecks} · Answered {checkStats.answered}/
+                    {totalChecks}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowAllChecks((v) => !v)}
+                    className="min-h-[34px] px-3 py-1 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    {showAllChecks ? 'Paged (5 / view)' : `Show All ${totalChecks}`}
+                  </button>
                 </div>
               </div>
 
+              {/* Progress Bar */}
+              <div className="space-y-1.5">
+                <div className="h-2.5 w-full rounded-full bg-white border border-emerald-100 overflow-hidden">
+                  <div
+                    className={`h-full transition-all duration-300 ${
+                      checkStats.passed ? 'bg-emerald-600' : 'bg-emerald-500'
+                    }`}
+                    style={{
+                      width: `${Math.min(100, Math.round((checkStats.correct / totalChecks) * 100))}%`,
+                    }}
+                  />
+                </div>
+                <div className="flex items-center justify-between text-[11px] font-medium text-slate-600 tabular-nums">
+                  <span>
+                    {checkStats.passed
+                      ? `Mastery threshold reached (${checkStats.correct}/${totalChecks})`
+                      : `${Math.max(0, passThreshold - checkStats.correct)} more correct answer${
+                          passThreshold - checkStats.correct === 1 ? '' : 's'
+                        } needed to pass (${passThreshold}/${totalChecks} required)`}
+                  </span>
+                  <span>Target: {passThreshold}/{totalChecks}</span>
+                </div>
+              </div>
+
+              {!showAllChecks && totalCheckPages > 1 && (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {Array.from({ length: totalCheckPages }).map((_, pIdx) => {
+                      const startNum = pIdx * QUESTIONS_PER_PAGE + 1;
+                      const endNum = Math.min(totalChecks, (pIdx + 1) * QUESTIONS_PER_PAGE);
+                      const isCurrent = clampedPage === pIdx;
+                      return (
+                        <button
+                          key={pIdx}
+                          type="button"
+                          onClick={() => setCheckPage(pIdx)}
+                          className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold border transition ${
+                            isCurrent
+                              ? 'bg-slate-900 text-white border-slate-900'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          Q{startNum}–{endNum}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               <div className="space-y-4">
-                {activeLesson.conceptChecks.map((check, idx) => {
+                {visibleChecks.map(({ check, idx }) => {
                   const chosen = checkSelections[check.id];
                   const answered = chosen !== undefined;
+                  const isCorrectChoice = answered && chosen === check.correctIndex;
+                  const answerRevealed = isCorrectChoice || Boolean(revealedAnswerIds[check.id]);
+                  const showAlt = Boolean(showAltExplanationIds[check.id]);
+
                   return (
                     <div
                       key={check.id}
-                      className="rounded-xl border border-slate-200 bg-white p-4 space-y-2.5"
+                      className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3"
                     >
-                      <p className="text-xs font-bold text-slate-900">
-                        {idx + 1}. {check.questionText}
+                      <p className="text-sm font-bold text-slate-900 leading-relaxed">
+                        {idx + 1}. {renderInlineFormatting(check.questionText)}
                       </p>
                       <div className="grid gap-2 sm:grid-cols-2">
                         {check.options.map((opt, optIdx) => {
@@ -321,11 +973,11 @@ export function LessonsSection({
                           let style =
                             'border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100';
                           if (answered) {
-                            if (isCorrect) {
-                              style = 'border-emerald-400 bg-emerald-50 text-emerald-950 font-semibold';
-                            } else if (isChosen) {
+                            if (isCorrect && answerRevealed) {
+                              style = 'border-emerald-500 bg-emerald-50 text-emerald-950 font-semibold';
+                            } else if (isChosen && !isCorrect) {
                               style = 'border-rose-400 bg-rose-50 text-rose-950 font-semibold';
-                            } else {
+                            } else if (answerRevealed) {
                               style = 'border-slate-200 bg-white text-slate-400';
                             }
                           }
@@ -333,37 +985,207 @@ export function LessonsSection({
                             <button
                               key={optIdx}
                               type="button"
+                              disabled={answerRevealed}
                               onClick={() =>
                                 setCheckSelections((prev) => ({ ...prev, [check.id]: optIdx }))
                               }
-                              className={`min-h-[42px] rounded-xl border px-3 py-2 text-left text-xs transition ${style}`}
+                              className={`min-h-[44px] rounded-xl border px-3.5 py-2.5 text-left text-xs sm:text-sm transition ${style}`}
                             >
-                              {String.fromCharCode(65 + optIdx)}. {opt}
+                              <span className="font-bold mr-1.5">
+                                {String.fromCharCode(65 + optIdx)}.
+                              </span>
+                              {renderInlineFormatting(opt)}
                             </button>
                           );
                         })}
                       </div>
-                      {answered && (
-                        <div className="rounded-lg bg-slate-50 p-2.5 text-xs text-slate-700">
+
+                      {answered && !isCorrectChoice && !answerRevealed && (
+                        <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-3 space-y-2 text-xs text-slate-800">
+                          <div className="font-semibold text-amber-900">
+                            Not quite right — use the step hint below and retry before checking the answer key.
+                          </div>
+                          {showAlt && (
+                            <div className="rounded bg-white border border-amber-200 p-2.5 text-slate-700 leading-relaxed">
+                              <strong>Hint:</strong>{' '}
+                              {renderInlineFormatting(check.reexplanation || check.explanation)}
+                            </div>
+                          )}
+                          <div className="flex flex-wrap items-center gap-2">
+                            {!showAlt && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setShowAltExplanationIds((prev) => ({ ...prev, [check.id]: true }))
+                                }
+                                className="min-h-[34px] px-3 py-1 rounded-lg border border-amber-300 bg-white text-amber-900 font-semibold hover:bg-amber-100"
+                              >
+                                Show Step Hint
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCheckSelections((prev) => {
+                                  const next = { ...prev };
+                                  delete next[check.id];
+                                  return next;
+                                });
+                              }}
+                              className="min-h-[34px] px-3 py-1 rounded-lg bg-slate-900 text-white font-semibold inline-flex items-center gap-1"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                              Retry Question
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setRevealedAnswerIds((prev) => ({ ...prev, [check.id]: true }))
+                              }
+                              className="min-h-[34px] px-3 py-1 rounded-lg border border-slate-200 bg-white text-slate-700 font-semibold"
+                            >
+                              Reveal Solution
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {answerRevealed && (
+                        <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-xs sm:text-sm text-slate-700 leading-relaxed">
                           <strong
-                            className={
-                              chosen === check.correctIndex ? 'text-emerald-700' : 'text-rose-700'
-                            }
+                            className={isCorrectChoice ? 'text-emerald-700' : 'text-rose-700'}
                           >
-                            {chosen === check.correctIndex ? 'Correct: ' : 'Review: '}
+                            {isCorrectChoice ? 'Correct: ' : 'Worked Explanation: '}
                           </strong>
-                          {check.explanation}
+                          {renderInlineFormatting(check.explanation)}
                         </div>
                       )}
                     </div>
                   );
                 })}
               </div>
-            </div>
+
+              {/* Page Navigation inside 20-Question Check */}
+              {!showAllChecks && totalCheckPages > 1 && (
+                <div className="flex items-center justify-between gap-3 pt-1">
+                  <button
+                    type="button"
+                    disabled={clampedPage === 0}
+                    onClick={() => setCheckPage((p) => Math.max(0, p - 1))}
+                    className="min-h-[42px] px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 flex items-center gap-1.5"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                    <span>Previous 5</span>
+                  </button>
+                  <span className="text-xs font-medium text-slate-600 tabular-nums">
+                    Set {clampedPage + 1} of {totalCheckPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={clampedPage >= totalCheckPages - 1}
+                    onClick={() => setCheckPage((p) => Math.min(totalCheckPages - 1, p + 1))}
+                    className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-40 flex items-center gap-1.5"
+                  >
+                    <span>Next 5 Questions</span>
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+
+              {/* Completion Outcome Banner + Continue to Next Lesson */}
+              {checkStats.passed ? (
+                <div className="rounded-xl border border-emerald-300 bg-white p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 text-emerald-700 font-bold text-sm sm:text-base">
+                      <CheckCircle2 className="w-5 h-5" />
+                      <span>
+                        Lesson Mastered! ({checkStats.correct}/{totalChecks} Correct)
+                      </span>
+                    </div>
+                    <p className="text-xs sm:text-sm text-slate-600">
+                      You achieved the {passThreshold}/{totalChecks} mastery requirement. This chapter has been marked learned.
+                    </p>
+                  </div>
+
+                  {nextLesson ? (
+                    <button
+                      type="button"
+                      onClick={() => openLesson(nextLesson.id)}
+                      className="min-h-[44px] px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold flex items-center justify-center gap-2 shrink-0"
+                    >
+                      <span>Continue to Next Lesson</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedLessonId(null)}
+                      className="min-h-[44px] px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold flex items-center justify-center gap-2 shrink-0"
+                    >
+                      <span>Back to {currentSubject?.name} Topics</span>
+                    </button>
+                  )}
+                </div>
+              ) : checkStats.answered >= totalChecks ? (
+                <div className="rounded-xl border border-amber-300 bg-white p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="font-bold text-sm sm:text-base text-amber-900">
+                      Score: {checkStats.correct}/{totalChecks} — Minimum {passThreshold}/{totalChecks} Needed to Pass
+                    </div>
+                    <p className="text-xs sm:text-sm text-slate-600">
+                      Review the worked solutions above and retry the missed questions to unlock mastery completion.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleRetryMissedChecks}
+                    className="min-h-[44px] px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 shrink-0"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                    <span>Retry Missed Questions</span>
+                  </button>
+                </div>
+              ) : null}
+            </section>
           )}
 
+          {/* Bottom Chapter Navigation */}
+          <div className="max-w-3xl mx-auto pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            {prevLesson ? (
+              <button
+                type="button"
+                onClick={() => openLesson(prevLesson.id)}
+                className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs sm:text-sm font-semibold text-slate-700 flex items-center gap-2"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span className="truncate max-w-[200px] sm:max-w-[260px]">
+                  Prev: {prevLesson.title}
+                </span>
+              </button>
+            ) : (
+              <div />
+            )}
+
+            {nextLesson && (
+              <button
+                type="button"
+                onClick={() => openLesson(nextLesson.id)}
+                className={`min-h-[44px] px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 ${
+                  checkStats.passed || activeLesson.completed
+                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                    : 'border border-slate-200 bg-white hover:bg-slate-50 text-slate-800'
+                }`}
+              >
+                <span className="truncate max-w-[200px] sm:max-w-[260px]">
+                  Next: {nextLesson.title}
+                </span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
           {activeLesson.materialUrl && (
-            <div className="p-4 rounded-xl border border-slate-200 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="max-w-3xl mx-auto p-4 rounded-xl border border-slate-200 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <FileText className="w-5 h-5 text-emerald-600 shrink-0" />
                 <div>
@@ -386,83 +1208,235 @@ export function LessonsSection({
           )}
         </article>
       ) : (
-        /* Topic List View */
+        /* Subject Lessons & IBASS Topic Explorer */
         <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-5">
           {currentSubject && (
-            <div className="border-b border-slate-100 pb-4 space-y-1">
-              <h2 className="font-display text-xl font-bold text-slate-900">
-                {currentSubject.name}
-              </h2>
-              <p className="text-sm text-slate-600">{currentSubject.description}</p>
+            <div className="border-b border-slate-100 pb-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <h2 className="font-display text-xl font-bold text-slate-900">
+                  {currentSubject.name}
+                </h2>
+                <p className="text-sm text-slate-600">{currentSubject.description}</p>
+                <p className="text-[11px] text-slate-500">
+                  Score at least 15/20 on each lesson&apos;s concept check to mark it learned and advance cleanly.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('lessons')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                      viewMode === 'lessons'
+                        ? 'bg-white text-slate-900 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Textbook Chapters ({subjectLessons.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('syllabus')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition inline-flex items-center gap-1 ${
+                      viewMode === 'syllabus'
+                        ? 'bg-white text-slate-900 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Layers className="w-3.5 h-3.5" />
+                    <span>Syllabus Topics ({subjectTopics.length})</span>
+                  </button>
+                </div>
+
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Filter topics or notes..."
+                    className="min-h-[38px] pl-8 pr-3 rounded-xl border border-slate-200 text-xs w-48"
+                  />
+                </div>
+              </div>
             </div>
           )}
 
-          {subjectLessons.length === 0 ? (
+          {viewMode === 'syllabus' ? (
+            subjectTopics.length === 0 ? (
+              <div className="py-10 text-center text-sm text-slate-500">
+                No syllabus topics match your filter.
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {subjectTopics.map((topic, idx) => {
+                  const linkedLesson = lessonByTopicId.get(topic.id) ?? null;
+                  const mastery = topicMastery[topic.id];
+                  return (
+                    <div
+                      key={topic.id}
+                      className="py-4 first:pt-1 last:pb-1 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                    >
+                      <div className="space-y-1 flex-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                          <span className="font-mono">
+                            Topic {String(idx + 1).padStart(2, '0')} · {topic.section}
+                          </span>
+                          {mastery ? (
+                            <span
+                              className={`rounded px-2 py-0.5 text-[10px] font-bold tabular-nums ${
+                                mastery.accuracy >= 70
+                                  ? 'bg-emerald-50 text-emerald-700'
+                                  : 'bg-amber-50 text-amber-800'
+                              }`}
+                            >
+                              Mastery: {mastery.accuracy}% ({mastery.correct}/{mastery.attempts})
+                            </span>
+                          ) : (
+                            <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500">
+                              Not quizzed yet
+                            </span>
+                          )}
+                        </div>
+                        <div className="font-display font-semibold text-base text-slate-900">
+                          {topic.title}
+                        </div>
+                        {topic.objectives.length > 0 && (
+                          <p className="text-xs text-slate-600 line-clamp-2">
+                            {topic.objectives[0]}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        {onPracticeTopic && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onPracticeTopic(topic.subjectId, topic.id, topic.title)
+                            }
+                            className="min-h-[40px] px-3.5 py-2 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold flex items-center gap-1.5"
+                          >
+                            <Play className="w-3.5 h-3.5" />
+                            <span>Practice</span>
+                          </button>
+                        )}
+                        {linkedLesson && (
+                          <button
+                            type="button"
+                            onClick={() => openLesson(linkedLesson.id)}
+                            className="min-h-[40px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center gap-1.5"
+                          >
+                            <BookOpen className="w-3.5 h-3.5" />
+                            <span>Open Chapter</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )
+          ) : subjectLessons.length === 0 ? (
             <div className="py-10 text-center text-sm text-slate-500">
-              No lessons uploaded for this subject yet. Check back soon.
+              No lessons match your filter.
             </div>
           ) : (
             <div className="divide-y divide-slate-100">
-              {subjectLessons.map((lesson, idx) => (
-                <div
-                  key={lesson.id}
-                  className="py-4 first:pt-1 last:pb-1 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setSelectedLessonId(lesson.id)}
-                    className="text-left flex-1 space-y-1 group"
+              {subjectLessons.map((lesson, idx) => {
+                const mastery = lesson.syllabusTopicId
+                  ? topicMastery[lesson.syllabusTopicId]
+                  : undefined;
+                return (
+                  <div
+                    key={lesson.id}
+                    className="py-4 first:pt-1 last:pb-1 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                   >
-                    <div className="flex items-center gap-2 text-xs text-slate-500 tabular-nums">
-                      <span>
-                        Lesson {String(idx + 1).padStart(2, '0')} · {lesson.topic} ·{' '}
-                        {lesson.durationMinutes} min
-                      </span>
-                      {lesson.conceptChecks && lesson.conceptChecks.length > 0 && (
-                        <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
-                          {lesson.conceptChecks.length} checks
+                    <button
+                      type="button"
+                      onClick={() => openLesson(lesson.id)}
+                      className="text-left flex-1 space-y-1 group"
+                    >
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 tabular-nums">
+                        <span>
+                          Chapter {String(idx + 1).padStart(2, '0')} · {lesson.topic} ·{' '}
+                          {lesson.durationMinutes} min
                         </span>
-                      )}
-                      {bookmarkedIds.includes(lesson.id) && (
-                        <Bookmark className="h-3.5 w-3.5 fill-amber-500 text-amber-500" />
-                      )}
-                    </div>
-                    <div className="font-display font-semibold text-base text-slate-900 group-hover:text-emerald-700 transition-colors">
-                      {lesson.title}
-                    </div>
-                    <p className="text-sm text-slate-600 line-clamp-2">{lesson.summary}</p>
-                  </button>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      disabled={togglingId === lesson.id}
-                      onClick={() => handleToggleComplete(lesson.id)}
-                      className={`min-h-[42px] px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors flex items-center gap-1.5 ${
-                        lesson.completed
-                          ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                          : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      {lesson.completed ? (
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                      ) : (
-                        <Circle className="w-4 h-4" />
-                      )}
-                      <span>{lesson.completed ? 'Completed' : 'Mark Done'}</span>
+                        {lesson.conceptChecks && lesson.conceptChecks.length > 0 && (
+                          <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                            {lesson.conceptChecks.length} questions
+                          </span>
+                        )}
+                        {mastery && (
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                              mastery.accuracy >= 70
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : 'bg-amber-50 text-amber-800'
+                            }`}
+                          >
+                            Mastery {mastery.accuracy}%
+                          </span>
+                        )}
+                        {bookmarkedIds.includes(lesson.id) && (
+                          <Bookmark className="h-3.5 w-3.5 fill-amber-500 text-amber-500" />
+                        )}
+                      </div>
+                      <div className="font-display font-semibold text-base text-slate-900 group-hover:text-emerald-700 transition-colors">
+                        {lesson.title}
+                      </div>
+                      <p className="text-sm text-slate-600 line-clamp-2">{lesson.summary}</p>
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() => setSelectedLessonId(lesson.id)}
-                      className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center gap-1.5"
-                    >
-                      <BookOpen className="w-3.5 h-3.5" />
-                      <span>Read</span>
-                    </button>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={togglingId === lesson.id}
+                        onClick={() => setLessonCompletion(lesson.id)}
+                        className={`min-h-[42px] px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors flex items-center gap-1.5 ${
+                          lesson.completed
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                            : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        {lesson.completed ? (
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                        ) : (
+                          <Circle className="w-4 h-4" />
+                        )}
+                        <span>{lesson.completed ? 'Learned' : 'Mark Done'}</span>
+                      </button>
+
+                      {lesson.syllabusTopicId && onPracticeTopic && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onPracticeTopic(
+                              lesson.subjectId,
+                              lesson.syllabusTopicId!,
+                              lesson.syllabusTopicTitle ?? lesson.title,
+                            )
+                          }
+                          className="min-h-[42px] px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold flex items-center gap-1"
+                        >
+                          <Play className="w-3.5 h-3.5" />
+                          <span>Drill</span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => openLesson(lesson.id)}
+                        className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center gap-1.5"
+                      >
+                        <BookOpen className="w-3.5 h-3.5" />
+                        <span>Read</span>
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

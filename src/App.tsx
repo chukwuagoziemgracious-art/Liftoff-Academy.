@@ -3,6 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { App as CapacitorApp } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
+import { Network } from '@capacitor/network';
+import { SplashScreen } from '@capacitor/splash-screen';
+import { StatusBar, Style } from '@capacitor/status-bar';
 import { Suspense, lazy, useEffect, useState } from 'react';
 import {
   Award,
@@ -14,20 +19,33 @@ import {
   ClipboardCheck,
   HardDrive,
   Home,
+  LayoutGrid,
   LogOut,
+  Menu,
   MessageSquare,
   ShieldCheck,
   Users,
+  X,
 } from 'lucide-react';
 import { BrandMark } from './components/BrandMark';
 import { OfflineBanner } from './components/OfflineBanner';
 import { OfflineManagerModal } from './components/OfflineManagerModal';
-import { PWAInstallButton } from './components/PWAInstallButton';
 import { SubjectSetupGate } from './components/SubjectSetupGate';
 import { WelcomeGate } from './components/WelcomeGate';
-import { apiRequest, setOnSessionExpiredHandler, setSessionToken } from './lib/api';
+import {
+  apiRequest,
+  loadPersistedSessionToken,
+  setOnSessionExpiredHandler,
+  setSessionToken,
+} from './lib/api';
 import { getPendingSyncCount, syncPendingOfflineActions } from './lib/offlineDb';
-import type { AdaptivePracticeMode, PublicSettings, Subject, UserProfile } from './types/app';
+import type {
+  AdaptivePracticeMode,
+  PracticeLaunchTarget,
+  PublicSettings,
+  Subject,
+  UserProfile,
+} from './types/app';
 
 const AdminDashboard = lazy(() =>
   import('./components/AdminDashboard').then((m) => ({ default: m.AdminDashboard })),
@@ -66,7 +84,7 @@ const TutorialsSection = lazy(() =>
   import('./components/TutorialsSection').then((m) => ({ default: m.TutorialsSection })),
 );
 
-type AppTab =
+export type AppTab =
   | 'home'
   | 'planner'
   | 'lessons'
@@ -94,13 +112,22 @@ const DEFAULT_SETTINGS: PublicSettings = {
     durationMinutes: 120,
     negativeMarking: false,
   },
-  aiTutorEnabled: false,
+  aiTutorEnabled: true,
   cooperativeTutorialsEnabled: true,
   mockClosingPolicy: 'auto_submit_saved',
   isWhatsappConfigured: false,
   supabaseConfigured: false,
   aiApiKeyConfigured: false,
 };
+
+interface NavItemConfig {
+  id: AppTab;
+  label: string;
+  subtitle: string;
+  icon: typeof Home;
+  group: 'core' | 'learning' | 'practice' | 'admin';
+  isAcademic?: boolean;
+}
 
 function WorkspaceLoader() {
   return (
@@ -119,10 +146,13 @@ export default function App() {
   const [isSunday, setIsSunday] = useState(false);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [activeTab, setActiveTab] = useState<AppTab>('home');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sessionNotice, setSessionNotice] = useState<string | null>(null);
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
   const [showOfflineModal, setShowOfflineModal] = useState(false);
-  const [pendingPracticeMode, setPendingPracticeMode] = useState<AdaptivePracticeMode | null>(null);
+  const [pendingPracticeTarget, setPendingPracticeTarget] = useState<PracticeLaunchTarget | null>(
+    null,
+  );
   const [lessonTarget, setLessonTarget] = useState<{
     subjectId: string | null;
     lessonId: string | null;
@@ -172,6 +202,13 @@ export default function App() {
   }
 
   useEffect(() => {
+    let active = true;
+
+    if (Capacitor.isNativePlatform()) {
+      void StatusBar.setStyle({ style: Style.Light }).catch(() => undefined);
+      void StatusBar.setBackgroundColor({ color: '#059669' }).catch(() => undefined);
+    }
+
     refreshConfig();
     void refreshSyncCount();
 
@@ -181,26 +218,71 @@ export default function App() {
       setSubjects([]);
       setUnreadNotifications(0);
       setActiveTab('home');
+      setMobileMenuOpen(false);
       setSessionNotice(message || 'Your session expired. Please sign in again.');
     });
 
-    // Silent session restoration via HttpOnly liftoff_session cookie (zero localStorage tokens)
-    apiRequest<{ user: UserProfile }>('/api/auth/me', { skipExpiredHandler: true })
-      .then((res) => {
+    (async () => {
+      await loadPersistedSessionToken();
+      try {
+        const res = await apiRequest<{ user: UserProfile; token?: string }>('/api/auth/me', {
+          skipExpiredHandler: true,
+        });
+        if (!active) return;
+        if (res.token) {
+          setSessionToken(res.token);
+        }
         if (res.user) {
           setUser(res.user);
           setActiveTab(res.user.role === 'admin' ? 'admin' : 'home');
         }
-      })
-      .catch(() => {
+      } catch {
         // Not signed in or offline before initial sign-in
-      })
-      .finally(() => {
-        setRestoringSession(false);
-      });
+      } finally {
+        if (active) {
+          setRestoringSession(false);
+        }
+        if (Capacitor.isNativePlatform()) {
+          void SplashScreen.hide().catch(() => undefined);
+        }
+      }
+    })();
 
-    return () => setOnSessionExpiredHandler(null);
+    return () => {
+      active = false;
+      setOnSessionExpiredHandler(null);
+    };
   }, []);
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    let removeListener: (() => Promise<void>) | undefined;
+    void CapacitorApp.addListener('backButton', () => {
+      if (showOfflineModal) {
+        setShowOfflineModal(false);
+        return;
+      }
+      if (mobileMenuOpen) {
+        setMobileMenuOpen(false);
+        return;
+      }
+      if (user && activeTab !== (user.role === 'admin' ? 'admin' : 'home')) {
+        setActiveTab(user.role === 'admin' ? 'admin' : 'home');
+        return;
+      }
+      void CapacitorApp.minimizeApp().catch(() => undefined);
+    })
+      .then((handle) => {
+        removeListener = () => handle.remove();
+      })
+      .catch(() => undefined);
+
+    return () => {
+      if (removeListener) {
+        void removeListener();
+      }
+    };
+  }, [activeTab, mobileMenuOpen, showOfflineModal, user]);
 
   useEffect(() => {
     if (!user) return;
@@ -213,7 +295,26 @@ export default function App() {
       void refreshStudentContext();
     };
     window.addEventListener('online', onOnline);
-    return () => window.removeEventListener('online', onOnline);
+
+    let removeNetworkListener: (() => Promise<void>) | undefined;
+    if (Capacitor.isNativePlatform()) {
+      void Network.addListener('networkStatusChange', (status) => {
+        if (status.connected) {
+          onOnline();
+        }
+      })
+        .then((handle) => {
+          removeNetworkListener = () => handle.remove();
+        })
+        .catch(() => undefined);
+    }
+
+    return () => {
+      window.removeEventListener('online', onOnline);
+      if (removeNetworkListener) {
+        void removeNetworkListener();
+      }
+    };
   }, [user?.id, user?.selectedSubjectIds.join(',')]);
 
   function handleAuthenticated(token: string, authenticatedUser: UserProfile) {
@@ -221,6 +322,7 @@ export default function App() {
     setSessionNotice(null);
     setUser(authenticatedUser);
     setActiveTab(authenticatedUser.role === 'admin' ? 'admin' : 'home');
+    setMobileMenuOpen(false);
   }
 
   async function handleLogout() {
@@ -235,6 +337,12 @@ export default function App() {
     setSubjects([]);
     setUnreadNotifications(0);
     setActiveTab('home');
+    setMobileMenuOpen(false);
+  }
+
+  function navigateTo(tab: AppTab) {
+    setActiveTab(tab);
+    setMobileMenuOpen(false);
   }
 
   if (restoringSession) {
@@ -262,7 +370,6 @@ export default function App() {
     );
   }
 
-  // Personal 4-subject JAMB registration gate before student workspace
   if (user.role === 'student' && user.selectedSubjectIds.length !== 4) {
     return (
       <SubjectSetupGate
@@ -275,244 +382,501 @@ export default function App() {
 
   const academicLockedForSunday = isSunday && user.role === 'student';
 
-  const navItems: Array<{ id: AppTab; label: string; icon: typeof Home; isAcademic?: boolean }> = [
-    { id: 'home', label: 'Home', icon: Home },
-    { id: 'planner', label: 'Planner', icon: CalendarRange, isAcademic: true },
-    { id: 'lessons', label: 'Lessons', icon: BookOpen, isAcademic: true },
-    { id: 'novel', label: 'Novel', icon: BookMarked, isAcademic: true },
-    { id: 'tutor', label: 'AI Tutor', icon: Bot, isAcademic: true },
-    { id: 'tutorials', label: '8PM Class', icon: MessageSquare, isAcademic: true },
-    { id: 'quizzes', label: 'CBT', icon: ClipboardCheck, isAcademic: true },
-    { id: 'mock', label: 'Mock Exam', icon: Award, isAcademic: true },
-    { id: 'community', label: 'Community', icon: Users },
+  const navItems: NavItemConfig[] = [
+    {
+      id: 'home',
+      label: 'Dashboard',
+      subtitle: 'Progress, study time, scores & alerts',
+      icon: Home,
+      group: 'core',
+    },
+    {
+      id: 'planner',
+      label: 'Study Planner',
+      subtitle: 'Daily schedule & 3-hour reading timer',
+      icon: CalendarRange,
+      group: 'core',
+      isAcademic: true,
+    },
+    {
+      id: 'notifications',
+      label: 'Notifications',
+      subtitle: 'Reminders & study updates',
+      icon: Bell,
+      group: 'core',
+    },
+    {
+      id: 'lessons',
+      label: 'Lessons',
+      subtitle: 'Step-by-step UTME study notes',
+      icon: BookOpen,
+      group: 'learning',
+      isAcademic: true,
+    },
+    {
+      id: 'novel',
+      label: '2027 Novel',
+      subtitle: 'Wounds to Wings reader & guide',
+      icon: BookMarked,
+      group: 'learning',
+      isAcademic: true,
+    },
+    {
+      id: 'tutor',
+      label: 'AI Tutor',
+      subtitle: 'Guided explanations & problem solving',
+      icon: Bot,
+      group: 'learning',
+      isAcademic: true,
+    },
+    {
+      id: 'quizzes',
+      label: 'CBT Drills',
+      subtitle: 'Adaptive drills & subject practice',
+      icon: ClipboardCheck,
+      group: 'practice',
+      isAcademic: true,
+    },
+    {
+      id: 'mock',
+      label: 'Mock Exam',
+      subtitle: 'Weekly 4-subject UTME simulation',
+      icon: Award,
+      group: 'practice',
+      isAcademic: true,
+    },
+    {
+      id: 'tutorials',
+      label: '8PM Class',
+      subtitle: 'Live cooperative group tutorial',
+      icon: MessageSquare,
+      group: 'practice',
+      isAcademic: true,
+    },
+    {
+      id: 'community',
+      label: 'Community',
+      subtitle: 'Peer study channels & announcements',
+      icon: Users,
+      group: 'practice',
+    },
   ];
+
   if (user.role === 'admin') {
-    navItems.push({ id: 'admin', label: 'Admin', icon: ShieldCheck });
+    navItems.push({
+      id: 'admin',
+      label: 'Admin Console',
+      subtitle: 'Real-time student analytics & management',
+      icon: ShieldCheck,
+      group: 'admin',
+    });
   }
 
-  // Mobile bottom navigation stays compact (5 thumb-ready anchors)
-  const mobileBottomItems: Array<{ id: AppTab; label: string; icon: typeof Home }> =
+  const navGroups: Array<{ id: NavItemConfig['group']; title: string }> = [
+    ...(user.role === 'admin' ? [{ id: 'admin' as const, title: 'Administration' }] : []),
+    { id: 'core', title: 'Workspace' },
+    { id: 'learning', title: 'Study Library' },
+    { id: 'practice', title: 'Practice & Community' },
+  ];
+
+  const activeNavMeta = navItems.find((n) => n.id === activeTab) ?? navItems[0];
+  const isAcademicTab = activeNavMeta?.isAcademic === true;
+
+  // Compact 5-anchor mobile thumb bar (4 core targets + full Menu trigger)
+  const mobilePrimaryItems: Array<{ id: AppTab; label: string; icon: typeof Home }> =
     user.role === 'admin'
       ? [
-          { id: 'home', label: 'Home', icon: Home },
-          { id: 'planner', label: 'Planner', icon: CalendarRange },
-          { id: 'tutorials', label: '8PM Class', icon: MessageSquare },
-          { id: 'mock', label: 'Mock', icon: Award },
           { id: 'admin', label: 'Admin', icon: ShieldCheck },
+          { id: 'home', label: 'Student View', icon: Home },
+          { id: 'lessons', label: 'Lessons', icon: BookOpen },
+          { id: 'quizzes', label: 'CBT', icon: ClipboardCheck },
         ]
       : [
           { id: 'home', label: 'Home', icon: Home },
           { id: 'lessons', label: 'Lessons', icon: BookOpen },
-          { id: 'quizzes', label: 'Drills', icon: ClipboardCheck },
-          { id: 'novel', label: 'Novel', icon: BookMarked },
-          { id: 'community', label: 'Groups', icon: Users },
+          { id: 'quizzes', label: 'CBT', icon: ClipboardCheck },
+          { id: 'tutor', label: 'AI Tutor', icon: Bot },
         ];
 
-  const isAcademicTab = navItems.find((n) => n.id === activeTab)?.isAcademic === true;
-
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 pb-20 md:pb-0">
-      <OfflineBanner pendingSyncCount={pendingSyncCount} onSyncNow={handleSyncNow} />
-
-      {/* Desktop & Mobile Top Navigation Bar */}
-      <header className="sticky top-0 z-30 h-14 md:h-16 bg-white/90 backdrop-blur-md border-b border-slate-200">
-        <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={() => setActiveTab(user.role === 'admin' ? 'admin' : 'home')}
-            className="flex items-center gap-2.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 rounded-lg"
-          >
-            <BrandMark size={30} />
-            <span className="font-display font-bold text-base sm:text-lg tracking-tight text-slate-900">
+    <div className="min-h-screen flex bg-slate-50 text-slate-900">
+      {/* Desktop Categorized Sidebar */}
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 bg-white border-r border-slate-200 sticky top-0 h-screen">
+        <div className="h-16 px-5 border-b border-slate-200 flex items-center gap-2.5 shrink-0">
+          <BrandMark size={30} />
+          <div className="min-w-0">
+            <div className="font-display font-bold text-base tracking-tight text-slate-900 truncate">
               LiftOff Academy
-            </span>
-          </button>
-
-          <nav className="hidden lg:flex items-center gap-4 text-xs xl:text-sm font-medium overflow-x-auto">
-            {navItems.map((item) => {
-              const isActive = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setActiveTab(item.id)}
-                  className={`py-1 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
-                    isActive
-                      ? 'text-slate-900 border-emerald-600 font-semibold'
-                      : 'text-slate-600 border-transparent hover:text-slate-900'
-                  }`}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
-          </nav>
-
-          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-            <PWAInstallButton />
-
-            <button
-              type="button"
-              onClick={() => setShowOfflineModal(true)}
-              aria-label="Offline Study Manager"
-              className="min-h-[38px] px-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5"
-              title="Manage Offline Study Pack"
-            >
-              <HardDrive className="w-4 h-4 text-emerald-700" />
-              <span className="hidden sm:inline">Offline</span>
-              {pendingSyncCount > 0 && (
-                <span className="font-mono text-[11px] font-bold text-amber-700 tabular-nums">
-                  ({pendingSyncCount})
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('notifications')}
-              aria-label="Notifications"
-              className={`min-h-[38px] min-w-[38px] px-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 relative ${
-                activeTab === 'notifications'
-                  ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              <Bell className="w-4 h-4" />
-              {unreadNotifications > 0 && (
-                <span className="font-mono text-[11px] font-bold text-emerald-700 tabular-nums">
-                  {unreadNotifications}
-                </span>
-              )}
-            </button>
-
-            <span className="hidden xl:inline text-xs text-slate-500 max-w-[120px] truncate">
-              {user.fullName}
-            </span>
-
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 flex items-center gap-1.5 whitespace-nowrap shrink-0"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Sign Out</span>
-            </button>
+            </div>
+            <div className="text-[11px] text-slate-500 truncate">
+              {user.role === 'admin' ? 'Administrator Portal' : '2027 UTME Workspace'}
+            </div>
           </div>
         </div>
-      </header>
 
-      {/* Mobile / Tablet Quick Sub-Navigation Strip for Secondary Tabs */}
-      <div className="lg:hidden bg-white border-b border-slate-200 px-4 py-2 overflow-x-auto flex items-center gap-2">
-        {navItems.map((item) => {
-          const isActive = activeTab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setActiveTab(item.id)}
-              className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 border ${
-                isActive
-                  ? 'bg-slate-900 text-white border-slate-900'
-                  : 'bg-slate-50 text-slate-700 border-slate-200'
-              }`}
-            >
-              {item.label}
-            </button>
-          );
-        })}
+        <nav aria-label="Primary Navigation" className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
+          {navGroups.map((group) => {
+            const items = navItems.filter((item) => item.group === group.id);
+            if (items.length === 0) return null;
+            return (
+              <div key={group.id} className="space-y-1">
+                <div className="px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  {group.title}
+                </div>
+                <div className="space-y-0.5">
+                  {items.map((item) => {
+                    const Icon = item.icon;
+                    const isActive = activeTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => navigateTo(item.id)}
+                        className={`w-full min-h-[40px] px-3 py-2 rounded-xl text-left text-sm flex items-center justify-between gap-2 transition-colors whitespace-nowrap ${
+                          isActive
+                            ? 'bg-emerald-50 text-emerald-900 font-semibold'
+                            : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900 font-medium'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <Icon
+                            className={`w-4 h-4 shrink-0 ${
+                              isActive ? 'text-emerald-700' : 'text-slate-400'
+                            }`}
+                          />
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        {item.id === 'notifications' && unreadNotifications > 0 && (
+                          <span className="font-mono text-xs font-bold text-emerald-700 tabular-nums shrink-0">
+                            {unreadNotifications}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </nav>
+
+        <div className="p-3 border-t border-slate-200 space-y-2 shrink-0">
+          <div className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/80">
+            <div className="text-xs font-semibold text-slate-900 truncate">{user.fullName}</div>
+            <div className="text-[11px] text-slate-500 truncate">{user.email}</div>
+          </div>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center justify-center gap-2 whitespace-nowrap"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>Sign Out</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <div className="flex-1 min-w-0 flex flex-col pb-20 lg:pb-0">
+        <OfflineBanner pendingSyncCount={pendingSyncCount} onSyncNow={handleSyncNow} />
+
+        {/* Clean 3-Zone Top Header Bar */}
+        <header className="sticky top-0 z-30 h-14 sm:h-16 bg-white/95 backdrop-blur-md border-b border-slate-200">
+          <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                aria-label="Open navigation menu"
+                className="lg:hidden min-h-[44px] min-w-[44px] -ml-1.5 rounded-xl flex items-center justify-center text-slate-700 hover:bg-slate-100 shrink-0"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigateTo(user.role === 'admin' ? 'admin' : 'home')}
+                className="lg:hidden flex items-center gap-2 whitespace-nowrap shrink-0"
+              >
+                <BrandMark size={28} />
+                <span className="font-display font-bold text-base tracking-tight text-slate-900">
+                  LiftOff
+                </span>
+              </button>
+
+              <div className="hidden lg:block min-w-0">
+                <div className="font-display font-bold text-base text-slate-900 truncate">
+                  {activeNavMeta.label}
+                </div>
+                <div className="text-xs text-slate-500 truncate">{activeNavMeta.subtitle}</div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowOfflineModal(true)}
+                aria-label="Offline Study Manager"
+                className="min-h-[40px] px-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                title="Manage Offline Study Pack"
+              >
+                <HardDrive className="w-4 h-4 text-emerald-700" />
+                <span className="hidden sm:inline">Offline</span>
+                {pendingSyncCount > 0 && (
+                  <span className="font-mono text-[11px] font-bold text-amber-700 tabular-nums">
+                    ({pendingSyncCount})
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigateTo('notifications')}
+                aria-label="Notifications"
+                className={`min-h-[40px] min-w-[40px] px-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 ${
+                  activeTab === 'notifications'
+                    ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <Bell className="w-4 h-4" />
+                {unreadNotifications > 0 && (
+                  <span className="font-mono text-[11px] font-bold text-emerald-700 tabular-nums">
+                    {unreadNotifications}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleLogout}
+                aria-label="Sign Out"
+                className="lg:hidden min-h-[40px] min-w-[40px] px-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+              >
+                <LogOut className="w-4 h-4" />
+                <span className="hidden sm:inline">Sign Out</span>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-7">
+          <Suspense fallback={<WorkspaceLoader />}>
+            {academicLockedForSunday && isAcademicTab ? (
+              <SundayReflectionView />
+            ) : (
+              <>
+                {activeTab === 'home' && (
+                  <StudentDashboard
+                    user={user}
+                    onUserUpdated={(updated) => setUser(updated)}
+                    onOpenSubject={(subjectId) => {
+                      setLessonTarget({ subjectId, lessonId: null });
+                      navigateTo('lessons');
+                    }}
+                    onOpenLesson={(subjectId, lessonId) => {
+                      setLessonTarget({ subjectId, lessonId });
+                      navigateTo('lessons');
+                    }}
+                    onStartAdaptiveDrill={(
+                      modeOrTarget: AdaptivePracticeMode | PracticeLaunchTarget,
+                    ) => {
+                      setPendingPracticeTarget(
+                        typeof modeOrTarget === 'string' ? { mode: modeOrTarget } : modeOrTarget,
+                      );
+                      navigateTo('quizzes');
+                    }}
+                    onNavigateTab={(tab) => navigateTo(tab)}
+                    onUnreadCountChange={(count) => setUnreadNotifications(count)}
+                  />
+                )}
+
+                {activeTab === 'planner' && (
+                  <StudyPlannerSection
+                    user={user}
+                    subjects={subjects}
+                    onStartQuiz={() => navigateTo('quizzes')}
+                    onOpenLesson={(subjectId, lessonId) => {
+                      setLessonTarget({ subjectId, lessonId });
+                      navigateTo('lessons');
+                    }}
+                    onPracticeTopic={(subjectId, syllabusTopicId, topicTitle) => {
+                      setPendingPracticeTarget({
+                        mode: 'topic',
+                        subjectId,
+                        syllabusTopicId,
+                        topicTitle,
+                      });
+                      navigateTo('quizzes');
+                    }}
+                    onQueuedOfflineAction={refreshSyncCount}
+                  />
+                )}
+
+                {activeTab === 'lessons' && (
+                  <LessonsSection
+                    initialSubjectId={lessonTarget.subjectId}
+                    initialLessonId={lessonTarget.lessonId}
+                    onPracticeTopic={(subjectId, syllabusTopicId, topicTitle) => {
+                      setPendingPracticeTarget({
+                        mode: 'topic',
+                        subjectId,
+                        syllabusTopicId,
+                        topicTitle,
+                      });
+                      navigateTo('quizzes');
+                    }}
+                    onQueuedOfflineAction={refreshSyncCount}
+                  />
+                )}
+
+                {activeTab === 'novel' && (
+                  <NovelStudySection
+                    selectedSubjectIds={user.selectedSubjectIds}
+                    onLaunchNovelDrill={() => {
+                      setPendingPracticeTarget({ mode: 'novel' });
+                      navigateTo('quizzes');
+                    }}
+                    onQueuedOfflineAction={refreshSyncCount}
+                  />
+                )}
+
+                {activeTab === 'tutor' && <AiTutorSection user={user} />}
+
+                {activeTab === 'tutorials' && <TutorialsSection user={user} />}
+
+                {activeTab === 'quizzes' && (
+                  <QuizzesSection
+                    initialPracticeTarget={pendingPracticeTarget}
+                    onConsumedInitialTarget={() => setPendingPracticeTarget(null)}
+                    onQueuedOfflineAction={refreshSyncCount}
+                  />
+                )}
+
+                {activeTab === 'mock' && <MockExamSection />}
+
+                {activeTab === 'community' && <CommunitySection user={user} />}
+
+                {activeTab === 'notifications' && (
+                  <NotificationCenter
+                    user={user}
+                    onUserUpdated={(updated) => setUser(updated)}
+                    onUnreadCountChange={(count) => setUnreadNotifications(count)}
+                  />
+                )}
+
+                {activeTab === 'admin' && user.role === 'admin' && (
+                  <AdminDashboard
+                    onSettingsUpdated={() => {
+                      refreshConfig();
+                      refreshStudentContext();
+                    }}
+                    onOpenCommunity={() => navigateTo('community')}
+                  />
+                )}
+              </>
+            )}
+          </Suspense>
+        </main>
       </div>
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-        <Suspense fallback={<WorkspaceLoader />}>
-          {academicLockedForSunday && isAcademicTab ? (
-            <SundayReflectionView />
-          ) : (
-            <>
-              {activeTab === 'home' && (
-                <StudentDashboard
-                  user={user}
-                  onUserUpdated={(updated) => setUser(updated)}
-                  onOpenSubject={(subjectId) => {
-                    setLessonTarget({ subjectId, lessonId: null });
-                    setActiveTab('lessons');
-                  }}
-                  onOpenLesson={(subjectId, lessonId) => {
-                    setLessonTarget({ subjectId, lessonId });
-                    setActiveTab('lessons');
-                  }}
-                  onStartAdaptiveDrill={(mode) => {
-                    setPendingPracticeMode(mode);
-                    setActiveTab('quizzes');
-                  }}
-                  onNavigateTab={(tab) => setActiveTab(tab)}
-                />
-              )}
+      {/* Mobile Slide-Over Categorized Menu Drawer */}
+      {mobileMenuOpen && (
+        <div
+          className="lg:hidden fixed inset-0 z-50 flex"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Full Navigation Menu"
+        >
+          <div
+            className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <div className="relative z-10 w-80 max-w-[85vw] bg-white h-full shadow-xl flex flex-col">
+            <div className="h-16 px-4 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <BrandMark size={28} />
+                <div className="min-w-0">
+                  <div className="font-display font-bold text-sm text-slate-900 truncate">
+                    LiftOff Academy
+                  </div>
+                  <div className="text-[11px] text-slate-500 truncate">{user.fullName}</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                aria-label="Close menu"
+                className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-slate-600 hover:bg-slate-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
 
-              {activeTab === 'planner' && (
-                <StudyPlannerSection
-                  user={user}
-                  subjects={subjects}
-                  onStartQuiz={() => setActiveTab('quizzes')}
-                  onQueuedOfflineAction={refreshSyncCount}
-                />
-              )}
+            <div className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
+              {navGroups.map((group) => {
+                const items = navItems.filter((item) => item.group === group.id);
+                if (items.length === 0) return null;
+                return (
+                  <div key={group.id} className="space-y-1">
+                    <div className="px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      {group.title}
+                    </div>
+                    <div className="space-y-0.5">
+                      {items.map((item) => {
+                        const Icon = item.icon;
+                        const isActive = activeTab === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => navigateTo(item.id)}
+                            className={`w-full min-h-[46px] px-3 py-2 rounded-xl text-left flex items-center justify-between gap-2 transition-colors ${
+                              isActive
+                                ? 'bg-emerald-50 text-emerald-950 font-semibold'
+                                : 'text-slate-700 hover:bg-slate-50 font-medium'
+                            }`}
+                          >
+                            <span className="flex items-center gap-3 min-w-0">
+                              <Icon
+                                className={`w-4 h-4 shrink-0 ${
+                                  isActive ? 'text-emerald-700' : 'text-slate-400'
+                                }`}
+                              />
+                              <span className="min-w-0">
+                                <span className="block text-sm truncate">{item.label}</span>
+                                <span className="block text-[11px] text-slate-500 font-normal truncate">
+                                  {item.subtitle}
+                                </span>
+                              </span>
+                            </span>
+                            {item.id === 'notifications' && unreadNotifications > 0 && (
+                              <span className="font-mono text-xs font-bold text-emerald-700 tabular-nums shrink-0">
+                                {unreadNotifications}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
 
-              {activeTab === 'lessons' && (
-                <LessonsSection
-                  initialSubjectId={lessonTarget.subjectId}
-                  initialLessonId={lessonTarget.lessonId}
-                  onQueuedOfflineAction={refreshSyncCount}
-                />
-              )}
-
-              {activeTab === 'novel' && (
-                <NovelStudySection
-                  selectedSubjectIds={user.selectedSubjectIds}
-                  onLaunchNovelDrill={() => {
-                    setPendingPracticeMode('novel');
-                    setActiveTab('quizzes');
-                  }}
-                  onQueuedOfflineAction={refreshSyncCount}
-                />
-              )}
-
-              {activeTab === 'tutor' && <AiTutorSection user={user} />}
-
-              {activeTab === 'tutorials' && <TutorialsSection user={user} />}
-
-              {activeTab === 'quizzes' && (
-                <QuizzesSection
-                  initialPracticeMode={pendingPracticeMode}
-                  onConsumedInitialMode={() => setPendingPracticeMode(null)}
-                  onQueuedOfflineAction={refreshSyncCount}
-                />
-              )}
-
-              {activeTab === 'mock' && <MockExamSection />}
-
-              {activeTab === 'community' && <CommunitySection user={user} />}
-
-              {activeTab === 'notifications' && (
-                <NotificationCenter
-                  user={user}
-                  onUserUpdated={(updated) => setUser(updated)}
-                  onUnreadCountChange={(count) => setUnreadNotifications(count)}
-                />
-              )}
-
-              {activeTab === 'admin' && user.role === 'admin' && (
-                <AdminDashboard
-                  onSettingsUpdated={() => {
-                    refreshConfig();
-                    refreshStudentContext();
-                  }}
-                  onOpenCommunity={() => setActiveTab('community')}
-                />
-              )}
-            </>
-          )}
-        </Suspense>
-      </main>
+            <div className="p-3 border-t border-slate-200 shrink-0">
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="w-full min-h-[44px] px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 flex items-center justify-center gap-2"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>Sign Out</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <OfflineManagerModal
         isOpen={showOfflineModal}
@@ -522,29 +886,43 @@ export default function App() {
         onRefreshSyncCount={refreshSyncCount}
       />
 
-      {/* Mobile Fixed Bottom Thumb Navigation Bar (Android-first) */}
+      {/* Mobile Fixed Bottom Thumb Navigation Bar (5 compact thumb anchors) */}
       <nav
         aria-label="Mobile Navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe"
       >
         <div className="grid grid-cols-5 h-16 items-center">
-          {mobileBottomItems.map((item) => {
+          {mobilePrimaryItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => navigateTo(item.id)}
                 className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors ${
                   isActive ? 'text-emerald-700 font-semibold' : 'text-slate-500'
                 }`}
               >
                 <Icon className="w-5 h-5" strokeWidth={isActive ? 2.4 : 1.9} />
-                <span className="text-[11px] tracking-tight">{item.label}</span>
+                <span className="text-[11px] tracking-tight truncate max-w-full px-1">
+                  {item.label}
+                </span>
               </button>
             );
           })}
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors ${
+              mobileMenuOpen || !mobilePrimaryItems.some((m) => m.id === activeTab)
+                ? 'text-emerald-700 font-semibold'
+                : 'text-slate-500'
+            }`}
+          >
+            <LayoutGrid className="w-5 h-5" strokeWidth={mobileMenuOpen ? 2.4 : 1.9} />
+            <span className="text-[11px] tracking-tight">Menu</span>
+          </button>
         </div>
       </nav>
     </div>

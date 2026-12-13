@@ -23,12 +23,16 @@ interface StudyPlannerSectionProps {
   user: UserProfile;
   subjects: Subject[];
   onStartQuiz?: (quizId: string) => void;
+  onOpenLesson?: (subjectId: string, lessonId: string) => void;
+  onPracticeTopic?: (subjectId: string, syllabusTopicId: string, topicTitle: string) => void;
   onQueuedOfflineAction?: () => Promise<void>;
 }
 
 export function StudyPlannerSection({
   user,
   subjects,
+  onOpenLesson,
+  onPracticeTopic,
   onQueuedOfflineAction,
 }: StudyPlannerSectionProps) {
   const [plan, setPlan] = useState<StudyPlanSummary | null>(null);
@@ -131,7 +135,9 @@ export function StudyPlannerSection({
 
   async function handleQueueOfflineReadingLog() {
     const secs = Math.max(5, Math.min(240, offlineMinutes)) * 60;
-    const lagosDateKey = new Date(Date.now() + 3600_000).toISOString().slice(0, 10);
+    const lagosDateKey = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos' }).format(
+      new Date(),
+    );
     await queueOfflineAction({
       type: 'reading_log',
       subjectId: selectedTimerSubject,
@@ -207,24 +213,13 @@ export function StudyPlannerSection({
     ? stats.activeSession.accumulatedSeconds +
       (stats.activeSession.pausedAt
         ? 0
-        : Math.max(0, Math.floor((Date.now() - Date.parse(stats.activeSession.startedAt)) / 1000))) +
-      (stats.activeSession.pausedAt ? 0 : 0)
+        : Math.max(0, Math.floor((Date.now() - Date.parse(stats.activeSession.startedAt)) / 1000)))
     : 0;
 
-  // Use liveTickOffset to force re-render cleanly without drifting from server startedAt
-  void liveTickOffset;
-
-  const todayTotalLiveSecs =
-    stats.todaySeconds +
-    (stats.activeSession && !stats.activeSession.pausedAt
-      ? Math.max(0, Math.floor((Date.now() - Date.parse(stats.activeSession.startedAt)) / 1000)) -
-        Math.max(0, Math.floor((Date.now() - Date.parse(stats.activeSession.startedAt)) / 1000))
-      : 0);
-  // Note: stats.todaySeconds from server already includes elapsed up to fetch time; add liveTickOffset if unpaused
+  // stats.todaySeconds includes server-verified elapsed time at fetch; add liveTickOffset while unpaused
   const adjustedTodaySecs =
     stats.todaySeconds + (stats.activeSession && !stats.activeSession.pausedAt ? liveTickOffset : 0);
-  const adjustedSessionSecs =
-    activeSessionLiveSecs;
+  const adjustedSessionSecs = activeSessionLiveSecs;
   const targetSecs = stats.dailyTargetMinutes * 60;
   const remainingSecs = Math.max(0, targetSecs - adjustedTodaySecs);
   const todayPct = Math.min(100, Math.round((adjustedTodaySecs / targetSecs) * 100));
@@ -584,23 +579,43 @@ export function StudyPlannerSection({
                         )}
                       </div>
 
-                      <button
-                        type="button"
-                        disabled={isSunday}
-                        onClick={() => handleToggleTopic(t.topicId)}
-                        className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors flex items-center gap-1.5 shrink-0 ${
-                          t.completed
-                            ? 'bg-emerald-600 border-emerald-600 text-white'
-                            : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50'
-                        }`}
-                      >
-                        {t.completed ? (
-                          <CheckCircle2 className="w-4 h-4" />
-                        ) : (
-                          <Circle className="w-4 h-4 text-slate-400" />
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {t.lessonId && onOpenLesson && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenLesson(t.subjectId, t.lessonId!)}
+                            className="min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 bg-white text-slate-800 hover:bg-slate-50 whitespace-nowrap"
+                          >
+                            Open Lesson
+                          </button>
                         )}
-                        <span>{t.completed ? 'Completed' : 'Mark Done'}</span>
-                      </button>
+                        {onPracticeTopic && (
+                          <button
+                            type="button"
+                            onClick={() => onPracticeTopic(t.subjectId, t.topicId, t.title)}
+                            className="min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white whitespace-nowrap"
+                          >
+                            Practice
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={isSunday}
+                          onClick={() => handleToggleTopic(t.topicId)}
+                          className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors flex items-center gap-1.5 shrink-0 ${
+                            t.completed
+                              ? 'bg-emerald-600 border-emerald-600 text-white'
+                              : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50'
+                          }`}
+                        >
+                          {t.completed ? (
+                            <CheckCircle2 className="w-4 h-4" />
+                          ) : (
+                            <Circle className="w-4 h-4 text-slate-400" />
+                          )}
+                          <span>{t.completed ? 'Completed' : 'Mark Done'}</span>
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>

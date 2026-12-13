@@ -15,6 +15,15 @@ import type {
 } from '../src/types/app.ts';
 import { getFullMockBankSeed } from './mock-bank-seed.ts';
 import { getAdvancedUtmeLessons } from './lessons-seed.ts';
+import {
+  buildCompleteSyllabusLessons,
+  getAdditionalClassicQuizzes,
+  upgradeMockQuestionExplanation,
+} from './syllabus-lessons.ts';
+import {
+  createWoundsToWingsPrescribedNovel,
+  getWoundsToWingsMockQuestions,
+} from './novel-seed.ts';
 
 export const DEFAULT_MOCK_SCORING_CONFIG: MockScoringConfig = {
   englishQuestionCount: 60,
@@ -65,6 +74,8 @@ export interface StoredUser {
   availableReadingMinutes: number;
   preferredReadingTimes: string[];
   notificationsEnabled: boolean;
+  showOnLeaderboard?: boolean;
+  communityDisplayMode?: 'full_name' | 'first_name_only';
   recoveryCodeHash: string | null;
   recoveryExpiresAt: string | null;
   recoveryRequestedAt: string | null;
@@ -86,6 +97,7 @@ export interface StoredLesson {
   id: string;
   subjectId: string;
   syllabusTopicId?: string | null;
+  syllabusTopicTitle?: string;
   topic: string;
   title: string;
   summary: string;
@@ -329,6 +341,7 @@ export interface StoredNotification {
   type:
     | 'reading_reminder'
     | 'reading_target'
+    | 'revision'
     | 'tutorial'
     | 'assignment'
     | 'mock_exam'
@@ -402,26 +415,7 @@ export interface DatabaseState {
 }
 
 export function createDefaultPrescribedNovel(now = new Date().toISOString()): PrescribedNovelMetadata {
-  const notice =
-    'Official 2027 UTME Use of English reading text: "Wounds to Wings" by Adekoya Samuel Ebunoluwa. To respect author copyright, verbatim chapter text is NOT pre-fabricated; import your authorized copy or verified chapter notes in Admin Console → Prescribed Novel.';
-  return {
-    title: 'Wounds to Wings',
-    author: 'Adekoya Samuel Ebunoluwa',
-    examYear: '2027',
-    examScope: '2027 UTME Use of English',
-    subjectId: 'subj-english',
-    hasAuthorizedFullText: false,
-    importNotice: notice,
-    sourceNotice: notice,
-    officialSummary:
-      'Prescribed 2027 JAMB UTME Use of English novel by Adekoya Samuel Ebunoluwa. 10 of the 60 Use of English questions test plot events, character motivations, themes, setting, and narrative devices from this text.',
-    mockTargetQuestions: 10,
-    chapters: [],
-    characters: [],
-    coreThemes: [],
-    settingsList: [],
-    updatedAt: now,
-  };
+  return createWoundsToWingsPrescribedNovel(now);
 }
 
 export function getRecognisedJambSubjects(): StoredSubject[] {
@@ -618,12 +612,13 @@ export function getInitialMockQuestions(
   const topics = syllabusTopics ?? getInitialSyllabusTopics();
   const rawQuestions = getFullMockBankSeed();
 
-  return rawQuestions.map((q) => {
-    if (q.syllabusTopicId && topics.some((t) => t.id === q.syllabusTopicId)) {
-      return q;
+  const mapped = rawQuestions.map((q) => {
+    const upgraded = upgradeMockQuestionExplanation(q);
+    if (upgraded.syllabusTopicId && topics.some((t) => t.id === upgraded.syllabusTopicId)) {
+      return upgraded;
     }
-    const targetName = (q.syllabusTopicTitle ?? q.topic).toLowerCase();
-    const subjTopics = topics.filter((t) => t.subjectId === q.subjectId);
+    const targetName = (upgraded.syllabusTopicTitle ?? upgraded.topic).toLowerCase();
+    const subjTopics = topics.filter((t) => t.subjectId === upgraded.subjectId);
     const matched =
       subjTopics.find(
         (t) =>
@@ -631,11 +626,20 @@ export function getInitialMockQuestions(
           targetName.includes(t.title.toLowerCase()),
       ) ?? subjTopics[0];
     return {
-      ...q,
+      ...upgraded,
       syllabusTopicId: matched?.id ?? null,
-      syllabusTopicTitle: matched?.title ?? q.syllabusTopicTitle ?? q.topic,
+      syllabusTopicTitle: matched?.title ?? upgraded.syllabusTopicTitle ?? upgraded.topic,
     };
   });
+
+  const novelQuestions = getWoundsToWingsMockQuestions(topics);
+  const existingIds = new Set(mapped.map((q) => q.id));
+  for (const nq of novelQuestions) {
+    if (!existingIds.has(nq.id)) {
+      mapped.push(nq);
+    }
+  }
+  return mapped;
 }
 
 export function getInitialChannels(): StoredChannel[] {
@@ -675,18 +679,21 @@ export function createInitialDatabaseState(): DatabaseState {
       title: 'Rules of Subject-Verb Agreement in UTME',
       summary: 'Master compound subjects, proximity concord, collective nouns, and correlative conjunctions tested every year in JAMB.',
       content:
-        'Subject-verb agreement (concord) accounts for a major share of Lexis & Structure questions in UTME.\n\n' +
-        '1. Compound Subjects with "with", "as well as", "together with":\n' +
-        'When two nouns are joined by parenthetical phrases like "as well as" or "along with", the verb agrees with the FIRST noun.\n' +
-        'Example: "The principal, along with the teachers, is attending the seminar."\n\n' +
-        '2. Proximity Concord ("either...or", "neither...nor"):\n' +
-        'The verb agrees with the noun or pronoun CLOSEST to the verb.\n' +
-        'Example: "Neither the coach nor the players were late."\n\n' +
-        '3. Indefinite Pronouns:\n' +
-        'Words like "each", "everyone", "everybody", "nobody", and "either" always take a singular verb.',
+        '# SUBJECT-VERB AGREEMENT (CONCORD)\n\n' +
+        '**Subject:** Use of English | **Syllabus Area:** Lexis and Structure\n\n' +
+        '**1. Introduction & Core Principle**\n' +
+        'Subject-verb agreement (concord) requires a finite verb to match its grammatical subject in number and person. Because examiners often insert long modifying phrases between the subject and the verb, candidates must isolate the true headword before choosing a verb.\n\n' +
+        '**2. Compound Subjects Joined by Parenthetical Connectors**\n' +
+        'When a singular noun is joined to another noun by "with", "as well as", "together with", "along with", "accompanied by", or "no less than", the verb agrees strictly with the FIRST subject.\n' +
+        '• **Worked Example:** "The principal, along with the senior teachers, **is** attending the briefing." (Ignore ", along with the senior teachers," — the core subject is "The principal".)\n\n' +
+        '**3. Proximity Concord ("Either...or" and "Neither...nor")**\n' +
+        'When two subjects are linked by "either...or", "neither...nor", or "not only...but also", the verb agrees with the noun or pronoun CLOSEST to the verb.\n' +
+        '• **Worked Example:** "Neither the coach nor the reserved players **were** ready to concede."\n\n' +
+        '**4. Indefinite Pronouns & Collective Nouns**\n' +
+        'Indefinite pronouns such as "each", "everyone", "everybody", "someone", "nobody", "anyone", "either", and "neither" always take a singular verb. Collective nouns take a singular verb when acting as one unit and a plural verb when members act individually.',
       materialTitle: 'UTME Concord Quick Reference Sheet',
       materialUrl: 'https://jamb.gov.ng',
-      durationMinutes: 18,
+      durationMinutes: 20,
       sortOrder: 1,
       createdAt: now,
     },
@@ -695,14 +702,17 @@ export function createInitialDatabaseState(): DatabaseState {
       subjectId: 'subj-english',
       topic: 'Comprehension & Register',
       title: 'Context Clues & Tone Analysis',
-      summary: 'Learn how to deduce unfamiliar vocabulary and authorial attitude quickly under timed CBT conditions.',
+      summary: 'Learn how to deduce unfamiliar vocabulary, grammatical function, and authorial attitude systematically.',
       content:
-        'In JAMB Use of English comprehension passages, questions test both literal recall and inferential reasoning.\n\n' +
-        '1. Identifying Author Tone:\n' +
-        'Watch for evaluative adjectives and contrast markers ("nevertheless", "ironically", "commendable").\n\n' +
-        '2. Substituting Antonyms and Synonyms:\n' +
-        'Always replace the underlined word back into the full sentence to verify grammatical category and register fit.',
-      durationMinutes: 15,
+        '# COMPREHENSION, CONTEXT CLUES & TONE ANALYSIS\n\n' +
+        '**Subject:** Use of English | **Syllabus Area:** Comprehension & Register\n\n' +
+        '**1. Reading Strategy for Passages**\n' +
+        'JAMB comprehension passages assess literal recall, inference, contextual vocabulary, and authorial attitude. Read the passage paragraph by paragraph to map the main claim of each section before inspecting options.\n\n' +
+        '**2. Identifying Author Tone & Attitude**\n' +
+        'Pay close attention to evaluative adjectives, modal verbs, and contrast markers ("nevertheless", "however", "ironically", "commendable", "touted as"). A contrast between grand promises and modest outcomes signals skepticism or mild irony.\n\n' +
+        '**3. Synonym & Antonym Verification Rule**\n' +
+        'Always substitute your chosen option directly back into the original sentence in the passage. A valid replacement must match BOTH contextual meaning and exact grammatical category (noun, verb, adjective, or adverb) as well as register.',
+      durationMinutes: 18,
       sortOrder: 2,
       createdAt: now,
     },
@@ -711,15 +721,15 @@ export function createInitialDatabaseState(): DatabaseState {
       subjectId: 'subj-math',
       topic: 'Algebra & Indices',
       title: 'Laws of Indices, Logarithms & Surds',
-      summary: 'Simplify exponential equations, change-of-base problems, and rationalize surd denominators without a calculator.',
+      summary: 'Step-by-step methods and worked problems on exponential equations, logarithms, and surd rationalization.',
       content:
-        'UTME Mathematics forbids scientific calculators, making mental fluency in indices and surds essential.\n\n' +
-        '1. Core Index Laws:\n' +
-        'a^m × a^n = a^(m+n),  a^m ÷ a^n = a^(m-n),  a^(-n) = 1/a^n,  a^(p/q) = (q√a)^p.\n\n' +
-        '2. Logarithmic Identities:\n' +
-        'log_b(xy) = log_b(x) + log_b(y) and log_b(x^k) = k·log_b(x).\n\n' +
-        '3. Rationalizing Surds:\n' +
-        'Multiply numerator and denominator by the conjugate (a - √b) to eliminate square roots from the denominator.',
+        '# INDICES, LOGARITHMS AND SURDS\n\n' +
+        '**1. Core Index & Logarithm Laws**\n' +
+        '• **Multiplication & Division:** aᵐ × aⁿ = aᵐ⁺ⁿ and aᵐ ÷ aⁿ = aᵐ⁻ⁿ\n' +
+        '• **Negative & Fractional Powers:** a⁻ⁿ = 1/aⁿ and a^(p/q) = (q√a)ᵖ\n' +
+        '• **Logarithm Laws:** log_b(xy) = log_b(x) + log_b(y), log_b(x/y) = log_b(x) − log_b(y), log_b(xᵏ) = k·log_b(x)\n\n' +
+        '**2. How to Rationalize Surds**\n' +
+        'Multiply both numerator and denominator by the conjugate of the denominator. For a denominator (a − √b), multiply by (a + √b) so the denominator simplifies via difference of squares to a² − b.',
       durationMinutes: 25,
       sortOrder: 1,
       createdAt: now,
@@ -729,11 +739,13 @@ export function createInitialDatabaseState(): DatabaseState {
       subjectId: 'subj-math',
       topic: 'Calculus Basics',
       title: 'Differentiation & Rates of Change',
-      summary: 'Find gradients of curves, stationary points, and velocity/acceleration functions from displacement equations.',
+      summary: 'Step-by-step solutions for gradients of curves, stationary points, and velocity/acceleration problems.',
       content:
-        'For any polynomial term y = a·x^n, the first derivative dy/dx = n·a·x^(n-1).\n\n' +
-        'Turning Points:\n' +
-        'Set dy/dx = 0 to locate maximum or minimum points. Use the second derivative d²y/dx² to test whether a point is a local minimum (> 0) or maximum (< 0).',
+        '# DIFFERENTIATION & RATES OF CHANGE\n\n' +
+        '**1. Core Differentiation Rules**\n' +
+        'For any power term y = a·xⁿ, the derivative is dy/dx = n·a·xⁿ⁻¹. Constants differentiate to zero.\n\n' +
+        '**2. Turning Points & Kinematics**\n' +
+        'Set dy/dx = 0 to locate stationary points, and test with d²y/dx² (> 0 gives a minimum, < 0 gives a maximum). Velocity v = ds/dt and acceleration a = dv/dt.',
       durationMinutes: 22,
       sortOrder: 2,
       createdAt: now,
@@ -1193,6 +1205,10 @@ export function createInitialDatabaseState(): DatabaseState {
     },
   ];
 
+  const extraClassic = getAdditionalClassicQuizzes(now);
+  quizzes.push(...extraClassic.quizzes);
+  quizQuestions.push(...extraClassic.quizQuestions);
+
   const channels = getInitialChannels();
 
   const messages: StoredMessage[] = [
@@ -1244,6 +1260,15 @@ export function createInitialDatabaseState(): DatabaseState {
   ];
 
   const initialSyllabus = getInitialSyllabusTopics();
+  const initialMockQuestions = getInitialMockQuestions(initialSyllabus);
+  const subjectNameById = new Map(subjects.map((s) => [s.id, s.name]));
+  const completeLessons = buildCompleteSyllabusLessons(
+    initialSyllabus,
+    lessons,
+    initialMockQuestions,
+    now,
+    subjectNameById,
+  );
 
   return {
     settings: {
@@ -1255,14 +1280,14 @@ export function createInitialDatabaseState(): DatabaseState {
       jambExamWindowEnd: '2027-03-25',
       jambExamLabel: '2027 JAMB UTME Examination Window',
       mockScoringConfig: { ...DEFAULT_MOCK_SCORING_CONFIG },
-      aiTutorEnabled: false,
+      aiTutorEnabled: true,
       cooperativeTutorialsEnabled: true,
       mockClosingPolicy: 'auto_submit_saved',
     },
     accessCodes: [],
     users: [],
     subjects,
-    lessons,
+    lessons: completeLessons,
     lessonProgress: [],
     syllabusTopics: initialSyllabus,
     syllabusProgress: [],
@@ -1275,7 +1300,7 @@ export function createInitialDatabaseState(): DatabaseState {
     messages,
     tutorialSessions: [],
     assignments: [],
-    mockQuestions: getInitialMockQuestions(initialSyllabus),
+    mockQuestions: initialMockQuestions,
     mockPapers: [],
     mockAttempts: [],
     weeklyLeaderboards: [],

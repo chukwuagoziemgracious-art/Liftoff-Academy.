@@ -8,13 +8,17 @@ import type {
   Subject,
   UserProfile,
 } from '../types/app';
+import { AiMessageContent } from './AiMessageContent';
 
 interface AiTutorSectionProps {
   user: UserProfile;
 }
 
 export function AiTutorSection({ user }: AiTutorSectionProps) {
-  const [status, setStatus] = useState<AiServiceStatus | null>(null);
+  const [status, setStatus] = useState<AiServiceStatus>({
+    available: true,
+    message: 'AI Tutor is online and ready.',
+  });
   const [history, setHistory] = useState<AiTutorMessage[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [analytics, setAnalytics] = useState<LearningAnalyticsSummary | null>(null);
@@ -62,11 +66,11 @@ export function AiTutorSection({ user }: AiTutorSectionProps) {
 
   useEffect(() => {
     listEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [history]);
+  }, [history, sending]);
 
   async function sendPrompt(messageText: string) {
     const trimmed = messageText.trim();
-    if (!trimmed || sending || !status?.available) return;
+    if (!trimmed || sending) return;
 
     setSending(true);
     setError(null);
@@ -82,7 +86,6 @@ export function AiTutorSection({ user }: AiTutorSectionProps) {
       setPrompt('');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Unable to reach AI Tutor right now.');
-      await loadTutor();
     } finally {
       setSending(false);
     }
@@ -105,7 +108,7 @@ export function AiTutorSection({ user }: AiTutorSectionProps) {
     topWeakTopic
       ? `Drill my weakest topic: ${topWeakTopic.topicTitle} (${topWeakTopic.accuracy}% accuracy)`
       : `Explain today's scheduled topic step by step (${activeSubjectName})`,
-    `Give me 3 hard SS3 UTME questions (no calculator) on ${activeSubjectName}`,
+    `Give me 3 hard SS3 UTME worked problems on ${activeSubjectName}`,
     'Test me on Wounds to Wings (2027 Use of English novel) themes & characters',
   ];
 
@@ -146,19 +149,14 @@ export function AiTutorSection({ user }: AiTutorSectionProps) {
         )}
       </div>
 
-      {status && !status.available && (
+      {status && !status.available && status.reason !== 'admin_disabled' && (
         <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 flex items-start gap-3">
           <AlertCircle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
           <div className="space-y-1">
             <h2 className="font-display text-sm font-bold text-amber-950">
-              Personal AI Tutor is Currently Offline
+              AI Tutor Connection Notice
             </h2>
             <p className="text-sm text-amber-900 leading-relaxed">{status.message}</p>
-            <p className="text-xs text-amber-800">
-              {status.reason === 'admin_disabled'
-                ? 'Your LiftOff Academy administrator must enable AI Tutor access in the Admin Console before responses can be generated.'
-                : 'Your hosting administrator needs to configure the server GEMINI_API_KEY environment variable and enable AI Tutor access.'}
-            </p>
           </div>
         </div>
       )}
@@ -208,7 +206,7 @@ export function AiTutorSection({ user }: AiTutorSectionProps) {
             <button
               key={qp}
               type="button"
-              disabled={!status?.available || sending}
+              disabled={sending}
               onClick={() => sendPrompt(qp)}
               className="min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 disabled:opacity-50 text-left text-xs font-medium text-slate-800 flex items-center gap-2 transition-colors"
             >
@@ -253,13 +251,13 @@ export function AiTutorSection({ user }: AiTutorSectionProps) {
                     })}
                   </div>
                   <div
-                    className={`max-w-[88%] sm:max-w-[78%] rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap ${
+                    className={`max-w-[88%] sm:max-w-[78%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
                       isUser
                         ? 'bg-slate-900 text-white'
                         : 'bg-slate-50 border border-slate-200 text-slate-800'
                     }`}
                   >
-                    {msg.content}
+                    <AiMessageContent text={msg.content} isUser={isUser} />
                   </div>
                 </div>
               );
@@ -275,28 +273,31 @@ export function AiTutorSection({ user }: AiTutorSectionProps) {
           <div ref={listEndRef} />
         </div>
 
+        {error && (
+          <div className="mx-3 sm:mx-4 mb-2 rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-800">
+            {error}
+          </div>
+        )}
+
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            sendPrompt(prompt);
+            void sendPrompt(prompt);
           }}
           className="border-t border-slate-200 p-3 sm:p-4 flex items-center gap-2.5"
         >
           <input
             type="text"
+            enterKeyHint="send"
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
-            disabled={!status?.available || sending}
-            placeholder={
-              status?.available
-                ? `Ask about ${activeSubjectName}...`
-                : 'AI Tutor is offline until enabled by administrator'
-            }
+            disabled={sending}
+            placeholder={`Ask about ${activeSubjectName}...`}
             className="flex-1 min-h-[44px] px-4 rounded-xl border border-slate-300 text-sm disabled:bg-slate-100"
           />
           <button
             type="submit"
-            disabled={!status?.available || sending || !prompt.trim()}
+            disabled={sending || !prompt.trim()}
             className="min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-semibold flex items-center gap-2 shrink-0"
           >
             <Send className="w-4 h-4" />

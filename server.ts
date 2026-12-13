@@ -1,5 +1,7 @@
 import 'dotenv/config';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import {
@@ -11,9 +13,11 @@ import {
 } from './server/ai.ts';
 import {
   addDaysToDateKey,
+  buildAdminStudentAnalyticsReport,
   buildCombinationKey,
   buildLearningAnalytics,
   buildMockCoverageReport,
+  buildStudentLearningActivities,
   buildStudyPlan,
   computeReadingStats,
   ensureMockPaperForCombination,
@@ -70,6 +74,68 @@ interface AuthenticatedRequest extends Request {
 
 const app = express();
 app.set('trust proxy', 1);
+
+function buildStaticAllowedOrigins(): Set<string> {
+  const allowed = new Set<string>([
+    'https://localhost',
+    'http://localhost',
+    'capacitor://localhost',
+    'http://localhost:3000',
+    'http://127.0.0.1:3000',
+    'http://localhost:5173',
+  ]);
+  const rawList = [process.env.APP_URL, ...(process.env.CORS_ALLOWED_ORIGINS || '').split(',')];
+  for (const item of rawList) {
+    const trimmed = typeof item === 'string' ? item.trim() : '';
+    if (!trimmed) continue;
+    try {
+      allowed.add(new URL(trimmed).origin);
+    } catch {
+      if (/^[a-zA-Z]+:\/\/[^/\s]+$/.test(trimmed)) {
+        allowed.add(trimmed);
+      }
+    }
+  }
+  return allowed;
+}
+
+const staticAllowedOrigins = buildStaticAllowedOrigins();
+
+function isOriginAllowed(origin: string, req: Request): boolean {
+  if (staticAllowedOrigins.has(origin)) return true;
+  try {
+    const originHost = new URL(origin).host;
+    const forwardedHosts = String(req.headers['x-forwarded-host'] || '')
+      .split(',')
+      .map((h) => h.trim())
+      .filter(Boolean);
+    const candidateHosts = new Set([req.headers.host, ...forwardedHosts].filter(Boolean));
+    return candidateHosts.has(originHost);
+  } catch {
+    return false;
+  }
+}
+
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (origin && isOriginAllowed(origin, req)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,DELETE,OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization,X-Requested-With');
+  }
+  if (req.method === 'OPTIONS') {
+    if (origin && !isOriginAllowed(origin, req)) {
+      res.status(403).json({ error: 'Origin not permitted.' });
+      return;
+    }
+    res.status(204).end();
+    return;
+  }
+  next();
+});
+
 app.use(express.json({ limit: '1mb' }));
 
 const store = new LiftOffStore();
@@ -114,15 +180,28 @@ async function requireAuth(req: AuthenticatedRequest, res: Response, next: NextF
   if (!bearerToken && cookieToken && req.method !== 'GET' && req.method !== 'HEAD') {
     const requestedWith = req.headers['x-requested-with'];
     const origin = req.headers.origin;
-    const host = req.headers.host;
-    const originHost = origin ? (() => {
+    const forwardedHosts = String(req.headers['x-forwarded-host'] || '')
+      .split(',')
+      .map((h) => h.trim())
+      .filter(Boolean);
+    const candidateHosts = new Set([req.headers.host, ...forwardedHosts].filter(Boolean));
+    if (process.env.APP_URL) {
       try {
-        return new URL(origin).host;
+        candidateHosts.add(new URL(process.env.APP_URL).host);
       } catch {
-        return '';
+        // Ignore malformed APP_URL
       }
-    })() : '';
-    const sameOrigin = Boolean(host && originHost && host === originHost);
+    }
+    const originHost = origin
+      ? (() => {
+          try {
+            return new URL(origin).host;
+          } catch {
+            return '';
+          }
+        })()
+      : '';
+    const sameOrigin = Boolean(originHost && candidateHosts.has(originHost));
     if (!sameOrigin && requestedWith !== 'LiftOff') {
       res.status(403).json({ error: 'Cross-site request blocked.' });
       return;
@@ -167,13 +246,24 @@ function toPublicProfile(user: StoredUser): UserProfile {
     availableReadingMinutes: user.availableReadingMinutes ?? 180,
     preferredReadingTimes: user.preferredReadingTimes ?? ['16:00', '20:30'],
     notificationsEnabled: Boolean(user.notificationsEnabled),
+    showOnLeaderboard: user.showOnLeaderboard ?? true,
+    communityDisplayMode: user.communityDisplayMode === 'first_name_only' ? 'first_name_only' : 'full_name',
     createdAt: user.createdAt,
   };
 }
 
 // ==========================================
-// PUBLIC & ACCESS-CODE GATE ROUTES
+// HEALTH, PUBLIC & ACCESS-CODE GATE ROUTES
 // ==========================================
+
+app.get('/api/health', (_req, res) => {
+  res.json({
+    ok: true,
+    service: 'liftoff-academy-api',
+    storageMode: store.isSupabaseMode() ? 'supabase' : 'local',
+    timestamp: new Date().toISOString(),
+  });
+});
 
 app.get('/api/public/config', async (_req, res) => {
   try {
@@ -190,7 +280,7 @@ app.get('/api/public/config', async (_req, res) => {
       jambExamWindowEnd: settings.jambExamWindowEnd ?? null,
       jambExamLabel: settings.jambExamLabel || '2027 JAMB UTME Examination Window',
       mockScoringConfig: settings.mockScoringConfig,
-      aiTutorEnabled: settings.aiTutorEnabled,
+      aiTutorEnabled: true,
       cooperativeTutorialsEnabled: settings.cooperativeTutorialsEnabled,
       mockClosingPolicy: settings.mockClosingPolicy,
       isWhatsappConfigured,
@@ -459,8 +549,15 @@ app.post('/api/auth/recover/confirm', async (req, res) => {
 app.get('/api/auth/me', requireAuth, async (req: AuthenticatedRequest, res) => {
   try {
     const authUser = req.authUser!;
+    const cookies = parseCookies(req.headers.cookie);
+    const authHeader = req.headers.authorization;
+    const activeToken =
+      (authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null) ||
+      cookies.liftoff_session ||
+      undefined;
     if (authUser.id === 'env-admin' && authUser.role === 'admin') {
       res.json({
+        token: activeToken,
         user: {
           id: 'env-admin',
           fullName: 'LiftOff Administrator',
@@ -482,7 +579,7 @@ app.get('/api/auth/me', requireAuth, async (req: AuthenticatedRequest, res) => {
       res.status(401).json({ error: 'Account not found.' });
       return;
     }
-    res.json({ user: toPublicProfile(user) });
+    res.json({ token: activeToken, user: toPublicProfile(user) });
   } catch {
     res.status(500).json({ error: 'Unable to fetch user profile.' });
   }
@@ -587,6 +684,12 @@ app.patch('/api/student/preferences', requireAuth, async (req: AuthenticatedRequ
     typeof req.body?.notificationsEnabled === 'boolean' ? req.body.notificationsEnabled : undefined;
   const availableReadingMinutes =
     req.body?.availableReadingMinutes !== undefined ? Number(req.body.availableReadingMinutes) : undefined;
+  const showOnLeaderboard =
+    typeof req.body?.showOnLeaderboard === 'boolean' ? req.body.showOnLeaderboard : undefined;
+  const communityDisplayMode =
+    req.body?.communityDisplayMode === 'first_name_only' || req.body?.communityDisplayMode === 'full_name'
+      ? req.body.communityDisplayMode
+      : undefined;
 
   try {
     const updated = await store.mutate((state) => {
@@ -603,6 +706,12 @@ app.patch('/api/student/preferences', requireAuth, async (req: AuthenticatedRequ
       }
       if (availableReadingMinutes !== undefined && Number.isFinite(availableReadingMinutes)) {
         user.availableReadingMinutes = Math.max(180, Math.round(availableReadingMinutes));
+      }
+      if (showOnLeaderboard !== undefined) {
+        user.showOnLeaderboard = showOnLeaderboard;
+      }
+      if (communityDisplayMode !== undefined) {
+        user.communityDisplayMode = communityDisplayMode;
       }
       return user;
     });
@@ -656,7 +765,9 @@ app.get('/api/student/dashboard', requireAuth, async (req: AuthenticatedRequest,
       completed: completedSet.has(l.id),
     }));
 
-    const attempts = state.quizAttempts.filter((a) => a.userId === userId);
+    const attempts = state.quizAttempts
+      .filter((a) => a.userId === userId)
+      .sort((a, b) => b.completedAt.localeCompare(a.completedAt));
     const averageQuizScore =
       attempts.length > 0
         ? Math.round(
@@ -664,6 +775,52 @@ app.get('/api/student/dashboard', requireAuth, async (req: AuthenticatedRequest,
               attempts.length,
           )
         : null;
+
+    const subjectNameMap = new Map(state.subjects.map((s) => [s.id, s.name]));
+    const quizMap = new Map(state.quizzes.map((q) => [q.id, q]));
+    const recentQuizAttempts = attempts.slice(0, 6).map((a) => {
+      const quiz = quizMap.get(a.quizId);
+      const subjectId = quiz?.subjectId ?? '';
+      return {
+        id: a.id,
+        quizId: a.quizId,
+        quizTitle: quiz?.title ?? 'CBT Practice Drill',
+        subjectId,
+        subjectName: subjectNameMap.get(subjectId) ?? 'UTME Drill',
+        score: a.score,
+        totalQuestions: a.totalQuestions,
+        percentage: a.totalQuestions > 0 ? Math.round((a.score / a.totalQuestions) * 100) : 0,
+        completedAt: a.completedAt,
+      };
+    });
+
+    const recentMockAttempts = state.mockAttempts
+      .filter((m) => m.userId === userId && m.status === 'submitted' && m.submittedAt)
+      .sort((a, b) => (b.submittedAt ?? '').localeCompare(a.submittedAt ?? ''))
+      .slice(0, 5)
+      .map((m) => ({
+        id: m.id,
+        weekKey: m.weekKey,
+        scoreOver400: m.scoreOver400,
+        rawCorrect: m.rawCorrect,
+        totalQuestions: m.totalQuestions,
+        submittedAt: m.submittedAt!,
+      }));
+
+    const userNotifications = state.notifications
+      .filter((n) => n.userId === 'all' || n.userId === userId)
+      .map((n) => ({
+        id: n.id,
+        type: n.type,
+        title: n.title,
+        body: n.body,
+        isRead: n.readByUserIds.includes(userId),
+        createdAt: n.createdAt,
+      }));
+    const unreadNotificationsCount = userNotifications.filter((n) => !n.isRead).length;
+    const recentNotifications = userNotifications.slice(0, 5);
+
+    const learningActivities = user ? buildStudentLearningActivities(state, user, 8) : [];
 
     const studyPlan = user && user.role === 'student' ? buildStudyPlan(state, user) : null;
     const readingStats = user && user.role === 'student' ? computeReadingStats(state, user) : null;
@@ -686,6 +843,11 @@ app.get('/api/student/dashboard', requireAuth, async (req: AuthenticatedRequest,
       quizzesCount: state.quizzes.length,
       attemptsCount: attempts.length,
       averageQuizScore,
+      recentQuizAttempts,
+      recentMockAttempts,
+      recentNotifications,
+      unreadNotificationsCount,
+      learningActivities,
       totalLessons: filteredLessons.length,
       completedLessons: filteredLessons.filter((l) => completedSet.has(l.id)).length,
       announcements: [...state.announcements]
@@ -721,6 +883,28 @@ app.get('/api/subjects', requireAuth, async (req: AuthenticatedRequest, res) => 
       ? state.lessons.filter((l) => selectedIds.has(l.subjectId))
       : state.lessons;
 
+    const completedTopicsSet = new Set(
+      state.syllabusProgress.filter((p) => p.userId === userId).map((p) => p.topicId),
+    );
+
+    const visibleTopics = state.syllabusTopics.filter(
+      (t) =>
+        t.verificationStatus !== 'rejected' &&
+        (selectedIds ? selectedIds.has(t.subjectId) : t.subjectId !== 'subj-further-math'),
+    );
+
+    const rawMastery = state.topicMasteryByUser[userId] ?? {};
+    const topicMastery: Record<string, { attempts: number; correct: number; accuracy: number }> = {};
+    for (const [tid, m] of Object.entries(rawMastery)) {
+      if (m && m.attempts > 0) {
+        topicMastery[tid] = {
+          attempts: m.attempts,
+          correct: m.correct,
+          accuracy: Math.round((m.correct / m.attempts) * 100),
+        };
+      }
+    }
+
     res.json({
       subjects: [...visibleSubjects]
         .sort((a, b) => a.sortOrder - b.sortOrder)
@@ -738,6 +922,13 @@ app.get('/api/subjects', requireAuth, async (req: AuthenticatedRequest, res) => 
           ...l,
           completed: completedSet.has(l.id),
         })),
+      syllabusTopics: [...visibleTopics]
+        .sort((a, b) => a.sortOrder - b.sortOrder)
+        .map((t) => ({
+          ...t,
+          completed: completedTopicsSet.has(t.id),
+        })),
+      topicMastery,
     });
   } catch {
     res.status(500).json({ error: 'Unable to load lessons.' });
@@ -750,7 +941,13 @@ app.post('/api/lessons/:id/complete', requireAuth, async (req: AuthenticatedRequ
     return;
   }
   try {
-    const completed = await store.toggleLessonComplete(req.authUser!.id, req.params.id);
+    const desiredCompleted =
+      typeof req.body?.completed === 'boolean' ? req.body.completed : undefined;
+    const completed = await store.toggleLessonComplete(
+      req.authUser!.id,
+      req.params.id,
+      desiredCompleted,
+    );
     res.json({ lessonId: req.params.id, completed });
   } catch {
     res.status(500).json({ error: 'Unable to update lesson progress.' });
@@ -886,7 +1083,17 @@ app.post('/api/student/reading/start', requireAuth, async (req: AuthenticatedReq
         endedAt: null,
         dateKey: clock.dateKey,
       });
-      return computeReadingStats(state, user);
+      const computed = computeReadingStats(state, user);
+      if (computed.todaySeconds >= computed.dailyTargetMinutes * 60 && clock.dayOfWeekIndex !== 0) {
+        pushNotification(state, {
+          userId: user.id,
+          type: 'reading_target',
+          title: 'Daily 3-Hour Reading Target Achieved',
+          body: `Well done! You completed ${Math.floor(computed.todaySeconds / 60)} minutes of focused JAMB study today.`,
+          dedupeKey: `read-target:${user.id}:${clock.dateKey}`,
+        });
+      }
+      return computed;
     });
     res.json({ stats });
   } catch (err) {
@@ -992,7 +1199,7 @@ app.post('/api/student/reading/stop', requireAuth, async (req: AuthenticatedRequ
 app.get('/api/ai-tutor/status', requireAuth, async (req: AuthenticatedRequest, res) => {
   try {
     const state = await store.loadState();
-    const status = getAiAvailability(state.settings.aiTutorEnabled);
+    const status = getAiAvailability(true);
     const history = state.aiTutorMessages
       .filter((m) => m.userId === req.authUser!.id)
       .slice(-40);
@@ -1017,11 +1224,30 @@ app.post('/api/ai-tutor/chat', requireAuth, async (req: AuthenticatedRequest, re
 
   try {
     const state = await store.loadState();
-    const user = state.users.find((u) => u.id === req.authUser!.id);
-    if (!user) {
+    const foundUser = state.users.find((u) => u.id === req.authUser!.id);
+    if (!foundUser && !(req.authUser!.id === 'env-admin' && req.authUser!.role === 'admin')) {
       res.status(404).json({ error: 'Account not found.' });
       return;
     }
+    const user: StoredUser = foundUser ?? {
+      id: 'env-admin',
+      fullName: 'LiftOff Administrator',
+      email: 'admin@liftoff.local',
+      phone: '',
+      passwordHash: '',
+      role: 'admin',
+      accessCodeId: null,
+      selectedSubjectIds: [],
+      subjectsLocked: false,
+      pendingSubjectChangeRequest: null,
+      availableReadingMinutes: 180,
+      preferredReadingTimes: ['16:00', '20:30'],
+      notificationsEnabled: false,
+      recoveryCodeHash: null,
+      recoveryExpiresAt: null,
+      recoveryRequestedAt: null,
+      createdAt: new Date().toISOString(),
+    };
 
     const subjectMap = new Map(state.subjects.map((s) => [s.id, s.name]));
     const registeredSubjectNames = user.selectedSubjectIds.map(
@@ -1061,12 +1287,17 @@ app.post('/api/ai-tutor/chat', requireAuth, async (req: AuthenticatedRequest, re
       .filter((m) => !m.mastered)
       .slice(0, 4)
       .map((m) => `${m.topic}: "${m.questionText.slice(0, 90)}"`);
+    const novelChars = state.prescribedNovel.characters
+      .slice(0, 8)
+      .map((c) => `${c.name} (${c.role})`)
+      .join(', ');
+    const novelThemes = state.prescribedNovel.coreThemes.map((t) => t.title).join(', ');
     const novelContext = state.prescribedNovel.hasAuthorizedFullText
-      ? `${state.prescribedNovel.title} by ${state.prescribedNovel.author} (${state.prescribedNovel.chapters.length} verified chapters imported)`
+      ? `${state.prescribedNovel.title} by ${state.prescribedNovel.author} (${state.prescribedNovel.chapters.length} chapters available). Summary: ${state.prescribedNovel.officialSummary || ''}. Key characters: ${novelChars}. Core themes: ${novelThemes}.`
       : `${state.prescribedNovel.title} by ${state.prescribedNovel.author} (${state.prescribedNovel.officialSummary})`;
 
     const result = await generatePersonalTutorReply({
-      aiTutorEnabled: state.settings.aiTutorEnabled,
+      aiTutorEnabled: true,
       studentName: user.fullName,
       registeredSubjects: registeredSubjectNames,
       currentTopic: currentTopic
@@ -1381,7 +1612,10 @@ app.post('/api/community/channels/:channelId/messages', requireAuth, async (req:
         res.status(403).json({ error: 'You only have access to General and your 4 registered subject groups.' });
         return;
       }
-      authorName = profile.fullName;
+      authorName =
+        profile.communityDisplayMode === 'first_name_only'
+          ? `${profile.fullName.split(/\s+/)[0]} (Candidate)`
+          : profile.fullName;
     }
 
     const message = await store.createMessage({
@@ -1413,11 +1647,20 @@ app.get('/api/tutorials', requireAuth, async (req: AuthenticatedRequest, res) =>
         a.reviewStatus === 'approved_published'
           ? [...a.submissions]
               .sort((x, y) => y.score - x.score)
-              .map((s) => ({
-                studentName: s.studentName,
-                score: s.score,
-                totalQuestions: s.totalQuestions,
-              }))
+              .map((s) => {
+                const owner = state.users.find((u) => u.id === s.userId);
+                const hideName = !isAdmin && s.userId !== userId && owner?.showOnLeaderboard === false;
+                const displayName = hideName
+                  ? 'Anonymous Candidate'
+                  : owner?.communityDisplayMode === 'first_name_only' && !isAdmin && s.userId !== userId
+                    ? `${s.studentName.split(/\s+/)[0]} (Candidate)`
+                    : s.studentName;
+                return {
+                  studentName: displayName,
+                  score: s.score,
+                  totalQuestions: s.totalQuestions,
+                };
+              })
           : undefined;
 
       return {
@@ -2017,23 +2260,36 @@ app.get('/api/mock-exam/leaderboard', requireAuth, async (req: AuthenticatedRequ
         return (a.submittedAt ?? '').localeCompare(b.submittedAt ?? '');
       });
 
-    const entries = validAttempts.map((a, idx) => ({
-      rank: idx + 1,
-      studentId: a.userId,
-      studentName: a.studentName,
-      combinationLabel: orderSubjectIdsEnglishFirst(a.combinationKey.split('+'))
-        .map((id) => subjectMap.get(id)?.split(' ')[0] ?? id)
-        .join(' · '),
-      subjectScores: a.subjectBreakdown.map((sb) => ({
-        subjectId: sb.subjectId,
-        subjectName: sb.subjectName,
-        scoreOver100: sb.scoreOver100,
-      })),
-      scoreOver400: a.scoreOver400,
-      submittedAt: a.submittedAt!,
-    }));
+    const userMap = new Map(state.users.map((u) => [u.id, u]));
+    const viewerId = req.authUser!.id;
+    const entries = validAttempts.map((a, idx) => {
+      const owner = userMap.get(a.userId);
+      const isSelf = a.userId === viewerId;
+      const hidden = !isAdmin && !isSelf && owner?.showOnLeaderboard === false;
+      const studentName = hidden
+        ? 'Anonymous Candidate'
+        : !isAdmin && !isSelf && owner?.communityDisplayMode === 'first_name_only'
+          ? `${a.studentName.split(/\s+/)[0]} (Candidate)`
+          : a.studentName;
+      return {
+        rank: idx + 1,
+        studentId: hidden ? `anon-${idx + 1}` : a.userId,
+        studentName,
+        combinationLabel: orderSubjectIdsEnglishFirst(a.combinationKey.split('+'))
+          .map((id) => subjectMap.get(id)?.split(' ')[0] ?? id)
+          .join(' · '),
+        subjectScores: a.subjectBreakdown.map((sb) => ({
+          subjectId: sb.subjectId,
+          subjectName: sb.subjectName,
+          scoreOver100: sb.scoreOver100,
+        })),
+        scoreOver400: a.scoreOver400,
+        submittedAt: a.submittedAt!,
+      };
+    });
 
-    const myPosition = entries.find((e) => e.studentId === req.authUser!.id) ?? null;
+    const myAttemptIdx = validAttempts.findIndex((a) => a.userId === viewerId);
+    const myPosition = myAttemptIdx >= 0 ? entries[myAttemptIdx] : null;
 
     res.json({
       weekKey,
@@ -2279,7 +2535,7 @@ app.get('/api/admin/overview', requireAuth, requireAdmin, async (_req, res) => {
         totalSyllabusTopics: state.syllabusTopics.length,
         totalMockQuestions: state.mockQuestions.length,
       },
-      settings: state.settings,
+      settings: { ...state.settings, aiTutorEnabled: true },
       integrations: {
         storageMode: store.isSupabaseMode() ? 'supabase' : 'local',
         supabaseBackendConfigured: store.isSupabaseMode(),
@@ -2292,7 +2548,7 @@ app.get('/api/admin/overview', requireAuth, requireAdmin, async (_req, res) => {
         whatsappNumberConfigured:
           state.settings.adminWhatsappNumber !== 'PLACEHOLDER_ADMIN_NUMBER',
         aiApiKeyConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
-        aiTutorEnabled: state.settings.aiTutorEnabled,
+        aiTutorEnabled: true,
         jambExamDateConfigured: Boolean(state.settings.jambExamDate),
       },
     });
@@ -2387,9 +2643,7 @@ app.patch('/api/admin/settings', requireAuth, requireAdmin, async (req, res) => 
     };
   }
 
-  if (typeof req.body?.aiTutorEnabled === 'boolean') {
-    patch.aiTutorEnabled = req.body.aiTutorEnabled;
-  }
+  patch.aiTutorEnabled = true;
 
   if (typeof req.body?.cooperativeTutorialsEnabled === 'boolean') {
     patch.cooperativeTutorialsEnabled = req.body.cooperativeTutorialsEnabled;
@@ -2541,6 +2795,47 @@ app.get('/api/admin/students', requireAuth, requireAdmin, async (_req, res) => {
     res.json({ students: rows });
   } catch {
     res.status(500).json({ error: 'Unable to load students.' });
+  }
+});
+
+// Real-Time Student Analytics & Performance Intelligence Report
+app.get('/api/admin/analytics', requireAuth, requireAdmin, async (_req, res) => {
+  try {
+    const state = await store.loadState();
+    const report = buildAdminStudentAnalyticsReport(state);
+    res.json(report);
+  } catch {
+    res.status(500).json({ error: 'Unable to compute real-time student analytics.' });
+  }
+});
+
+// Send targeted study nudge or feedback notification to a specific student
+app.post('/api/admin/students/:id/notify', requireAuth, requireAdmin, async (req, res) => {
+  const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+  const body = typeof req.body?.body === 'string' ? req.body.body.trim() : '';
+  if (title.length < 3 || body.length < 5) {
+    res.status(400).json({ error: 'Notification title and message are required.' });
+    return;
+  }
+
+  try {
+    await store.mutate((state) => {
+      const student = state.users.find((u) => u.id === req.params.id && u.role === 'student');
+      if (!student) throw new StoreError('Student not found.', 404);
+      pushNotification(state, {
+        userId: student.id,
+        type: 'reading_reminder',
+        title,
+        body,
+      });
+    });
+    res.status(201).json({ ok: true });
+  } catch (err) {
+    if (err instanceof StoreError) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
+    res.status(500).json({ error: 'Unable to send student notification.' });
   }
 });
 
@@ -2871,12 +3166,18 @@ app.post('/api/admin/tutorials/:id/generate-assignment', requireAuth, requireAdm
         subjectName: session.subjectName,
         title: `${session.subjectName}: ${session.topicTitle} — Daily Assignment`,
         dueAt: `${dueDateKey}T12:00:00+01:00`,
-        reviewStatus: 'approved_published' as const,
+        reviewStatus: 'pending_review' as const,
         questions: gen.questions.map((q) => ({ id: crypto.randomUUID(), ...q })),
         submissions: [],
         createdAt: new Date().toISOString(),
       };
       draft.assignments.unshift(assignment);
+      pushNotification(draft, {
+        userId: 'all',
+        type: 'assignment',
+        title: `New Daily Assignment Ready: ${session.subjectName}`,
+        body: `Complete "${assignment.title}" before 12:00 PM on the next study day. Verified answers and rankings publish after admin key review.`,
+      });
       return assignment;
     });
 
@@ -2943,13 +3244,23 @@ function normalizeVerificationStatus(
   rawStatus: unknown,
   rawIsApproved: unknown,
 ): MockQuestionVerificationStatus {
-  if (rawStatus === 'approved' || rawStatus === 'pending_review' || rawStatus === 'rejected') {
+  if (
+    rawStatus === 'draft' ||
+    rawStatus === 'generated' ||
+    rawStatus === 'awaiting_review' ||
+    rawStatus === 'reviewed' ||
+    rawStatus === 'approved' ||
+    rawStatus === 'rejected'
+  ) {
     return rawStatus;
   }
-  if (typeof rawIsApproved === 'boolean') {
-    return rawIsApproved ? 'approved' : 'pending_review';
+  if (rawStatus === 'pending_review') {
+    return 'awaiting_review';
   }
-  return 'pending_review';
+  if (typeof rawIsApproved === 'boolean') {
+    return rawIsApproved ? 'approved' : 'awaiting_review';
+  }
+  return 'awaiting_review';
 }
 
 app.get('/api/admin/mock-coverage', requireAuth, requireAdmin, async (_req, res) => {
@@ -2969,15 +3280,21 @@ app.get('/api/admin/mock-bank', requireAuth, requireAdmin, async (_req, res) => 
     scoringConfig: state.settings.mockScoringConfig,
     scoringNotice: MOCK_SCORING_NOTICE,
     coverageReport: buildMockCoverageReport(state),
-    questions: state.mockQuestions.map((q) => ({
-      ...q,
-      subjectName: subjectMap.get(q.subjectId) ?? q.subjectId,
-      syllabusTopicTitle:
-        q.syllabusTopicTitle ?? (q.syllabusTopicId ? topicTitleMap.get(q.syllabusTopicId) : undefined),
-      verificationStatus:
-        q.verificationStatus ?? (q.isApproved ? 'approved' : 'pending_review'),
-      humanReviewed: Boolean(q.humanReviewed),
-    })),
+    questions: state.mockQuestions.map((q) => {
+      const rawStatus = q.verificationStatus as string | undefined;
+      const status =
+        rawStatus === 'pending_review'
+          ? 'awaiting_review'
+          : rawStatus ?? (q.isApproved ? 'approved' : 'awaiting_review');
+      return {
+        ...q,
+        subjectName: subjectMap.get(q.subjectId) ?? q.subjectId,
+        syllabusTopicTitle:
+          q.syllabusTopicTitle ?? (q.syllabusTopicId ? topicTitleMap.get(q.syllabusTopicId) : undefined),
+        verificationStatus: status,
+        humanReviewed: Boolean(q.humanReviewed),
+      };
+    }),
     papers: state.mockPapers
       .filter((p) => p.weekKey === weekKey)
       .map((p) => {
@@ -3090,14 +3407,14 @@ app.post('/api/admin/mock-questions/bulk', requireAuth, requireAdmin, async (req
   const subjectId = typeof req.body?.subjectId === 'string' ? req.body.subjectId : '';
   const itemsRaw = Array.isArray(req.body?.questions) ? req.body.questions : [];
   const defaultSourceLabel = normalizeSourceLabel(req.body?.sourceLabel);
-  const defaultVerificationStatus = normalizeVerificationStatus(
-    req.body?.verificationStatus,
-    req.body?.isApproved ?? false,
-  );
+  const defaultVerificationStatus =
+    req.body?.verificationStatus !== undefined || req.body?.isApproved !== undefined
+      ? normalizeVerificationStatus(req.body?.verificationStatus, req.body?.isApproved)
+      : defaultSourceLabel === 'liftoff_original_practice'
+        ? 'generated'
+        : 'awaiting_review';
   const defaultHumanReviewed =
-    typeof req.body?.humanReviewed === 'boolean'
-      ? req.body.humanReviewed
-      : defaultVerificationStatus === 'approved';
+    typeof req.body?.humanReviewed === 'boolean' ? req.body.humanReviewed : false;
 
   if (!subjectId || itemsRaw.length === 0) {
     res.status(400).json({ error: 'Subject ID and a non-empty questions array are required.' });
@@ -3688,7 +4005,16 @@ app.get('/api/offline/bundle', requireAuth, async (req: AuthenticatedRequest, re
       typeof req.query.subjectIds === 'string' && req.query.subjectIds.trim()
         ? req.query.subjectIds.split(',').map((s) => s.trim()).filter(Boolean)
         : null;
-    const downloadSet = requestedSubjectsParam ? new Set(requestedSubjectsParam) : subjectSet;
+    const isRestrictedStudent = Boolean(
+      user && user.role === 'student' && user.selectedSubjectIds.length === 4,
+    );
+    const filteredRequested = requestedSubjectsParam
+      ? isRestrictedStudent
+        ? requestedSubjectsParam.filter((id) => subjectSet.has(id))
+        : requestedSubjectsParam
+      : null;
+    const downloadSet =
+      filteredRequested && filteredRequested.length > 0 ? new Set(filteredRequested) : subjectSet;
 
     const lessons = state.lessons
       .filter((l) => downloadSet.has(l.subjectId))
@@ -3698,15 +4024,16 @@ app.get('/api/offline/bundle', requireAuth, async (req: AuthenticatedRequest, re
       (t) => downloadSet.has(t.subjectId) && t.verificationStatus !== 'rejected',
     );
 
+    const subjectMap = new Map(state.subjects.map((s) => [s.id, s.name]));
     const quizzes = state.quizzes
       .filter((q) => downloadSet.has(q.subjectId))
       .map((q) => ({
         ...q,
+        subjectName: subjectMap.get(q.subjectId) ?? q.subjectId,
         questions: state.quizQuestions.filter((qq) => qq.quizId === q.id),
       }));
 
     // Compact offline practice pack: up to 40 approved questions per downloaded subject
-    const subjectMap = new Map(state.subjects.map((s) => [s.id, s.name]));
     const offlinePracticeQuestions = Array.from(downloadSet).flatMap((sid) =>
       state.mockQuestions
         .filter((q) => q.subjectId === sid && q.isApproved && q.verificationStatus !== 'rejected')
@@ -3725,6 +4052,18 @@ app.get('/api/offline/bundle', requireAuth, async (req: AuthenticatedRequest, re
         })),
     );
 
+    const rawMastery = state.topicMasteryByUser[req.authUser!.id] ?? {};
+    const topicMastery: Record<string, { attempts: number; correct: number; accuracy: number }> = {};
+    for (const [tid, m] of Object.entries(rawMastery)) {
+      if (m && m.attempts > 0) {
+        topicMastery[tid] = {
+          attempts: m.attempts,
+          correct: m.correct,
+          accuracy: Math.round((m.correct / m.attempts) * 100),
+        };
+      }
+    }
+
     res.json({
       downloadedAt: new Date().toISOString(),
       subjects: state.subjects.filter((s) => downloadSet.has(s.id)),
@@ -3732,7 +4071,9 @@ app.get('/api/offline/bundle', requireAuth, async (req: AuthenticatedRequest, re
       syllabusTopics,
       quizzes,
       offlinePracticeQuestions,
+      topicMastery,
       prescribedNovel: state.prescribedNovel,
+      novelProgress: state.novelProgressByUser[req.authUser!.id] ?? null,
       studyPlan: user && user.role === 'student' ? buildStudyPlan(state, user) : null,
     });
   } catch {
@@ -3757,6 +4098,12 @@ app.post('/api/student/offline-sync', requireAuth, async (req: AuthenticatedRequ
       let processedCount = 0;
       let skippedDuplicates = 0;
 
+      const parseTs = (iso?: string | null): number => {
+        if (!iso) return 0;
+        const parsed = Date.parse(iso);
+        return Number.isFinite(parsed) ? parsed : 0;
+      };
+
       for (const action of actionsRaw.slice(0, 100)) {
         if (!action || typeof action.syncId !== 'string' || !action.syncId) continue;
         if (processedSet.has(action.syncId)) {
@@ -3766,17 +4113,24 @@ app.post('/api/student/offline-sync', requireAuth, async (req: AuthenticatedRequ
         processedSet.add(action.syncId);
         state.processedSyncIds.push(action.syncId);
 
+        const actionTsIso =
+          action.timestamp && Number.isFinite(Date.parse(action.timestamp))
+            ? action.timestamp
+            : new Date().toISOString();
+        const actionTsMs = parseTs(actionTsIso);
+
         if (action.type === 'lesson_complete' && action.lessonId) {
-          const exists = state.lessonProgress.some(
+          const existing = state.lessonProgress.find(
             (p) => p.userId === userId && p.lessonId === action.lessonId,
           );
-          if (action.completed && !exists) {
+          const serverTsMs = existing ? parseTs(existing.completedAt) : 0;
+          if (action.completed && !existing) {
             state.lessonProgress.push({
               userId,
               lessonId: action.lessonId,
-              completedAt: action.timestamp || new Date().toISOString(),
+              completedAt: actionTsIso,
             });
-          } else if (!action.completed && exists) {
+          } else if (!action.completed && existing && actionTsMs >= serverTsMs) {
             state.lessonProgress = state.lessonProgress.filter(
               (p) => !(p.userId === userId && p.lessonId === action.lessonId),
             );
@@ -3785,16 +4139,17 @@ app.post('/api/student/offline-sync', requireAuth, async (req: AuthenticatedRequ
         } else if (action.type === 'syllabus_complete' && action.topicId) {
           const existsTopic = state.syllabusTopics.some((t) => t.id === action.topicId);
           if (existsTopic) {
-            const exists = state.syllabusProgress.some(
+            const existing = state.syllabusProgress.find(
               (p) => p.userId === userId && p.topicId === action.topicId,
             );
-            if (action.completed && !exists) {
+            const serverTsMs = existing ? parseTs(existing.completedAt) : 0;
+            if (action.completed && !existing) {
               state.syllabusProgress.push({
                 userId,
                 topicId: action.topicId,
-                completedAt: action.timestamp || new Date().toISOString(),
+                completedAt: actionTsIso,
               });
-            } else if (!action.completed && exists) {
+            } else if (!action.completed && existing && actionTsMs >= serverTsMs) {
               state.syllabusProgress = state.syllabusProgress.filter(
                 (p) => !(p.userId === userId && p.topicId === action.topicId),
               );
@@ -3811,13 +4166,27 @@ app.post('/api/student/offline-sync', requireAuth, async (req: AuthenticatedRequ
               id: crypto.randomUUID(),
               userId,
               subjectId: action.subjectId,
-              startedAt: action.timestamp || new Date().toISOString(),
+              startedAt: actionTsIso,
               pausedAt: null,
               accumulatedSeconds: secs,
               isCompleted: true,
-              endedAt: action.timestamp || new Date().toISOString(),
+              endedAt: actionTsIso,
               dateKey,
             });
+            const statsAfter = computeReadingStats(state, user);
+            if (
+              dateKey === getLagosClock().dateKey &&
+              statsAfter.todaySeconds >= statsAfter.dailyTargetMinutes * 60 &&
+              getLagosClock().dayOfWeekIndex !== 0
+            ) {
+              pushNotification(state, {
+                userId: user.id,
+                type: 'reading_target',
+                title: 'Daily 3-Hour Reading Target Achieved',
+                body: `Well done! Your synced offline reading brings today's total to ${Math.floor(statsAfter.todaySeconds / 60)} minutes.`,
+                dedupeKey: `read-target:${user.id}:${dateKey}`,
+              });
+            }
           }
           processedCount += 1;
         } else if (action.type === 'practice_result' && Array.isArray(action.outcomes)) {
@@ -3829,7 +4198,7 @@ app.post('/api/student/offline-sync', requireAuth, async (req: AuthenticatedRequ
               selectedIndex: o.selectedIndex,
               isCorrect: Boolean(o.isCorrect),
             })),
-            action.timestamp || new Date().toISOString(),
+            actionTsIso,
           );
           processedCount += 1;
         } else if (action.type === 'novel_progress') {
@@ -3838,22 +4207,32 @@ app.post('/api/student/offline-sync', requireAuth, async (req: AuthenticatedRequ
             scrollPercent: 0,
             bookmarkedChapterIds: [],
             notesByChapter: {},
-            updatedAt: new Date().toISOString(),
+            updatedAt: new Date(0).toISOString(),
           };
-          state.novelProgressByUser[userId] = {
-            lastChapterId: action.lastChapterId ?? prev.lastChapterId,
-            scrollPercent:
-              typeof action.scrollPercent === 'number'
-                ? Math.min(100, Math.max(0, Math.round(action.scrollPercent)))
-                : prev.scrollPercent,
-            bookmarkedChapterIds: Array.isArray(action.bookmarkedChapterIds)
-              ? action.bookmarkedChapterIds
-              : prev.bookmarkedChapterIds,
-            notesByChapter: action.notesByChapter
-              ? { ...prev.notesByChapter, ...action.notesByChapter }
-              : prev.notesByChapter,
-            updatedAt: action.timestamp || new Date().toISOString(),
-          };
+          const prevTsMs = parseTs(prev.updatedAt);
+          if (actionTsMs >= prevTsMs) {
+            state.novelProgressByUser[userId] = {
+              lastChapterId: action.lastChapterId ?? prev.lastChapterId,
+              scrollPercent:
+                typeof action.scrollPercent === 'number'
+                  ? Math.min(100, Math.max(0, Math.round(action.scrollPercent)))
+                  : prev.scrollPercent,
+              bookmarkedChapterIds: Array.isArray(action.bookmarkedChapterIds)
+                ? action.bookmarkedChapterIds
+                : prev.bookmarkedChapterIds,
+              notesByChapter: action.notesByChapter
+                ? { ...prev.notesByChapter, ...action.notesByChapter }
+                : prev.notesByChapter,
+              updatedAt: actionTsIso,
+            };
+          } else if (action.notesByChapter) {
+            // Preserve newer server navigation state while filling only missing chapter notes
+            const mergedNotes = { ...action.notesByChapter, ...prev.notesByChapter };
+            state.novelProgressByUser[userId] = {
+              ...prev,
+              notesByChapter: mergedNotes,
+            };
+          }
           processedCount += 1;
         }
       }
@@ -4115,6 +4494,9 @@ app.post('/api/novel/progress', requireAuth, async (req: AuthenticatedRequest, r
           typeof req.body?.scrollPercent === 'number'
             ? Math.min(100, Math.max(0, Math.round(req.body.scrollPercent)))
             : prev.scrollPercent,
+        completedChapterIds: Array.isArray(req.body?.completedChapterIds)
+          ? req.body.completedChapterIds.filter((x: unknown): x is string => typeof x === 'string')
+          : prev.completedChapterIds ?? [],
         bookmarkedChapterIds: Array.isArray(req.body?.bookmarkedChapterIds)
           ? req.body.bookmarkedChapterIds.filter((x: unknown): x is string => typeof x === 'string')
           : prev.bookmarkedChapterIds,
@@ -4365,7 +4747,7 @@ app.post('/api/admin/novel/chapters/:id/ai-extract', requireAuth, requireAdmin, 
             explanation: q.explanation,
             sourceLabel: 'liftoff_original_practice',
             sourceDetail: `AI Draft from Authorized Text (${target.title}) — Needs Admin Review`,
-            verificationStatus: 'pending_review',
+            verificationStatus: 'generated',
             humanReviewed: false,
             isApproved: false,
             isPrescribedNovel: true,
@@ -4395,7 +4777,7 @@ app.get('/api/admin/system/health', requireAuth, requireAdmin, async (_req, res)
     const state = await store.loadState();
     const dbFileSizeBytes = await store.getDbFileSizeBytes();
     const pendingQuestionsCount = state.mockQuestions.filter(
-      (q) => q.verificationStatus === 'pending_review' || !q.isApproved,
+      (q) => !q.isApproved && q.verificationStatus !== 'rejected',
     ).length;
     const pendingAssignmentsCount = state.assignments.filter(
       (a) => a.reviewStatus === 'pending_review',
@@ -4481,22 +4863,44 @@ async function startServer() {
 
   startBackendScheduler(store);
 
+  const httpServer = http.createServer(app);
+
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        watch: null,
+        allowedHosts: true,
+        ws: { server: httpServer },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
-    });
+    const indexHtmlPath = path.join(distDir, 'index.html');
+    if (fs.existsSync(indexHtmlPath)) {
+      app.use(express.static(distDir));
+      app.get('*', (_req, res) => {
+        res.sendFile(indexHtmlPath);
+      });
+    } else {
+      app.get('/', (_req, res) => {
+        res.json({
+          ok: true,
+          service: 'liftoff-academy-api',
+          storageMode: store.isSupabaseMode() ? 'supabase' : 'local',
+        });
+      });
+      app.use((_req, res) => {
+        res.status(404).json({ error: 'Not found.' });
+      });
+    }
   }
 
-  app.listen(port, '0.0.0.0', () => {
+  httpServer.listen(port, '0.0.0.0', () => {
     console.log(`LiftOff Academy server running on http://0.0.0.0:${port}`);
   });
 }

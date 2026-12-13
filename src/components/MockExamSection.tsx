@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
-import { Award, CheckCircle2, Clock, Lock, PlayCircle, Trophy } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Award, CheckCircle2, Clock, CloudOff, Lock, PlayCircle, RefreshCw, Trophy } from 'lucide-react';
 import { apiRequest, ApiError } from '../lib/api';
+import { clearMockDraft, getMockDraft, saveMockDraft } from '../lib/offlineDb';
 import { LeaderboardCardGenerator } from './LeaderboardCardGenerator';
 import type { MockExamStatus, WeeklyLeaderboard } from '../types/app';
 
@@ -8,6 +9,10 @@ export function MockExamSection() {
   const [status, setStatus] = useState<MockExamStatus | null>(null);
   const [leaderboard, setLeaderboard] = useState<WeeklyLeaderboard | null>(null);
   const [answers, setAnswers] = useState<Record<string, number>>({});
+  const answersRef = useRef<Record<string, number>>({});
+  const attemptEndLocalMsRef = useRef<number>(0);
+  const submittingRef = useRef(false);
+
   const [currentIdx, setCurrentIdx] = useState(0);
   const [onlyUnanswered, setOnlyUnanswered] = useState(false);
   const [remainingSeconds, setRemainingSeconds] = useState(0);
@@ -17,6 +22,8 @@ export function MockExamSection() {
   const [submitting, setSubmitting] = useState(false);
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
   const [showReview, setShowReview] = useState(false);
+  const [saveWarning, setSaveWarning] = useState<string | null>(null);
+  const [pendingSubmitOffline, setPendingSubmitOffline] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function loadMockData() {
@@ -30,8 +37,31 @@ export function MockExamSection() {
       setStatus(st);
       setLeaderboard(lb);
       if (st.activeAttempt) {
-        setAnswers(st.activeAttempt.savedAnswers);
+        const localDraft = await getMockDraft(st.activeAttempt.id);
+        const mergedAnswers = {
+          ...st.activeAttempt.savedAnswers,
+          ...(localDraft?.answers ?? {}),
+        };
+        answersRef.current = mergedAnswers;
+        setAnswers(mergedAnswers);
+        attemptEndLocalMsRef.current = Date.now() + st.activeAttempt.remainingSeconds * 1000;
         setRemainingSeconds(st.activeAttempt.remainingSeconds);
+
+        const hasExtraLocal = Object.keys(mergedAnswers).some(
+          (k) => mergedAnswers[k] !== st.activeAttempt?.savedAnswers[k],
+        );
+        if (hasExtraLocal) {
+          apiRequest('/api/mock-exam/save', {
+            method: 'POST',
+            body: { answers: mergedAnswers },
+          })
+            .then(() => setSaveWarning(null))
+            .catch(() =>
+              setSaveWarning(
+                'Some answers were saved on this device while offline and are waiting to sync.',
+              ),
+            );
+        }
       }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Unable to load Weekly Mock Exam.');
@@ -44,37 +74,52 @@ export function MockExamSection() {
     loadMockData();
   }, []);
 
-  // Live countdown synced from server remainingSeconds
+  // Drift-resistant live countdown synced to server remainingSeconds
   useEffect(() => {
     if (!status?.activeAttempt) return;
+    if (attemptEndLocalMsRef.current <= 0) {
+      attemptEndLocalMsRef.current = Date.now() + status.activeAttempt.remainingSeconds * 1000;
+    }
     const timer = window.setInterval(() => {
-      setRemainingSeconds((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(timer);
-          handleSubmitMock(true);
-          return 0;
-        }
-        return prev - 1;
-      });
+      const left = Math.max(0, Math.ceil((attemptEndLocalMsRef.current - Date.now()) / 1000));
+      setRemainingSeconds(left);
+      if (left <= 0) {
+        window.clearInterval(timer);
+        void handleSubmitMock(true);
+      }
     }, 1000);
     return () => window.clearInterval(timer);
   }, [status?.activeAttempt?.id]);
 
-  // Periodic background auto-save every 20s while exam is running
+  // Periodic background auto-save every 20s & automatic online flush
   useEffect(() => {
-    if (!status?.activeAttempt) return;
-    const saver = window.setInterval(() => {
+    const attemptId = status?.activeAttempt?.id;
+    if (!attemptId) return;
+    const flushNow = () => {
       apiRequest('/api/mock-exam/save', {
         method: 'POST',
-        body: { answers },
-      }).catch(() => {});
-    }, 20000);
-    return () => window.clearInterval(saver);
-  }, [status?.activeAttempt?.id, answers]);
+        body: { answers: answersRef.current },
+      })
+        .then(() => setSaveWarning(null))
+        .catch(() => {
+          setSaveWarning(
+            'Connection interrupted — your mock answers are safely saved on this device.',
+          );
+        });
+    };
+    const saver = window.setInterval(flushNow, 20000);
+    window.addEventListener('online', flushNow);
+    return () => {
+      window.clearInterval(saver);
+      window.removeEventListener('online', flushNow);
+    };
+  }, [status?.activeAttempt?.id]);
 
   async function handleStartMock() {
     setStarting(true);
     setError(null);
+    setPendingSubmitOffline(false);
+    setSaveWarning(null);
     try {
       await apiRequest('/api/mock-exam/start', { method: 'POST' });
       setCurrentIdx(0);
@@ -87,41 +132,67 @@ export function MockExamSection() {
   }
 
   async function handlePickAnswer(questionId: string, optionIdx: number) {
-    const next = { ...answers, [questionId]: optionIdx };
+    const next = { ...answersRef.current, [questionId]: optionIdx };
+    answersRef.current = next;
     setAnswers(next);
+    if (status?.activeAttempt?.id) {
+      void saveMockDraft(status.activeAttempt.id, next);
+    }
     apiRequest('/api/mock-exam/save', {
       method: 'POST',
       body: { answers: { [questionId]: optionIdx } },
-    }).catch(() => {});
+    })
+      .then(() => setSaveWarning(null))
+      .catch(() => {
+        setSaveWarning(
+          'Connection interrupted — your mock answers are safely saved on this device.',
+        );
+      });
   }
 
   function requestManualSubmit() {
     if (!status?.activeAttempt) return;
     const total = status.activeAttempt.questions.length;
-    const answered = Object.keys(answers).length;
+    const answered = Object.keys(answersRef.current).length;
     if (answered < total) {
       setConfirmSubmitOpen(true);
       return;
     }
-    handleSubmitMock(false);
+    void handleSubmitMock(false);
   }
 
   async function handleSubmitMock(auto = false) {
-    if (submitting) return;
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setConfirmSubmitOpen(false);
     setSubmitting(true);
     setError(null);
     try {
       await apiRequest('/api/mock-exam/submit', {
         method: 'POST',
-        body: { answers },
+        body: { answers: answersRef.current },
       });
+      if (status?.activeAttempt?.id) {
+        await clearMockDraft(status.activeAttempt.id);
+      }
+      setPendingSubmitOffline(false);
+      setSaveWarning(null);
       await loadMockData();
     } catch (err) {
-      if (!auto) {
-        setError(err instanceof ApiError ? err.message : 'Unable to submit mock exam.');
+      const msg =
+        err instanceof ApiError
+          ? err.message
+          : 'Unable to submit mock exam. Your answers remain saved on this device.';
+      if (err instanceof ApiError && err.isOffline) {
+        setPendingSubmitOffline(true);
       }
+      setError(
+        auto
+          ? `Time elapsed, but submission could not reach the server: ${msg}`
+          : msg,
+      );
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   }
@@ -183,6 +254,41 @@ export function MockExamSection() {
             </button>
           </div>
         </div>
+
+        {(saveWarning || pendingSubmitOffline) && (
+          <div className="bg-amber-50 border border-amber-300 text-amber-950 rounded-xl px-4 py-3 text-xs sm:text-sm flex flex-wrap items-center justify-between gap-3">
+            <span className="flex items-center gap-2">
+              <CloudOff className="w-4 h-4 text-amber-700 shrink-0" />
+              <span>
+                {saveWarning ??
+                  'Submission pending connection — your saved answers are intact on this device.'}
+              </span>
+            </span>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => handleSubmitMock(false)}
+              className="min-h-[34px] px-3 rounded-lg bg-amber-800 hover:bg-amber-900 text-white text-xs font-semibold flex items-center gap-1.5"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Retry Submit</span>
+            </button>
+          </div>
+        )}
+
+        {error && (
+          <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-sm text-red-800 flex flex-wrap items-center justify-between gap-2">
+            <span>{error}</span>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => handleSubmitMock(false)}
+              className="min-h-[34px] px-3 rounded-lg bg-red-700 hover:bg-red-800 text-white text-xs font-semibold"
+            >
+              Retry Submission
+            </button>
+          </div>
+        )}
 
         {confirmSubmitOpen && (
           <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">

@@ -34,6 +34,11 @@ import {
   type StoredUser,
   type StoredWeeklyLeaderboard,
 } from './seed.ts';
+import {
+  buildCompleteSyllabusLessons,
+  upgradeMockQuestionExplanation,
+} from './syllabus-lessons.ts';
+import type { MockQuestionVerificationStatus } from '../src/types/app.ts';
 
 export class StoreError extends Error {
   status: number;
@@ -88,6 +93,8 @@ export class LiftOffStore {
           ? u.preferredReadingTimes
           : ['16:00', '20:30'],
       notificationsEnabled: Boolean(u.notificationsEnabled),
+      showOnLeaderboard: u.showOnLeaderboard ?? true,
+      communityDisplayMode: u.communityDisplayMode === 'first_name_only' ? 'first_name_only' : 'full_name',
     }));
 
     // Ensure all recognised JAMB subjects exist alongside any custom admin-added subjects
@@ -178,6 +185,24 @@ export class LiftOffStore {
       return { id: matched?.id ?? null, title: matched?.title ?? q.syllabusTopicTitle ?? q.topic };
     };
 
+    const normalizeQuestionStatus = (
+      rawStatus: unknown,
+      isApprovedFlag: unknown,
+    ): MockQuestionVerificationStatus => {
+      if (
+        rawStatus === 'draft' ||
+        rawStatus === 'generated' ||
+        rawStatus === 'awaiting_review' ||
+        rawStatus === 'reviewed' ||
+        rawStatus === 'approved' ||
+        rawStatus === 'rejected'
+      ) {
+        return rawStatus;
+      }
+      if (rawStatus === 'pending_review') return 'awaiting_review';
+      return isApprovedFlag ? 'approved' : 'awaiting_review';
+    };
+
     const existingQuestions = Array.isArray(raw.mockQuestions) ? raw.mockQuestions : [];
     const existingQuestionIds = new Set(existingQuestions.map((q) => q.id));
     const existingQuestionKeys = new Set(
@@ -185,11 +210,10 @@ export class LiftOffStore {
     );
     const mergedMockQuestions: StoredMockQuestion[] = [
       ...existingQuestions.map((q) => {
-        const verificationStatus =
-          q.verificationStatus ?? (q.isApproved ? 'approved' : 'pending_review');
+        const verificationStatus = normalizeQuestionStatus(q.verificationStatus, q.isApproved);
         const sourceLabel = q.sourceLabel ?? 'liftoff_original_practice';
         const resolvedTopic = resolveLegacyTopic(q);
-        return {
+        return upgradeMockQuestionExplanation({
           ...q,
           syllabusTopicId: resolvedTopic.id,
           syllabusTopicTitle: resolvedTopic.title ?? q.syllabusTopicTitle,
@@ -203,16 +227,19 @@ export class LiftOffStore {
                 : 'Original LiftOff UTME Practice Question (IBASS Syllabus Aligned — Not Official Past Question)'),
           verificationStatus,
           humanReviewed:
-            q.humanReviewed ??
-            (sourceLabel === 'admin_authored' || sourceLabel === 'verified_past_question'),
+            typeof q.humanReviewed === 'boolean'
+              ? q.humanReviewed
+              : sourceLabel === 'admin_authored' || sourceLabel === 'verified_past_question',
           isApproved: verificationStatus === 'approved',
-        };
+        });
       }),
-      ...seedBank.filter(
-        (q) =>
-          !existingQuestionIds.has(q.id) &&
-          !existingQuestionKeys.has(`${q.subjectId}::${q.questionText.trim().toLowerCase()}`),
-      ),
+      ...seedBank
+        .filter(
+          (q) =>
+            !existingQuestionIds.has(q.id) &&
+            !existingQuestionKeys.has(`${q.subjectId}::${q.questionText.trim().toLowerCase()}`),
+        )
+        .map(upgradeMockQuestionExplanation),
     ];
 
     const rawSettings = raw.settings ?? ({} as Partial<StoredSettings>);
@@ -239,24 +266,54 @@ export class LiftOffStore {
         ...DEFAULT_MOCK_SCORING_CONFIG,
         ...(rawSettings.mockScoringConfig ?? {}),
       },
+      aiTutorEnabled: true,
     };
 
     const existingLessons = Array.isArray(raw.lessons) ? raw.lessons : [];
     const existingLessonIds = new Set(existingLessons.map((l) => l.id));
     const seedLessonMap = new Map(defaults.lessons.map((l) => [l.id, l]));
-    const mergedLessons: StoredLesson[] = [
+    const baseMergedLessons: StoredLesson[] = [
       ...existingLessons.map((l) => {
         const seedMatch = seedLessonMap.get(l.id);
+        const isCustomAdminLesson = uuidPattern.test(l.id);
+        const shouldUseSeedContent =
+          !isCustomAdminLesson &&
+          Boolean(seedMatch?.content) &&
+          (!l.content ||
+            l.content.length < 500 ||
+            l.content.includes('1. IBASS Topic Scope') ||
+            l.content.includes('JAMB prohibits') ||
+            l.content.includes('forbids scientific calculators') ||
+            l.content.includes('without a calculator') ||
+            l.content.includes('MATHEMATICS MASTERCLASS'));
         return {
           ...l,
+          summary: !isCustomAdminLesson && seedMatch?.summary ? seedMatch.summary : l.summary,
+          content: shouldUseSeedContent && seedMatch?.content ? seedMatch.content : l.content,
           conceptChecks:
-            Array.isArray(l.conceptChecks) && l.conceptChecks.length > 0
+            Array.isArray(l.conceptChecks) && l.conceptChecks.length >= 20
               ? l.conceptChecks
-              : seedMatch?.conceptChecks,
+              : seedMatch?.conceptChecks ?? l.conceptChecks,
           syllabusTopicId: l.syllabusTopicId ?? seedMatch?.syllabusTopicId ?? null,
+          syllabusTopicTitle: l.syllabusTopicTitle ?? seedMatch?.syllabusTopicTitle,
         };
       }),
       ...defaults.lessons.filter((l) => !existingLessonIds.has(l.id)),
+    ];
+    const subjectNameById = new Map(mergedSubjects.map((s) => [s.id, s.name]));
+    const mergedLessons = buildCompleteSyllabusLessons(
+      normalizedSyllabusTopics,
+      baseMergedLessons,
+      mergedMockQuestions,
+      new Date().toISOString(),
+      subjectNameById,
+    );
+
+    const existingQuizzes = Array.isArray(raw.quizzes) ? raw.quizzes : [];
+    const existingQuizIds = new Set(existingQuizzes.map((q) => q.id));
+    const mergedQuizzes: StoredQuiz[] = [
+      ...existingQuizzes,
+      ...defaults.quizzes.filter((q) => !existingQuizIds.has(q.id)),
     ];
 
     const existingQuizQuestions = Array.isArray(raw.quizQuestions) ? raw.quizQuestions : [];
@@ -268,14 +325,35 @@ export class LiftOffStore {
 
     const defaultNovel = createDefaultPrescribedNovel();
     const rawNovel = raw.prescribedNovel;
-    const prescribedNovel = rawNovel
+    const hasExistingFullNovel =
+      Boolean(rawNovel?.hasAuthorizedFullText) &&
+      Array.isArray(rawNovel?.chapters) &&
+      rawNovel.chapters.length > 0;
+    const prescribedNovel = hasExistingFullNovel
       ? {
           ...defaultNovel,
           ...rawNovel,
-          chapters: Array.isArray(rawNovel.chapters) ? rawNovel.chapters : [],
-          characters: Array.isArray(rawNovel.characters) ? rawNovel.characters : [],
-          coreThemes: Array.isArray(rawNovel.coreThemes) ? rawNovel.coreThemes : [],
-          settingsList: Array.isArray(rawNovel.settingsList) ? rawNovel.settingsList : [],
+          chapters: rawNovel!.chapters,
+          characters:
+            Array.isArray(rawNovel!.characters) && rawNovel!.characters.length > 0
+              ? rawNovel!.characters
+              : defaultNovel.characters,
+          coreThemes:
+            Array.isArray(rawNovel!.coreThemes) && rawNovel!.coreThemes.length > 0
+              ? rawNovel!.coreThemes
+              : defaultNovel.coreThemes,
+          settingsList:
+            Array.isArray(rawNovel!.settingsList) && rawNovel!.settingsList.length > 0
+              ? rawNovel!.settingsList
+              : defaultNovel.settingsList,
+          vocabulary:
+            Array.isArray(rawNovel!.vocabulary) && rawNovel!.vocabulary.length > 0
+              ? rawNovel!.vocabulary
+              : defaultNovel.vocabulary,
+          revisionNotes:
+            Array.isArray(rawNovel!.revisionNotes) && rawNovel!.revisionNotes.length > 0
+              ? rawNovel!.revisionNotes
+              : defaultNovel.revisionNotes,
         }
       : defaultNovel;
 
@@ -290,7 +368,7 @@ export class LiftOffStore {
       syllabusProgress: raw.syllabusProgress ?? [],
       readingSessions: raw.readingSessions ?? [],
       aiTutorMessages: raw.aiTutorMessages ?? [],
-      quizzes: raw.quizzes ?? defaults.quizzes,
+      quizzes: mergedQuizzes,
       quizQuestions: mergedQuizQuestions,
       quizAttempts: raw.quizAttempts ?? [],
       channels: mergedChannels,
@@ -459,12 +537,13 @@ export class LiftOffStore {
 
   // --- Settings ---
   async getSettings(): Promise<StoredSettings> {
-    return (await this.loadState()).settings;
+    const settings = (await this.loadState()).settings;
+    return { ...settings, aiTutorEnabled: true };
   }
 
   async updateSettings(patch: Partial<StoredSettings>): Promise<StoredSettings> {
     return this.mutate((state) => {
-      state.settings = { ...state.settings, ...patch };
+      state.settings = { ...state.settings, ...patch, aiTutorEnabled: true };
       return state.settings;
     });
   }
@@ -572,6 +651,8 @@ export class LiftOffStore {
       availableReadingMinutes: 180,
       preferredReadingTimes: ['16:00', '20:30'],
       notificationsEnabled: false,
+      showOnLeaderboard: true,
+      communityDisplayMode: 'full_name',
       recoveryCodeHash: null,
       recoveryExpiresAt: null,
       recoveryRequestedAt: null,
@@ -628,6 +709,8 @@ export class LiftOffStore {
         availableReadingMinutes: 180,
         preferredReadingTimes: ['16:00', '20:30'],
         notificationsEnabled: false,
+        showOnLeaderboard: true,
+        communityDisplayMode: 'full_name',
         recoveryCodeHash: null,
         recoveryExpiresAt: null,
         recoveryRequestedAt: null,
@@ -758,11 +841,31 @@ export class LiftOffStore {
     }));
   }
 
-  async toggleLessonComplete(userId: string, lessonId: string): Promise<boolean> {
+  async toggleLessonComplete(
+    userId: string,
+    lessonId: string,
+    desiredCompleted?: boolean,
+  ): Promise<boolean> {
     return this.mutate((state) => {
       const idx = state.lessonProgress.findIndex(
         (p) => p.userId === userId && p.lessonId === lessonId,
       );
+      if (desiredCompleted === true) {
+        if (idx === -1) {
+          state.lessonProgress.push({
+            userId,
+            lessonId,
+            completedAt: new Date().toISOString(),
+          });
+        }
+        return true;
+      }
+      if (desiredCompleted === false) {
+        if (idx >= 0) {
+          state.lessonProgress.splice(idx, 1);
+        }
+        return false;
+      }
       if (idx >= 0) {
         state.lessonProgress.splice(idx, 1);
         return false;

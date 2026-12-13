@@ -1,6 +1,7 @@
+import { Capacitor } from '@capacitor/core';
+import { Network } from '@capacitor/network';
 import { CloudOff, RefreshCw, Wifi } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { useRegisterSW } from 'virtual:pwa-register/react';
 
 export function OfflineBanner({
   pendingSyncCount,
@@ -14,27 +15,42 @@ export function OfflineBanner({
   );
   const [syncing, setSyncing] = useState(false);
 
-  const {
-    needRefresh: [needRefresh],
-    updateServiceWorker,
-  } = useRegisterSW({
-    onRegisteredSW() {
-      // Service worker active for offline study support
-    },
-  });
-
   useEffect(() => {
+    let active = true;
+    let removeNetworkListener: (() => Promise<void>) | undefined;
+
     const goOnline = () => setIsOnline(true);
     const goOffline = () => setIsOnline(false);
     window.addEventListener('online', goOnline);
     window.addEventListener('offline', goOffline);
+
+    if (Capacitor.isNativePlatform()) {
+      void Network.getStatus()
+        .then((status) => {
+          if (active) setIsOnline(status.connected);
+        })
+        .catch(() => undefined);
+
+      void Network.addListener('networkStatusChange', (status) => {
+        if (active) setIsOnline(status.connected);
+      })
+        .then((handle) => {
+          removeNetworkListener = () => handle.remove();
+        })
+        .catch(() => undefined);
+    }
+
     return () => {
+      active = false;
       window.removeEventListener('online', goOnline);
       window.removeEventListener('offline', goOffline);
+      if (removeNetworkListener) {
+        void removeNetworkListener();
+      }
     };
   }, []);
 
-  if (isOnline && pendingSyncCount === 0 && !needRefresh) {
+  if (isOnline && pendingSyncCount === 0) {
     return null;
   }
 
@@ -79,19 +95,6 @@ export function OfflineBanner({
           >
             <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
             {syncing ? 'Syncing...' : 'Sync Now'}
-          </button>
-        </div>
-      )}
-
-      {needRefresh && (
-        <div className="flex items-center justify-between gap-2 bg-slate-900 px-4 py-2 text-xs font-medium text-white">
-          <span>A newer version of LiftOff Academy is ready.</span>
-          <button
-            type="button"
-            onClick={() => updateServiceWorker(true)}
-            className="rounded-md bg-emerald-500 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-400"
-          >
-            Update App
           </button>
         </div>
       )}

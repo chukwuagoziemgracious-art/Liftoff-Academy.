@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   CalendarDays,
   CheckCircle2,
   Clock,
+  CloudOff,
   MessageSquare,
   Send,
   Trophy,
@@ -15,6 +16,7 @@ import type {
   DailyAssignment,
   UserProfile,
 } from '../types/app';
+import { AiMessageContent } from './AiMessageContent';
 
 interface TimetableEntry {
   dayIndex?: number;
@@ -43,6 +45,7 @@ interface TutorialsSectionProps {
 
 export function TutorialsSection({ user }: TutorialsSectionProps) {
   const [data, setData] = useState<TutorialsResponse | null>(null);
+  const hasDataRef = useRef(false);
   const [selectedSessionId, setSelectedSessionId] = useState<string>('');
   const [replyText, setReplyText] = useState('');
   const [sendingReply, setSendingReply] = useState(false);
@@ -54,19 +57,27 @@ export function TutorialsSection({ user }: TutorialsSectionProps) {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [connectionNotice, setConnectionNotice] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   async function loadTutorials(silent = false) {
     if (!silent) setLoading(true);
-    setError(null);
+    if (!silent) setError(null);
     try {
       const res = await apiRequest<TutorialsResponse>('/api/tutorials');
       setData(res);
+      hasDataRef.current = true;
+      setConnectionNotice(null);
+      setError(null);
       if (!selectedSessionId && res.sessions[0]) {
         setSelectedSessionId(res.sessions[0].id);
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Unable to load tutorials.');
+      if (silent && hasDataRef.current) {
+        setConnectionNotice('Connection paused — retrying live class updates automatically.');
+      } else {
+        setError(err instanceof ApiError ? err.message : 'Unable to load tutorials.');
+      }
     } finally {
       if (!silent) setLoading(false);
     }
@@ -218,6 +229,13 @@ export function TutorialsSection({ user }: TutorialsSectionProps) {
         </div>
       )}
 
+      {connectionNotice && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-2.5 text-xs sm:text-sm text-amber-950 flex items-center gap-2">
+          <CloudOff className="w-4 h-4 text-amber-700 shrink-0" />
+          <span>{connectionNotice}</span>
+        </div>
+      )}
+
       {error && (
         <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-sm text-red-800">
           {error}
@@ -307,7 +325,10 @@ export function TutorialsSection({ user }: TutorialsSectionProps) {
                         })}
                       </span>
                     </div>
-                    <div className="whitespace-pre-wrap">{msg.content}</div>
+                    <AiMessageContent
+                      text={msg.content}
+                      isUser={msg.authorRole === 'student'}
+                    />
                   </div>
                 ))}
               </div>

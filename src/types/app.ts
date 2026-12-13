@@ -41,6 +41,8 @@ export interface UserProfile {
   availableReadingMinutes: number;
   preferredReadingTimes: string[];
   notificationsEnabled: boolean;
+  showOnLeaderboard?: boolean;
+  communityDisplayMode?: 'full_name' | 'first_name_only';
   createdAt: string;
 }
 
@@ -63,12 +65,14 @@ export interface LessonConceptCheck {
   options: [string, string, string, string];
   correctIndex: number;
   explanation: string;
+  reexplanation?: string;
 }
 
 export interface Lesson {
   id: string;
   subjectId: string;
   syllabusTopicId?: string | null;
+  syllabusTopicTitle?: string;
   topic: string;
   title: string;
   summary: string;
@@ -119,6 +123,7 @@ export interface PlannerDayItem {
     verificationStatus: SyllabusVerificationStatus;
     completed: boolean;
     practiceQuizId: string | null;
+    lessonId?: string | null;
   }>;
 }
 
@@ -312,7 +317,13 @@ export type MockQuestionSourceLabel =
   | 'ai_assisted_verified'
   | 'practice_bank';
 
-export type MockQuestionVerificationStatus = 'approved' | 'pending_review' | 'rejected';
+export type MockQuestionVerificationStatus =
+  | 'draft'
+  | 'generated'
+  | 'awaiting_review'
+  | 'reviewed'
+  | 'approved'
+  | 'rejected';
 
 export interface MockBankQuestion {
   id: string;
@@ -366,11 +377,29 @@ export interface MockSubjectCoverageSummary {
   topics: MockTopicCoverageItem[];
 }
 
+export interface MockQualityAuditSummary {
+  shortExplanationsCount: number;
+  skewedAnswerSubjects: Array<{
+    subjectId: string;
+    subjectName: string;
+    maxOptionShare: number;
+  }>;
+  sampleIssues: Array<{
+    questionId: string;
+    subjectName: string;
+    issue: string;
+  }>;
+}
+
 export interface MockCoverageReport {
   generatedAt: string;
   totalQuestions: number;
   approvedQuestions: number;
   pendingReviewQuestions: number;
+  draftQuestions?: number;
+  generatedQuestions?: number;
+  awaitingReviewQuestions?: number;
+  reviewedQuestions?: number;
   rejectedQuestions: number;
   humanReviewedQuestions: number;
   unlinkedQuestionsCount: number;
@@ -381,6 +410,7 @@ export interface MockCoverageReport {
     questionText: string;
     questionIds: string[];
   }>;
+  qualityAudit?: MockQualityAuditSummary;
   bySubject: MockSubjectCoverageSummary[];
 }
 
@@ -486,6 +516,7 @@ export interface AppNotification {
   type:
     | 'reading_reminder'
     | 'reading_target'
+    | 'revision'
     | 'tutorial'
     | 'assignment'
     | 'mock_exam'
@@ -559,6 +590,14 @@ export type SubjectSummary = Subject;
 export type Quiz = QuizSummary;
 export type StudyPlan = StudyPlanSummary;
 
+export interface PrescribedNovelVocabularyItem {
+  word: string;
+  meaning: string;
+  context: string;
+  chapterNumber?: number;
+  chapterTitle?: string;
+}
+
 export interface PrescribedNovelChapter {
   id: string;
   chapterNumber: number;
@@ -567,6 +606,7 @@ export interface PrescribedNovelChapter {
   summary: string;
   keyEvents: string[];
   themes: string[];
+  vocabulary?: PrescribedNovelVocabularyItem[];
   charactersPresent?: string[];
   charactersMentioned?: string[];
   examFocusNotes?: string;
@@ -610,6 +650,8 @@ export interface PrescribedNovelMetadata {
   settingsList: Array<
     string | { place: string; significance: string; verificationStatus?: NovelVerificationStatus }
   >;
+  vocabulary?: PrescribedNovelVocabularyItem[];
+  revisionNotes?: string[];
   updatedAt: string;
 }
 
@@ -629,6 +671,13 @@ export interface NovelReaderProgress {
 // MISTAKE NOTEBOOK, SPACED REPETITION & ADAPTIVE PRACTICE
 // ==========================================
 
+export type WeaknessCategory =
+  | 'conceptual_gap'
+  | 'calculation_error'
+  | 'formula_misuse'
+  | 'question_misinterpretation'
+  | 'retention_decay';
+
 export interface MistakeNotebookItem {
   questionId: string;
   subjectId: string;
@@ -640,6 +689,7 @@ export interface MistakeNotebookItem {
   lastSelectedIndex: number | null;
   correctIndex: number;
   explanation: string;
+  weaknessCategory?: WeaknessCategory;
   missCount: number;
   mastered: boolean;
   lastMissedAt: string;
@@ -663,6 +713,13 @@ export type AdaptivePracticeMode =
   | 'mistakes'
   | 'progressive'
   | 'novel';
+
+export interface PracticeLaunchTarget {
+  mode: AdaptivePracticeMode;
+  subjectId?: string;
+  syllabusTopicId?: string;
+  topicTitle?: string;
+}
 
 export interface AdaptivePracticeQuestion {
   id: string;
@@ -705,6 +762,25 @@ export interface TopicMasterySummary {
   accuracy: number;
 }
 
+export interface WeaknessBreakdownItem {
+  category: WeaknessCategory;
+  label: string;
+  count: number;
+  guidance: string;
+}
+
+export interface ReadinessEstimateSummary {
+  minScore: number;
+  maxScore: number;
+  projectedMidpoint: number;
+  confidence: 'low' | 'medium' | 'high';
+  totalEvidenceQuestions: number;
+  coveredSubjectsCount: number;
+  mockCount: number;
+  confidenceReason: string;
+  disclaimer: string;
+}
+
 export interface LearningAnalyticsSummary {
   dueSpacedRepetitionCount: number;
   unmasteredMistakesCount: number;
@@ -726,6 +802,8 @@ export interface LearningAnalyticsSummary {
     totalQuestions: number;
     submittedAt: string;
   }>;
+  weaknessBreakdown?: WeaknessBreakdownItem[];
+  readinessEstimate?: ReadinessEstimateSummary;
   urgentRecommendations: string[];
 }
 
@@ -793,5 +871,185 @@ export interface AdminSystemHealth {
     occurredAt: string;
   }>;
 }
+
+// ==========================================
+// PERSONALISED STUDENT & REAL-TIME ADMIN ANALYTICS
+// ==========================================
+
+export interface StudentQuizAttemptSummary {
+  id: string;
+  quizId: string;
+  quizTitle: string;
+  subjectId: string;
+  subjectName: string;
+  score: number;
+  totalQuestions: number;
+  percentage: number;
+  completedAt: string;
+}
+
+export interface StudentMockAttemptSummary {
+  id: string;
+  weekKey: string;
+  scoreOver400: number;
+  rawCorrect: number;
+  totalQuestions: number;
+  submittedAt: string;
+}
+
+export interface StudentLearningActivityItem {
+  id: string;
+  type: 'reading' | 'lesson' | 'syllabus' | 'quiz' | 'mock' | 'ai_tutor' | 'assignment' | 'novel';
+  title: string;
+  subtitle: string;
+  timestamp: string;
+}
+
+export type AdminPerformanceSegment =
+  | 'high_performing'
+  | 'on_track'
+  | 'struggling'
+  | 'falling_behind'
+  | 'inactive';
+
+export type AdminInactivityStatus =
+  | 'active_today'
+  | 'recent'
+  | 'at_risk'
+  | 'inactive'
+  | 'never_started';
+
+export interface AdminStudentActivityEvent {
+  id: string;
+  type:
+    | 'reading'
+    | 'lesson'
+    | 'syllabus'
+    | 'quiz'
+    | 'mock'
+    | 'ai_tutor'
+    | 'tutorial'
+    | 'assignment'
+    | 'community'
+    | 'novel';
+  title: string;
+  detail: string;
+  timestamp: string;
+}
+
+export interface AdminStudentPerformanceReport {
+  id: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  createdAt: string;
+  selectedSubjectIds: string[];
+  selectedSubjectNames: string[];
+  subjectsLocked: boolean;
+  pendingSubjectChangeRequest: string[] | null;
+  hasPendingRecovery: boolean;
+
+  // Activity & Inactivity
+  lastActiveAt: string | null;
+  daysInactive: number;
+  isActiveToday: boolean;
+  inactivityStatus: AdminInactivityStatus;
+  recentActivities: AdminStudentActivityEvent[];
+
+  // Attendance
+  activeStudyDays: number;
+  daysMeetingGoal: number;
+  weeklyActiveDays: number;
+  tutorialsParticipated: number;
+  tutorialsHeldTotal: number;
+  assignmentsSubmitted: number;
+  assignmentsTotal: number;
+  mocksAttended: number;
+  mocksAvailable: number;
+  aiTutorQuestionsCount: number;
+  communityMessagesCount: number;
+
+  // Study Time
+  todayReadingMinutes: number;
+  weeklyReadingHours: number;
+  totalReadingHours: number;
+  streakDays: number;
+  missedDays: number;
+  consistencyPercentage: number;
+
+  // Progress
+  completedLessons: number;
+  totalRegisteredLessons: number;
+  lessonCompletionPct: number;
+  completedTopics: number;
+  totalRegisteredTopics: number;
+  syllabusCompletionPct: number;
+  novelChaptersBookmarked: number;
+  novelScrollPercent: number;
+
+  // Test Scores
+  quizzesTaken: number;
+  averageQuizScore: number | null;
+  latestQuizScore: number | null;
+  bestQuizScore: number | null;
+  mockAttemptsCount: number;
+  latestMockScoreOver400: number | null;
+  bestMockScoreOver400: number | null;
+  recentTestScores: Array<{
+    id: string;
+    kind: 'quiz' | 'mock' | 'assignment';
+    title: string;
+    scoreLabel: string;
+    percentage: number;
+    completedAt: string;
+  }>;
+  readinessEstimate: ReadinessEstimateSummary;
+
+  // Topic Mastery, Strengths & Weaknesses
+  overallTopicMasteryPct: number | null;
+  subjectMastery: LearningAnalyticsSummary['subjectMastery'];
+  strongTopics: TopicMasterySummary[];
+  weakTopics: TopicMasterySummary[];
+  weaknessBreakdown: WeaknessBreakdownItem[];
+  unmasteredMistakesCount: number;
+  dueSpacedRepetitionCount: number;
+  strengthsSummary: string[];
+  weaknessesSummary: string[];
+
+  // Performance Segment & Actionable Insights
+  performanceSegment: AdminPerformanceSegment;
+  performanceScore: number;
+  segmentReasons: string[];
+  actionableInsights: string[];
+}
+
+export interface AdminAnalyticsCohortSummary {
+  generatedAt: string;
+  totalStudents: number;
+  activeTodayCount: number;
+  highPerformingCount: number;
+  onTrackCount: number;
+  strugglingCount: number;
+  fallingBehindCount: number;
+  inactiveCount: number;
+  pendingSubjectRequestsCount: number;
+  avgStudyHours: number;
+  avgConsistencyPct: number;
+  avgTestScorePct: number | null;
+  avgMockScoreOver400: number | null;
+  avgProgressPct: number;
+  totalQuizAttempts: number;
+  totalMockAttempts: number;
+  cohortWeakTopics: Array<{
+    topicId: string;
+    topicTitle: string;
+    subjectName: string;
+    avgAccuracy: number;
+    studentCount: number;
+  }>;
+  cohortInsights: string[];
+  students: AdminStudentPerformanceReport[];
+}
+
 
 

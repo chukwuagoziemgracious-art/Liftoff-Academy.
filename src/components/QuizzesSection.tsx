@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -14,10 +14,13 @@ import {
   Target,
   XCircle,
 } from 'lucide-react';
-import { apiRequest } from '../lib/api';
+import { apiRequest, ApiError } from '../lib/api';
 import {
+  clearQuizDraft,
   getOfflineBundle,
+  getQuizDraft,
   queueOfflineAction,
+  saveQuizDraft,
   type OfflinePracticeItem,
 } from '../lib/offlineDb';
 import type {
@@ -25,10 +28,20 @@ import type {
   AdaptivePracticeQuestion,
   AdaptivePracticeResult,
   MistakeNotebookItem,
+  PracticeLaunchTarget,
   QuizAttemptResult,
   QuizQuestionPublic,
   QuizSummary,
+  WeaknessCategory,
 } from '../types/app';
+
+const WEAKNESS_LABELS: Record<WeaknessCategory, string> = {
+  conceptual_gap: 'Conceptual Gap',
+  calculation_error: 'Calculation Slip',
+  formula_misuse: 'Formula / Law Misuse',
+  question_misinterpretation: 'Wording / Question Trap',
+  retention_decay: 'Memory Decay (Repeat Miss)',
+};
 
 interface QuizHistoryRow {
   id: string;
@@ -53,20 +66,21 @@ interface BookmarkedQuestionCard {
 }
 
 export function QuizzesSection({
-  initialPracticeMode,
-  onConsumedInitialMode,
+  initialPracticeTarget,
+  onConsumedInitialTarget,
   onQueuedOfflineAction,
 }: {
-  initialPracticeMode?: AdaptivePracticeMode | null;
-  onConsumedInitialMode?: () => void;
+  initialPracticeTarget?: PracticeLaunchTarget | null;
+  onConsumedInitialTarget?: () => void;
   onQueuedOfflineAction?: () => Promise<void>;
 }) {
   const [sectionTab, setSectionTab] = useState<'adaptive' | 'cbt' | 'mistakes' | 'bookmarks'>(
-    initialPracticeMode ? 'adaptive' : 'adaptive',
+    'adaptive',
   );
   const [quizzes, setQuizzes] = useState<QuizSummary[]>([]);
   const [history, setHistory] = useState<QuizHistoryRow[]>([]);
   const [mistakes, setMistakes] = useState<Array<MistakeNotebookItem & { subjectName?: string }>>([]);
+  const [weaknessFilter, setWeaknessFilter] = useState<'all' | WeaknessCategory>('all');
   const [bookmarkedQuestions, setBookmarkedQuestions] = useState<BookmarkedQuestionCard[]>([]);
   const [dueSrCount, setDueSrCount] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -80,16 +94,25 @@ export function QuizzesSection({
   const [adaptiveModeLabel, setAdaptiveModeLabel] = useState('');
   const [adaptiveIdx, setAdaptiveIdx] = useState(0);
   const [adaptiveAnswers, setAdaptiveAnswers] = useState<Record<string, number>>({});
+  const adaptiveAnswersRef = useRef<Record<string, number>>({});
+  const adaptiveEndLocalMsRef = useRef<number>(0);
+  const adaptiveSubmittingRef = useRef(false);
   const [adaptiveSecondsLeft, setAdaptiveSecondsLeft] = useState(0);
   const [adaptiveResult, setAdaptiveResult] = useState<AdaptivePracticeResult | null>(null);
   const [adaptiveSubmitting, setAdaptiveSubmitting] = useState(false);
   const [drillCount, setDrillCount] = useState(15);
 
-  // Classic Quiz CBT Runner State (preserved)
+  // Classic Quiz CBT Runner State (preserved + offline capable)
   const [activeQuiz, setActiveQuiz] = useState<QuizSummary | null>(null);
   const [questions, setQuestions] = useState<QuizQuestionPublic[]>([]);
   const [currentIdx, setCurrentIdx] = useState(0);
   const [answers, setAnswers] = useState<Record<string, number>>({});
+  const answersRef = useRef<Record<string, number>>({});
+  const cbtEndLocalMsRef = useRef<number>(0);
+  const submittingRef = useRef(false);
+  const offlineQuizAnswerLookup = useRef<
+    Record<string, { correctIndex: number; explanation: string }>
+  >({});
   const [secondsLeft, setSecondsLeft] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<QuizAttemptResult | null>(null);
@@ -117,7 +140,9 @@ export function QuizzesSection({
           cached.quizzes.map((q) => ({
             ...q,
             subjectName:
-              cached.subjects.find((s) => s.id === q.subjectId)?.name ?? 'Subject',
+              q.subjectName ??
+              cached.subjects.find((s) => s.id === q.subjectId)?.name ??
+              'Subject',
             questionCount: q.questions.length,
             bestScore: null,
           })),
@@ -136,41 +161,49 @@ export function QuizzesSection({
   }, []);
 
   useEffect(() => {
-    if (initialPracticeMode) {
-      void startAdaptiveDrill(initialPracticeMode, 15);
-      onConsumedInitialMode?.();
+    if (initialPracticeTarget) {
+      setSectionTab('adaptive');
+      void startAdaptiveDrill(initialPracticeTarget.mode, drillCount, initialPracticeTarget);
+      onConsumedInitialTarget?.();
     }
-  }, [initialPracticeMode]);
+  }, [initialPracticeTarget]);
 
-  // Classic CBT Countdown Timer
+  // Classic CBT Countdown Timer (drift-free, non-recreating interval)
   useEffect(() => {
     if (!activeQuiz || result) return;
-    if (secondsLeft <= 0) {
-      void handleSubmitQuiz();
-      return;
-    }
-    const timer = setInterval(() => {
-      setSecondsLeft((prev) => prev - 1);
+    const timer = window.setInterval(() => {
+      const left = Math.max(0, Math.ceil((cbtEndLocalMsRef.current - Date.now()) / 1000));
+      setSecondsLeft(left);
+      if (left <= 0) {
+        window.clearInterval(timer);
+        void handleSubmitQuiz();
+      }
     }, 1000);
-    return () => clearInterval(timer);
-  }, [activeQuiz, result, secondsLeft]);
+    return () => window.clearInterval(timer);
+  }, [activeQuiz?.id, Boolean(result)]);
 
-  // Adaptive Drill Timer
+  // Adaptive Drill Timer (drift-free, non-recreating interval)
   useEffect(() => {
     if (adaptiveQuestions.length === 0 || adaptiveResult) return;
-    if (adaptiveSecondsLeft <= 0) {
-      void handleSubmitAdaptive();
-      return;
-    }
-    const timer = setInterval(() => {
-      setAdaptiveSecondsLeft((prev) => prev - 1);
+    const timer = window.setInterval(() => {
+      const left = Math.max(0, Math.ceil((adaptiveEndLocalMsRef.current - Date.now()) / 1000));
+      setAdaptiveSecondsLeft(left);
+      if (left <= 0) {
+        window.clearInterval(timer);
+        void handleSubmitAdaptive();
+      }
     }, 1000);
-    return () => clearInterval(timer);
-  }, [adaptiveQuestions.length, adaptiveResult, adaptiveSecondsLeft]);
+    return () => window.clearInterval(timer);
+  }, [adaptiveQuestions.length > 0, Boolean(adaptiveResult)]);
 
-  async function startAdaptiveDrill(mode: AdaptivePracticeMode, count = drillCount) {
+  async function startAdaptiveDrill(
+    mode: AdaptivePracticeMode,
+    count = drillCount,
+    target?: PracticeLaunchTarget,
+  ) {
     setNotice('');
     setAdaptiveResult(null);
+    adaptiveAnswersRef.current = {};
     setAdaptiveAnswers({});
     setAdaptiveIdx(0);
     setAdaptiveOfflineAnswers({});
@@ -180,7 +213,7 @@ export function QuizzesSection({
       weak_areas: 'Weak Topics Targeted Drill',
       spaced_repetition: 'Spaced Repetition Review',
       mistakes: 'Mistake Notebook Retest',
-      topic: 'Syllabus Topic Drill',
+      topic: target?.topicTitle ? `Topic Drill · ${target.topicTitle}` : 'Syllabus Topic Drill',
       novel: 'Wounds to Wings (2027 Novel Drill)',
     };
     setAdaptiveModeLabel(labels[mode]);
@@ -190,7 +223,12 @@ export function QuizzesSection({
         '/api/practice/generate',
         {
           method: 'POST',
-          body: { mode, count },
+          body: {
+            mode,
+            count,
+            subjectId: target?.subjectId,
+            syllabusTopicId: target?.syllabusTopicId,
+          },
         },
       );
       if (res.questions.length === 0) {
@@ -201,12 +239,16 @@ export function QuizzesSection({
               ? 'No spaced repetition cards due right now! Great consistency.'
               : mode === 'novel'
                 ? 'No approved Wounds to Wings questions yet. Admin can review/import novel questions in Admin Console.'
-                : 'No matching questions found for this mode.',
+                : mode === 'topic'
+                  ? 'No questions matched that specific syllabus topic yet. Try Progressive SS3 Challenge.'
+                  : 'No matching questions found for this mode.',
         );
         return;
       }
+      const totalSecs = Math.max(5, res.questions.length) * 50;
+      adaptiveEndLocalMsRef.current = Date.now() + totalSecs * 1000;
+      setAdaptiveSecondsLeft(totalSecs);
       setAdaptiveQuestions(res.questions);
-      setAdaptiveSecondsLeft(Math.max(5, res.questions.length) * 50);
     } catch {
       const cached = await getOfflineBundle();
       const offlinePool = cached?.offlinePracticeQuestions ?? [];
@@ -214,13 +256,24 @@ export function QuizzesSection({
         setNotice('Offline practice requires downloading a study pack while connected.');
         return;
       }
-      const picked = [...offlinePool]
-        .sort(() => Math.random() - 0.5)
-        .slice(0, count);
+      let scopedPool = offlinePool;
+      if (target?.syllabusTopicId) {
+        const topicMatch = offlinePool.filter((p) => p.syllabusTopicId === target.syllabusTopicId);
+        if (topicMatch.length > 0) scopedPool = topicMatch;
+      }
+      if (scopedPool === offlinePool && target?.subjectId) {
+        const subjMatch = offlinePool.filter((p) => p.subjectId === target.subjectId);
+        if (subjMatch.length > 0) scopedPool = subjMatch;
+      }
+
+      const picked = [...scopedPool].sort(() => Math.random() - 0.5).slice(0, count);
       const lookup: Record<string, OfflinePracticeItem> = {};
       picked.forEach((p) => {
         lookup[p.id] = p;
       });
+      const totalSecs = Math.max(5, picked.length) * 50;
+      adaptiveEndLocalMsRef.current = Date.now() + totalSecs * 1000;
+      setAdaptiveSecondsLeft(totalSecs);
       setAdaptiveOfflineAnswers(lookup);
       setAdaptiveQuestions(
         picked.map((p) => ({
@@ -235,23 +288,23 @@ export function QuizzesSection({
           isBookmarked: false,
         })),
       );
-      setAdaptiveSecondsLeft(picked.length * 50);
       setNotice('Running offline practice drill from your saved bundle.');
     }
   }
 
   async function handleSubmitAdaptive() {
-    if (adaptiveSubmitting || adaptiveQuestions.length === 0) return;
+    if (adaptiveSubmittingRef.current || adaptiveQuestions.length === 0) return;
+    adaptiveSubmittingRef.current = true;
     setAdaptiveSubmitting(true);
     try {
+      const currentAnswers = adaptiveAnswersRef.current;
       const qIds = adaptiveQuestions.map((q) => q.id);
       if (Object.keys(adaptiveOfflineAnswers).length > 0) {
-        // Offline local grading + queue sync
         let score = 0;
         const outcomes: Array<{ questionId: string; selectedIndex: number | null; isCorrect: boolean }> = [];
         const breakdown = adaptiveQuestions.map((q) => {
           const full = adaptiveOfflineAnswers[q.id];
-          const chosen = adaptiveAnswers[q.id] ?? null;
+          const chosen = currentAnswers[q.id] ?? null;
           const isCorrect = full ? chosen === full.correctIndex : false;
           if (isCorrect) score += 1;
           outcomes.push({ questionId: q.id, selectedIndex: chosen, isCorrect });
@@ -275,16 +328,27 @@ export function QuizzesSection({
           percentage: breakdown.length > 0 ? Math.round((score / breakdown.length) * 100) : 0,
           breakdown,
         });
-        setNotice('Graded offline — results queued to update your mastery and spaced repetition when back online.');
+        setNotice(
+          'Graded offline — results queued to update your mastery and spaced repetition when back online.',
+        );
       } else {
         const res = await apiRequest<{ result: AdaptivePracticeResult }>('/api/practice/submit', {
           method: 'POST',
-          body: { answers: adaptiveAnswers, questionIds: qIds },
+          body: { answers: currentAnswers, questionIds: qIds },
         });
         setAdaptiveResult(res.result);
         await loadAllData();
       }
+    } catch (err) {
+      setNotice(
+        err instanceof ApiError && err.isOffline
+          ? 'Connection dropped before grading — please reconnect and click Submit Adaptive Drill again. Your answers are preserved.'
+          : err instanceof ApiError
+            ? err.message
+            : 'Unable to submit drill right now. Your answers are still selected.',
+      );
     } finally {
+      adaptiveSubmittingRef.current = false;
       setAdaptiveSubmitting(false);
     }
   }
@@ -305,39 +369,144 @@ export function QuizzesSection({
   }
 
   async function toggleMistakeMastered(questionId: string, mastered: boolean) {
-    await apiRequest(`/api/learning/mistakes/${questionId}/mastered`, {
-      method: 'POST',
-      body: { mastered },
-    });
-    await loadAllData();
+    try {
+      await apiRequest(`/api/learning/mistakes/${questionId}/mastered`, {
+        method: 'POST',
+        body: { mastered },
+      });
+      await loadAllData();
+    } catch (err) {
+      setNotice(
+        err instanceof ApiError
+          ? err.message
+          : 'Unable to update mistake status while disconnected.',
+      );
+    }
   }
 
   async function startQuiz(quiz: QuizSummary) {
     setResult(null);
-    setAnswers({});
+    setNotice('');
     setCurrentIdx(0);
-    const data = await apiRequest<{ quiz: QuizSummary; questions: QuizQuestionPublic[] }>(
-      `/api/quizzes/${quiz.id}`,
-    );
-    setQuestions(data.questions);
-    setSecondsLeft((quiz.durationMinutes || 10) * 60);
-    setActiveQuiz(quiz);
+    offlineQuizAnswerLookup.current = {};
+
+    const draft = await getQuizDraft<Record<string, number>>(`cbt:${quiz.id}`);
+    const initialAnswers = draft ?? {};
+    answersRef.current = initialAnswers;
+    setAnswers(initialAnswers);
+
+    try {
+      const data = await apiRequest<{ quiz: QuizSummary; questions: QuizQuestionPublic[] }>(
+        `/api/quizzes/${quiz.id}`,
+      );
+      const totalSecs = (quiz.durationMinutes || 10) * 60;
+      cbtEndLocalMsRef.current = Date.now() + totalSecs * 1000;
+      setQuestions(data.questions);
+      setSecondsLeft(totalSecs);
+      setActiveQuiz(quiz);
+    } catch {
+      const cached = await getOfflineBundle();
+      const bundled = cached?.quizzes.find((q) => q.id === quiz.id);
+      if (!bundled || bundled.questions.length === 0) {
+        setNotice(
+          'This CBT quiz is not in your downloaded offline bundle yet. Connect to download your study pack.',
+        );
+        return;
+      }
+      const lookup: Record<string, { correctIndex: number; explanation: string }> = {};
+      for (const bq of bundled.questions) {
+        lookup[bq.id] = { correctIndex: bq.correctIndex, explanation: bq.explanation };
+      }
+      offlineQuizAnswerLookup.current = lookup;
+      const totalSecs = (bundled.durationMinutes || 10) * 60;
+      cbtEndLocalMsRef.current = Date.now() + totalSecs * 1000;
+      setQuestions(
+        bundled.questions.map((q, idx) => ({
+          id: q.id,
+          quizId: q.quizId ?? bundled.id,
+          questionText: q.questionText,
+          options: q.options,
+          sortOrder: q.sortOrder ?? idx + 1,
+        })),
+      );
+      setSecondsLeft(totalSecs);
+      setActiveQuiz(quiz);
+      setNotice('Running offline CBT quiz from your downloaded study pack.');
+    }
   }
 
   async function handleSubmitQuiz() {
-    if (!activeQuiz || submitting) return;
+    if (!activeQuiz || submittingRef.current) return;
+    submittingRef.current = true;
     setSubmitting(true);
+    const submittedAnswers = answersRef.current;
     try {
       const res = await apiRequest<{ result: QuizAttemptResult }>(
         `/api/quizzes/${activeQuiz.id}/submit`,
         {
           method: 'POST',
-          body: { answers },
+          body: { answers: submittedAnswers },
         },
       );
+      await clearQuizDraft(`cbt:${activeQuiz.id}`);
       setResult(res.result);
       await loadAllData();
+    } catch (err) {
+      const lookup =
+        Object.keys(offlineQuizAnswerLookup.current).length > 0
+          ? offlineQuizAnswerLookup.current
+          : await (async () => {
+              const cached = await getOfflineBundle();
+              const bundled = cached?.quizzes.find((q) => q.id === activeQuiz.id);
+              const map: Record<string, { correctIndex: number; explanation: string }> = {};
+              bundled?.questions.forEach((bq) => {
+                map[bq.id] = { correctIndex: bq.correctIndex, explanation: bq.explanation };
+              });
+              return map;
+            })();
+
+      if (Object.keys(lookup).length > 0) {
+        let score = 0;
+        const outcomes: Array<{ questionId: string; selectedIndex: number | null; isCorrect: boolean }> = [];
+        const breakdown = questions.map((q) => {
+          const refItem = lookup[q.id];
+          const chosen = submittedAnswers[q.id] ?? null;
+          const isCorrect = refItem ? chosen === refItem.correctIndex : false;
+          if (isCorrect) score += 1;
+          outcomes.push({ questionId: q.id, selectedIndex: chosen, isCorrect });
+          return {
+            questionId: q.id,
+            questionText: q.questionText,
+            options: q.options,
+            selectedIndex: chosen,
+            correctIndex: refItem?.correctIndex ?? 0,
+            isCorrect,
+            explanation: refItem?.explanation ?? '',
+          };
+        });
+        await queueOfflineAction({ type: 'practice_result', outcomes });
+        await onQueuedOfflineAction?.();
+        await clearQuizDraft(`cbt:${activeQuiz.id}`);
+        setResult({
+          id: `offline-${Date.now()}`,
+          quizId: activeQuiz.id,
+          quizTitle: activeQuiz.title,
+          score,
+          totalQuestions: questions.length,
+          percentage: questions.length > 0 ? Math.round((score / questions.length) * 100) : 0,
+          completedAt: new Date().toISOString(),
+          breakdown,
+        });
+        setNotice('CBT graded offline — answers queued to sync your progress when back online.');
+      } else {
+        setNotice(
+          err instanceof ApiError
+            ? err.message
+            : 'Unable to submit CBT right now. Your selected answers remain preserved.',
+        );
+      }
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   }
@@ -521,7 +690,11 @@ export function QuizzesSection({
                 <button
                   key={optIdx}
                   type="button"
-                  onClick={() => setAdaptiveAnswers((prev) => ({ ...prev, [q.id]: optIdx }))}
+                  onClick={() => {
+                    const next = { ...adaptiveAnswersRef.current, [q.id]: optIdx };
+                    adaptiveAnswersRef.current = next;
+                    setAdaptiveAnswers(next);
+                  }}
                   className={`w-full min-h-[52px] px-4 py-3 rounded-xl border text-left text-sm sm:text-base flex items-center gap-3.5 transition-colors ${
                     selected
                       ? 'border-emerald-600 bg-emerald-50 text-emerald-950 font-medium'
@@ -764,7 +937,14 @@ export function QuizzesSection({
                 <button
                   key={optIdx}
                   type="button"
-                  onClick={() => setAnswers((prev) => ({ ...prev, [q.id]: optIdx }))}
+                  onClick={() => {
+                    const next = { ...answersRef.current, [q.id]: optIdx };
+                    answersRef.current = next;
+                    setAnswers(next);
+                    if (activeQuiz) {
+                      void saveQuizDraft(`cbt:${activeQuiz.id}`, next);
+                    }
+                  }}
                   className={`w-full min-h-[52px] px-4 py-3 rounded-xl border text-left text-sm sm:text-base flex items-center gap-3.5 transition-colors ${
                     selected
                       ? 'border-emerald-600 bg-emerald-50 text-emerald-950 font-medium'
@@ -1070,7 +1250,7 @@ export function QuizzesSection({
                 Mistake Notebook ({activeMistakes.length} Active / {mistakes.length} Total)
               </h2>
               <p className="text-xs text-slate-600">
-                Every incorrect answer from drills, quizzes, or Weekly Mocks is logged here with full solutions.
+                Every incorrect answer from drills, quizzes, or Weekly Mocks is diagnosed by error pattern with full solutions.
               </p>
             </div>
             {activeMistakes.length > 0 && (
@@ -1084,47 +1264,84 @@ export function QuizzesSection({
             )}
           </div>
 
+          {mistakes.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  'all',
+                  'conceptual_gap',
+                  'calculation_error',
+                  'formula_misuse',
+                  'question_misinterpretation',
+                  'retention_decay',
+                ] as const
+              ).map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setWeaknessFilter(cat)}
+                  className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold border transition ${
+                    weaknessFilter === cat
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  {cat === 'all' ? 'All Categories' : WEAKNESS_LABELS[cat]}
+                </button>
+              ))}
+            </div>
+          )}
+
           {mistakes.length === 0 ? (
             <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
               Your Mistake Notebook is empty right now. Take any practice drill or quiz to populate weak spots automatically.
             </div>
           ) : (
             <div className="space-y-3">
-              {mistakes.map((m) => (
-                <div
-                  key={m.questionId}
-                  className={`rounded-2xl border p-5 space-y-3 ${
-                    m.mastered ? 'border-emerald-200 bg-emerald-50/30' : 'border-slate-200 bg-white'
-                  }`}
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
-                        {m.subjectName || m.subjectId} · {m.topic} · Missed {m.missCount}×
-                      </span>
-                      <p className="mt-1 text-sm font-bold text-slate-900">{m.questionText}</p>
+              {mistakes
+                .filter((m) => weaknessFilter === 'all' || m.weaknessCategory === weaknessFilter)
+                .map((m) => (
+                  <div
+                    key={m.questionId}
+                    className={`rounded-2xl border p-5 space-y-3 ${
+                      m.mastered ? 'border-emerald-200 bg-emerald-50/30' : 'border-slate-200 bg-white'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
+                            {m.subjectName || m.subjectId} · {m.topic} · Missed {m.missCount}×
+                          </span>
+                          {m.weaknessCategory && (
+                            <span className="rounded bg-rose-50 border border-rose-200 px-2 py-0.5 text-[10px] font-bold text-rose-800">
+                              {WEAKNESS_LABELS[m.weaknessCategory] ?? m.weaknessCategory}
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-1 text-sm font-bold text-slate-900">{m.questionText}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => toggleMistakeMastered(m.questionId, !m.mastered)}
+                        className={`min-h-[38px] rounded-lg px-3 py-1.5 text-xs font-bold ${
+                          m.mastered
+                            ? 'bg-emerald-600 text-white'
+                            : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        {m.mastered ? 'Mastered ✓' : 'Mark Mastered'}
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => toggleMistakeMastered(m.questionId, !m.mastered)}
-                      className={`min-h-[38px] rounded-lg px-3 py-1.5 text-xs font-bold ${
-                        m.mastered
-                          ? 'bg-emerald-600 text-white'
-                          : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
-                      }`}
-                    >
-                      {m.mastered ? 'Mastered ✓' : 'Mark Mastered'}
-                    </button>
+                    <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-700">
+                      <p>
+                        <strong className="text-emerald-800">Correct Answer:</strong>{' '}
+                        {String.fromCharCode(65 + m.correctIndex)}. {m.options[m.correctIndex]}
+                      </p>
+                      <p className="mt-1">{m.explanation}</p>
+                    </div>
                   </div>
-                  <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-700">
-                    <p>
-                      <strong className="text-emerald-800">Correct Answer:</strong>{' '}
-                      {String.fromCharCode(65 + m.correctIndex)}. {m.options[m.correctIndex]}
-                    </p>
-                    <p className="mt-1">{m.explanation}</p>
-                  </div>
-                </div>
-              ))}
+                ))}
             </div>
           )}
         </div>

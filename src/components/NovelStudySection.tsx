@@ -17,8 +17,10 @@ import { useEffect, useRef, useState } from 'react';
 import { ApiError, apiRequest } from '../lib/api';
 import {
   downloadOfflineBundle,
+  getLocalNovelProgress,
   getOfflineBundle,
   queueOfflineAction,
+  saveLocalNovelProgress,
 } from '../lib/offlineDb';
 import type { NovelReaderProgress, PrescribedNovel } from '../types/app';
 
@@ -51,39 +53,68 @@ export function NovelStudySection({
   const [offlineCached, setOfflineCached] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const readerRef = useRef<HTMLDivElement | null>(null);
+  const scrollSaveTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     let active = true;
     const load = async () => {
       setLoading(true);
       try {
-        const res = await apiRequest<{
-          novel: PrescribedNovel;
-          progress: NovelReaderProgress;
-          novelQuestionCount: number;
-        }>('/api/novel');
+        const [res, localProg] = await Promise.all([
+          apiRequest<{
+            novel: PrescribedNovel;
+            progress: NovelReaderProgress;
+            novelQuestionCount: number;
+          }>('/api/novel'),
+          getLocalNovelProgress(),
+        ]);
         if (!active) return;
+
+        const localTs = localProg?.updatedAt ? Date.parse(localProg.updatedAt) : 0;
+        const serverTs = res.progress.updatedAt ? Date.parse(res.progress.updatedAt) : 0;
+        const effectiveProgress =
+          localProg && localTs > serverTs ? localProg : res.progress;
+
         setNovel(res.novel);
-        setProgress(res.progress);
+        setProgress(effectiveProgress);
         setNovelQuestionCount(res.novelQuestionCount);
+        void saveLocalNovelProgress(effectiveProgress);
+
+        if (localProg && localTs > serverTs) {
+          void apiRequest('/api/novel/progress', { method: 'POST', body: localProg }).catch(
+            () => {},
+          );
+        }
+
         const initialChId =
-          res.progress.lastChapterId ?? res.novel.chapters[0]?.id ?? null;
+          effectiveProgress.lastChapterId ?? res.novel.chapters[0]?.id ?? null;
         setActiveChapterId(initialChId);
         if (initialChId) {
-          setNoteDraft(res.progress.notesByChapter[initialChId] ?? '');
+          setNoteDraft(effectiveProgress.notesByChapter[initialChId] ?? '');
         }
         const cached = await getOfflineBundle();
         if (active && cached?.prescribedNovel) {
           setOfflineCached(true);
         }
       } catch (err) {
-        const cached = await getOfflineBundle();
+        const [cached, localProg] = await Promise.all([
+          getOfflineBundle(),
+          getLocalNovelProgress(),
+        ]);
         if (active && cached?.prescribedNovel) {
           setNovel(cached.prescribedNovel);
-          const firstId = cached.prescribedNovel.chapters[0]?.id ?? null;
+          const effectiveProgress = localProg ?? cached.novelProgress ?? null;
+          if (effectiveProgress) {
+            setProgress(effectiveProgress);
+          }
+          const firstId =
+            effectiveProgress?.lastChapterId ?? cached.prescribedNovel.chapters[0]?.id ?? null;
           setActiveChapterId(firstId);
+          if (firstId && effectiveProgress) {
+            setNoteDraft(effectiveProgress.notesByChapter[firstId] ?? '');
+          }
           setOfflineCached(true);
-          setStatusNotice('Viewing downloaded offline novel guide.');
+          setStatusNotice('Viewing downloaded offline novel guide — your bookmarks and notes stay saved locally.');
         } else if (active && err instanceof ApiError) {
           setStatusNotice(err.message);
         }
@@ -94,6 +125,9 @@ export function NovelStudySection({
     void load();
     return () => {
       active = false;
+      if (scrollSaveTimerRef.current !== null) {
+        window.clearTimeout(scrollSaveTimerRef.current);
+      }
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel();
       }
@@ -105,6 +139,7 @@ export function NovelStudySection({
 
   const persistProgress = async (next: NovelReaderProgress) => {
     setProgress(next);
+    await saveLocalNovelProgress(next);
     try {
       await apiRequest('/api/novel/progress', {
         method: 'POST',
@@ -200,7 +235,7 @@ export function NovelStudySection({
   if (loading) {
     return (
       <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
-        Loading 2027 Prescribed Use of English Novel (*Wounds to Wings*)...
+        Loading 2027 Prescribed Use of English Novel (<em>Wounds to Wings</em>)...
       </div>
     );
   }
@@ -425,7 +460,19 @@ export function NovelStudySection({
                       if (maxScroll > 0) {
                         const pct = Math.round((el.scrollTop / maxScroll) * 100);
                         if (Math.abs(pct - progress.scrollPercent) >= 15) {
-                          setProgress((prev) => ({ ...prev, scrollPercent: pct }));
+                          const updated: NovelReaderProgress = {
+                            ...progress,
+                            scrollPercent: pct,
+                            updatedAt: new Date().toISOString(),
+                          };
+                          setProgress(updated);
+                          void saveLocalNovelProgress(updated);
+                          if (scrollSaveTimerRef.current !== null) {
+                            window.clearTimeout(scrollSaveTimerRef.current);
+                          }
+                          scrollSaveTimerRef.current = window.setTimeout(() => {
+                            void persistProgress(updated);
+                          }, 1200);
                         }
                       }
                     }}
