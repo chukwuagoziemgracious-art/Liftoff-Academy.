@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type {
+  AppReleaseRecord,
   LessonConceptCheck,
   MistakeNotebookItem,
   MockClosingPolicy,
@@ -415,6 +416,7 @@ export interface DatabaseState {
     occurredAt: string;
   }>;
   lastBackupAt: string | null;
+  appReleases?: AppReleaseRecord[];
 }
 
 export function createDefaultPrescribedNovel(now = new Date().toISOString()): PrescribedNovelMetadata {
@@ -1321,5 +1323,6 @@ export function createInitialDatabaseState(): DatabaseState {
     schedulerRuns: [],
     systemErrors: [],
     lastBackupAt: null,
+    appReleases: [],
   };
 }

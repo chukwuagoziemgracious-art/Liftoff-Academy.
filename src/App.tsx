@@ -8,7 +8,7 @@ import { Capacitor } from '@capacitor/core';
 import { Network } from '@capacitor/network';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { StatusBar, Style } from '@capacitor/status-bar';
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
   Award,
   Bell,
@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { AccessExpiredGate } from './components/AccessExpiredGate';
 import { AdminAuthGate } from './components/AdminAuthGate';
+import { AppUpdatePrompt } from './components/AppUpdatePrompt';
 import { BrandMark } from './components/BrandMark';
 import { OfflineBanner } from './components/OfflineBanner';
 import { OfflineManagerModal } from './components/OfflineManagerModal';
@@ -41,6 +42,12 @@ import {
   setOnSessionExpiredHandler,
   setSessionToken,
 } from './lib/api';
+import {
+  checkForAndroidUpdate,
+  isAndroidNativeApp,
+  snoozeOptionalAppUpdate,
+  type AvailableAppUpdateState,
+} from './lib/appUpdater';
 import { getPendingSyncCount, syncPendingOfflineActions } from './lib/offlineDb';
 import type {
   AdaptivePracticeMode,
@@ -180,6 +187,23 @@ export default function App() {
     subjectId: string | null;
     lessonId: string | null;
   }>({ subjectId: null, lessonId: null });
+  const [availableUpdate, setAvailableUpdate] = useState<AvailableAppUpdateState | null>(null);
+  const lastUpdateCheckRef = useRef(0);
+
+  async function runAndroidUpdateCheck(force = false) {
+    if (!isAndroidNativeApp()) return;
+    const now = Date.now();
+    if (!force && now - lastUpdateCheckRef.current < 60_000) return;
+    lastUpdateCheckRef.current = now;
+    try {
+      const found = await checkForAndroidUpdate();
+      if (found) {
+        setAvailableUpdate(found);
+      }
+    } catch {
+      // Non-blocking background update check
+    }
+  }
 
   async function refreshConfig() {
     try {
@@ -228,12 +252,14 @@ export default function App() {
     let active = true;
 
     if (Capacitor.isNativePlatform()) {
-      void StatusBar.setStyle({ style: Style.Light }).catch(() => undefined);
-      void StatusBar.setBackgroundColor({ color: '#059669' }).catch(() => undefined);
+      void StatusBar.setOverlaysWebView({ overlay: false }).catch(() => undefined);
+      void StatusBar.setStyle({ style: Style.Dark }).catch(() => undefined);
+      void StatusBar.setBackgroundColor({ color: '#FFFFFF' }).catch(() => undefined);
     }
 
     refreshConfig();
     void refreshSyncCount();
+    void runAndroidUpdateCheck(true);
 
     setOnSessionExpiredHandler((message) => {
       setSessionToken(null);
@@ -292,8 +318,37 @@ export default function App() {
 
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
+    let removeStateListener: (() => Promise<void>) | undefined;
+    void CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) {
+        void runAndroidUpdateCheck();
+      }
+    })
+      .then((handle) => {
+        removeStateListener = () => handle.remove();
+      })
+      .catch(() => undefined);
+
+    return () => {
+      if (removeStateListener) {
+        void removeStateListener();
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
     let removeListener: (() => Promise<void>) | undefined;
     void CapacitorApp.addListener('backButton', () => {
+      if (availableUpdate && !isAdminRoute && user?.role !== 'admin') {
+        if (availableUpdate.mandatory) {
+          void CapacitorApp.minimizeApp().catch(() => undefined);
+          return;
+        }
+        void snoozeOptionalAppUpdate(availableUpdate.release.versionCode);
+        setAvailableUpdate(null);
+        return;
+      }
       if (showOfflineModal) {
         setShowOfflineModal(false);
         return;
@@ -322,7 +377,7 @@ export default function App() {
         void removeListener();
       }
     };
-  }, [activeTab, isAdminRoute, mobileMenuOpen, showOfflineModal, user]);
+  }, [activeTab, availableUpdate, isAdminRoute, mobileMenuOpen, showOfflineModal, user]);
 
   useEffect(() => {
     if (!user || isUserAccessExpired(user)) return;
@@ -412,6 +467,17 @@ export default function App() {
     );
   }
 
+  const updatePromptNode =
+    availableUpdate && !isAdminRoute && user?.role !== 'admin' ? (
+      <AppUpdatePrompt
+        update={availableUpdate}
+        onRemindLater={() => {
+          void snoozeOptionalAppUpdate(availableUpdate.release.versionCode);
+          setAvailableUpdate(null);
+        }}
+      />
+    ) : null;
+
   if (!user) {
     if (isAdminRoute) {
       return (
@@ -426,6 +492,7 @@ export default function App() {
 
     return (
       <div className="min-h-screen flex flex-col bg-slate-50">
+        {updatePromptNode}
         <OfflineBanner pendingSyncCount={pendingSyncCount} onSyncNow={handleSyncNow} />
         <div className="flex-1">
           <WelcomeGate
@@ -443,6 +510,7 @@ export default function App() {
   if (isAdminRoute && user.role !== 'admin') {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 p-6 text-center text-slate-900">
+        {updatePromptNode}
         <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 space-y-4">
           <div className="w-11 h-11 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center mx-auto">
             <ShieldCheck className="w-5 h-5" />
@@ -467,22 +535,28 @@ export default function App() {
 
   if (isUserAccessExpired(user)) {
     return (
-      <AccessExpiredGate
-        user={user}
-        settings={settings}
-        onRenewed={(updated) => setUser(updated)}
-        onLogout={handleLogout}
-      />
+      <>
+        {updatePromptNode}
+        <AccessExpiredGate
+          user={user}
+          settings={settings}
+          onRenewed={(updated) => setUser(updated)}
+          onLogout={handleLogout}
+        />
+      </>
     );
   }
 
   if (user.role === 'student' && user.selectedSubjectIds.length !== 4) {
     return (
-      <SubjectSetupGate
-        user={user}
-        onCompleted={(updated) => setUser(updated)}
-        onLogout={handleLogout}
-      />
+      <>
+        {updatePromptNode}
+        <SubjectSetupGate
+          user={user}
+          onCompleted={(updated) => setUser(updated)}
+          onLogout={handleLogout}
+        />
+      </>
     );
   }
 
@@ -687,8 +761,8 @@ export default function App() {
         <OfflineBanner pendingSyncCount={pendingSyncCount} onSyncNow={handleSyncNow} />
 
         {/* Clean 3-Zone Top Header Bar */}
-        <header className="sticky top-0 z-30 h-14 sm:h-16 bg-white/95 backdrop-blur-md border-b border-slate-200">
-          <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
+        <header className="sticky top-0 z-30 pt-safe bg-white/95 backdrop-blur-md border-b border-slate-200">
+          <div className="max-w-7xl mx-auto h-14 sm:h-16 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <button
                 type="button"
@@ -898,7 +972,7 @@ export default function App() {
             className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <div className="relative z-10 w-80 max-w-[85vw] bg-white h-full shadow-xl flex flex-col">
+          <div className="relative z-10 w-80 max-w-[85vw] bg-white h-full shadow-xl flex flex-col pt-safe pb-safe">
             <div className="h-16 px-4 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
                 <BrandMark size={28} />
@@ -1031,6 +1105,8 @@ export default function App() {
           </button>
         </div>
       </nav>
+
+      {updatePromptNode}
     </div>
   );
 }

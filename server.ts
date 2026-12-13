@@ -1,7 +1,9 @@
 import 'dotenv/config';
 import crypto from 'node:crypto';
+import dns from 'node:dns/promises';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import {
@@ -59,6 +61,7 @@ import type { StoredUser } from './server/seed.ts';
 import { LiftOffStore, StoreError } from './server/store.ts';
 import type {
   AdaptivePracticeMode,
+  AppReleaseRecord,
   MockQuestionSourceLabel,
   MockQuestionVerificationStatus,
   OfflineSyncAction,
@@ -286,15 +289,46 @@ function toPublicProfile(user: StoredUser, accessExpired = false): UserProfile {
   };
 }
 
+function formatBackendStorageError(err: unknown, fallback: string): string {
+  const raw = err instanceof Error ? err.message : '';
+  if (/app_documents|schema cache|does not exist/i.test(raw)) {
+    return 'Supabase table "app_documents" is missing. Open Supabase SQL Editor, run supabase/schema.sql, and try again.';
+  }
+  if (/row-level security/i.test(raw)) {
+    return 'Supabase permission denied: ensure SUPABASE_SERVICE_ROLE_KEY on your backend host is the service_role secret key (not the anon key).';
+  }
+  if (/invalid api key|jwt|fetch failed|enotfound|econnrefused|timed out/i.test(raw)) {
+    return 'Backend cannot connect to Supabase. Verify SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY on your backend host.';
+  }
+  if (/EROFS|EACCES|EPERM|read-only/i.test(raw)) {
+    return 'Backend storage directory is read-only. Configure SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY on your backend host.';
+  }
+  if (err instanceof StoreError && raw) {
+    return raw;
+  }
+  return fallback;
+}
+
 // ==========================================
 // HEALTH, PUBLIC & ACCESS-CODE GATE ROUTES
 // ==========================================
 
-app.get('/api/health', (_req, res) => {
+app.get('/api/health', async (_req, res) => {
+  let databaseReady = true;
+  let databaseIssue: string | null = null;
+  try {
+    await store.loadState();
+  } catch (err) {
+    databaseReady = false;
+    databaseIssue = formatBackendStorageError(err, 'Backend storage could not be initialized.');
+    console.error('[LiftOff Healthcheck] Storage check failed:', err);
+  }
   res.json({
     ok: true,
     service: 'liftoff-academy-api',
     storageMode: store.isSupabaseMode() ? 'supabase' : 'local',
+    databaseReady,
+    databaseIssue,
     timestamp: new Date().toISOString(),
   });
 });
@@ -321,8 +355,11 @@ app.get('/api/public/config', async (_req, res) => {
       supabaseConfigured: store.isSupabaseMode(),
       aiApiKeyConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
     });
-  } catch {
-    res.status(500).json({ error: 'Unable to load academy configuration.' });
+  } catch (err) {
+    console.error('[LiftOff API] /api/public/config failed:', err);
+    res.status(500).json({
+      error: formatBackendStorageError(err, 'Unable to load academy configuration.'),
+    });
   }
 });
 
@@ -377,8 +414,11 @@ app.post('/api/access/verify', async (req, res) => {
       codeLabel: codeRecord.label,
       remainingUses: codeRecord.maxUses - codeRecord.usesCount,
     });
-  } catch {
-    res.status(500).json({ error: 'Could not verify access code.' });
+  } catch (err) {
+    console.error('[LiftOff API] /api/access/verify failed:', err);
+    res.status(500).json({
+      error: formatBackendStorageError(err, 'Could not verify access code.'),
+    });
   }
 });
 
@@ -494,8 +534,11 @@ app.post('/api/auth/login', async (req, res) => {
       token: sessionToken,
       user: toPublicProfile(user, accessExpired),
     });
-  } catch {
-    res.status(500).json({ error: 'Unable to sign in.' });
+  } catch (err) {
+    console.error('[LiftOff API] /api/auth/login failed:', err);
+    res.status(500).json({
+      error: formatBackendStorageError(err, 'Unable to sign in.'),
+    });
   }
 });
 
@@ -2496,8 +2539,11 @@ app.get('/api/admin/status', async (req, res) => {
       requiresInitialSetup: !envPasscodeSet && !adminAccount,
       setupTokenConfigured: envSetupTokenSet,
     });
-  } catch {
-    res.status(500).json({ error: 'Unable to check administrator status.' });
+  } catch (err) {
+    console.error('[LiftOff API] /api/admin/status failed:', err);
+    res.status(500).json({
+      error: formatBackendStorageError(err, 'Unable to check administrator status.'),
+    });
   }
 });
 
@@ -2565,11 +2611,16 @@ app.post('/api/admin/bootstrap', async (req, res) => {
     setAuthCookie(res, req, token);
     res.status(201).json({ token, user: toPublicProfile(admin) });
   } catch (err) {
+    console.error('[LiftOff API] /api/admin/bootstrap failed:', err);
     if (err instanceof StoreError) {
-      res.status(err.status).json({ error: err.message });
+      res.status(err.status).json({
+        error: formatBackendStorageError(err, err.message),
+      });
       return;
     }
-    res.status(500).json({ error: 'Could not complete administrator setup.' });
+    res.status(500).json({
+      error: formatBackendStorageError(err, 'Could not complete administrator setup.'),
+    });
   }
 });
 
@@ -2589,8 +2640,12 @@ app.post('/api/admin/login', async (req, res) => {
     const admin = await store.findAdminAccount();
 
     if (admin && email && password) {
-      if (admin.email !== email || !verifyPassword(password, admin.passwordHash)) {
-        res.status(401).json({ error: 'Invalid administrator credentials.' });
+      if (admin.email !== email) {
+        res.status(401).json({ error: 'Administrator email not found. Please verify the admin email address.' });
+        return;
+      }
+      if (!verifyPassword(password, admin.passwordHash)) {
+        res.status(401).json({ error: 'Incorrect administrator password. Please check your password and try again.' });
         return;
       }
       const token = signToken(
@@ -2645,13 +2700,16 @@ app.post('/api/admin/login', async (req, res) => {
     }
 
     if (!admin) {
-      res.status(400).json({ error: 'Administrator account has not been set up yet.' });
+      res.status(400).json({ error: 'Administrator account has not been claimed yet. Complete first-run setup.' });
       return;
     }
 
-    res.status(401).json({ error: 'Invalid administrator credentials.' });
-  } catch {
-    res.status(500).json({ error: 'Administrator login failed.' });
+    res.status(401).json({ error: 'Administrator email and password are required.' });
+  } catch (err) {
+    console.error('[LiftOff API] /api/admin/login failed:', err);
+    res.status(500).json({
+      error: formatBackendStorageError(err, 'Administrator login failed.'),
+    });
   }
 });
 
@@ -4990,6 +5048,477 @@ app.post('/api/admin/system/restore', largeJsonParser, requireAuth, requireAdmin
     });
   } catch {
     res.status(500).json({ error: 'Unable to restore backup snapshot.' });
+  }
+});
+
+// ==========================================
+// ANDROID IN-APP UPDATES & APK RELEASES
+// ==========================================
+
+const apkBinaryParser = express.raw({
+  type: 'application/octet-stream',
+  limit: '160mb',
+});
+
+function isPrivateOrDisallowedIp(ip: string): boolean {
+  if (ip.startsWith('::ffff:')) {
+    return isPrivateOrDisallowedIp(ip.slice(7));
+  }
+  const version = net.isIP(ip);
+  if (version === 4) {
+    const parts = ip.split('.').map(Number);
+    if (parts.length !== 4 || parts.some((n) => Number.isNaN(n) || n < 0 || n > 255)) {
+      return true;
+    }
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a >= 224) return true;
+    return false;
+  }
+  if (version === 6) {
+    const lower = ip.toLowerCase();
+    if (lower === '::' || lower === '::1') return true;
+    if (lower.startsWith('fe80:') || lower.startsWith('fc') || lower.startsWith('fd')) return true;
+    if (lower.startsWith('ff')) return true;
+    return false;
+  }
+  return true;
+}
+
+async function assertSafeExternalHttpsUrl(rawUrl: string): Promise<URL> {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    throw new StoreError('Enter a valid https:// APK download URL.', 400);
+  }
+  if (parsed.protocol !== 'https:') {
+    throw new StoreError('APK download URLs must use https:// for Android security.', 400);
+  }
+  if (parsed.username || parsed.password) {
+    throw new StoreError('APK download URL cannot contain embedded credentials.', 400);
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (!host || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) {
+    throw new StoreError('Private or local network APK URLs are not permitted.', 400);
+  }
+  if (net.isIP(host)) {
+    if (isPrivateOrDisallowedIp(host)) {
+      throw new StoreError('Private or local IP addresses are not permitted.', 400);
+    }
+    return parsed;
+  }
+  const records = await dns.lookup(host, { all: true }).catch(() => []);
+  if (records.length === 0 || records.some((r) => isPrivateOrDisallowedIp(r.address))) {
+    throw new StoreError('APK download host resolved to a disallowed or unreachable IP.', 400);
+  }
+  return parsed;
+}
+
+async function inspectRemoteApkUrl(
+  rawUrl: string,
+): Promise<{ finalUrl: string; sha256: string; fileSizeBytes: number }> {
+  let currentUrl = (await assertSafeExternalHttpsUrl(rawUrl)).toString();
+  let response: globalThis.Response | null = null;
+
+  for (let hop = 0; hop < 5; hop++) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 30_000);
+    try {
+      const res = await fetch(currentUrl, {
+        method: 'GET',
+        redirect: 'manual',
+        signal: controller.signal,
+      });
+      if (res.status >= 300 && res.status < 400) {
+        const loc = res.headers.get('location');
+        if (!loc) {
+          throw new StoreError('APK download URL returned an invalid redirect.', 400);
+        }
+        const nextUrl = new URL(loc, currentUrl).toString();
+        currentUrl = (await assertSafeExternalHttpsUrl(nextUrl)).toString();
+        continue;
+      }
+      if (!res.ok) {
+        throw new StoreError(`APK URL returned HTTP ${res.status}.`, 400);
+      }
+      response = res;
+      break;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  if (!response || !response.body) {
+    throw new StoreError('Could not download APK from the provided URL.', 400);
+  }
+
+  const maxBytes = 160 * 1024 * 1024;
+  const hash = crypto.createHash('sha256');
+  let totalBytes = 0;
+  const headerBytes: number[] = [];
+
+  const reader = response.body.getReader();
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value || value.byteLength === 0) continue;
+    totalBytes += value.byteLength;
+    if (totalBytes > maxBytes) {
+      await reader.cancel().catch(() => undefined);
+      throw new StoreError('APK exceeds the 160 MB size limit.', 400);
+    }
+    if (headerBytes.length < 4) {
+      for (let i = 0; i < value.byteLength && headerBytes.length < 4; i++) {
+        headerBytes.push(value[i]);
+      }
+    }
+    hash.update(value);
+  }
+
+  if (
+    headerBytes.length < 4 ||
+    headerBytes[0] !== 0x50 ||
+    headerBytes[1] !== 0x4b ||
+    headerBytes[2] !== 0x03 ||
+    headerBytes[3] !== 0x04
+  ) {
+    throw new StoreError('The file at that URL is not a valid Android APK package.', 400);
+  }
+
+  return {
+    finalUrl: currentUrl,
+    sha256: hash.digest('hex').toLowerCase(),
+    fileSizeBytes: totalBytes,
+  };
+}
+
+app.get('/api/app/update-check', async (req, res) => {
+  const ip = getClientIp(req);
+  if (!checkRateLimit(`updatecheck:${ip}`, 60, 60_000)) {
+    res.status(429).json({ error: 'Too many update checks. Please try again shortly.' });
+    return;
+  }
+
+  const rawCode = Number(req.query.versionCode ?? 0);
+  const currentVersionCode = Number.isInteger(rawCode) && rawCode >= 0 ? rawCode : 0;
+
+  try {
+    const releases = await store.listAppReleases();
+    const latest = releases.find((r) => r.isActive) ?? null;
+
+    if (!latest || latest.versionCode <= currentVersionCode) {
+      res.json({
+        updateAvailable: false,
+        mandatory: false,
+        currentVersionCode,
+        latestRelease: null,
+      });
+      return;
+    }
+
+    const mandatory =
+      Boolean(latest.mandatory) || currentVersionCode < (latest.minSupportedVersionCode || 1);
+    const resolvedDownloadUrl =
+      latest.storageType === 'external_url'
+        ? latest.downloadUrl
+        : `/api/app/releases/${latest.id}/download`;
+
+    res.json({
+      updateAvailable: true,
+      mandatory,
+      currentVersionCode,
+      latestRelease: {
+        id: latest.id,
+        versionCode: latest.versionCode,
+        versionName: latest.versionName,
+        releaseNotes: latest.releaseNotes,
+        mandatory,
+        minSupportedVersionCode: latest.minSupportedVersionCode,
+        downloadUrl: resolvedDownloadUrl,
+        storageType: latest.storageType,
+        sha256: latest.sha256,
+        fileSizeBytes: latest.fileSizeBytes,
+        publishedAt: latest.publishedAt,
+      },
+    });
+  } catch (err) {
+    console.error('[LiftOff API] /api/app/update-check failed:', err);
+    res.status(500).json({
+      error: formatBackendStorageError(err, 'Unable to check for app updates.'),
+    });
+  }
+});
+
+app.get('/api/app/releases/:id/download', async (req, res) => {
+  const ip = getClientIp(req);
+  if (!checkRateLimit(`apkdl:${ip}`, 20, 60_000)) {
+    res.status(429).json({ error: 'Too many APK download requests. Please wait a minute.' });
+    return;
+  }
+
+  try {
+    const releases = await store.listAppReleases();
+    const release = releases.find((r) => r.id === req.params.id && r.isActive);
+    if (!release) {
+      res.status(404).json({ error: 'App release not found or no longer active.' });
+      return;
+    }
+
+    if (release.storageType === 'external_url') {
+      const safe = await assertSafeExternalHttpsUrl(release.downloadUrl);
+      res.redirect(302, safe.toString());
+      return;
+    }
+
+    if (release.storageType === 'supabase_storage' && release.storagePath) {
+      const signedUrl = await store.getSupabaseApkSignedUrl(release.storagePath);
+      if (!signedUrl) {
+        res.status(502).json({ error: 'Could not generate secure APK download link.' });
+        return;
+      }
+      res.redirect(302, signedUrl);
+      return;
+    }
+
+    if (release.storageType === 'server_local' && release.storagePath) {
+      const localPath = store.resolveLocalApkPath(release.storagePath);
+      const stat = await fs.promises.stat(localPath).catch(() => null);
+      if (!stat || !stat.isFile()) {
+        res.status(404).json({ error: 'APK file is missing from server storage.' });
+        return;
+      }
+      const safeVersion = release.versionName.replace(/[^a-zA-Z0-9._-]/g, '');
+      res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="liftoff-academy-v${safeVersion || release.versionCode}.apk"`,
+      );
+      res.setHeader('Content-Length', String(stat.size));
+      res.setHeader('Cache-Control', 'no-store');
+      fs.createReadStream(localPath).pipe(res);
+      return;
+    }
+
+    res.status(404).json({ error: 'Release download artifact is unavailable.' });
+  } catch (err) {
+    console.error('[LiftOff API] /api/app/releases/:id/download failed:', err);
+    if (err instanceof StoreError) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
+    res.status(500).json({ error: 'Unable to download APK update.' });
+  }
+});
+
+app.get('/api/admin/app-releases', requireAuth, requireAdmin, async (_req, res) => {
+  try {
+    const releases = await store.listAppReleases();
+    res.json({
+      releases,
+      storageBackend: store.isSupabaseMode() ? 'supabase_storage' : 'server_local',
+    });
+  } catch (err) {
+    res.status(500).json({
+      error: formatBackendStorageError(err, 'Unable to load app releases.'),
+    });
+  }
+});
+
+app.post('/api/admin/app-releases/inspect-url', requireAuth, requireAdmin, async (req, res) => {
+  const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+  if (!rawUrl) {
+    res.status(400).json({ error: 'Enter an https:// APK URL to inspect.' });
+    return;
+  }
+  try {
+    const result = await inspectRemoteApkUrl(rawUrl);
+    res.json(result);
+  } catch (err) {
+    if (err instanceof StoreError) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
+    res.status(500).json({ error: 'Could not inspect the remote APK URL.' });
+  }
+});
+
+app.post(
+  '/api/admin/app-releases/upload-apk',
+  requireAuth,
+  requireAdmin,
+  apkBinaryParser,
+  async (req, res) => {
+    const bodyBuffer = Buffer.isBuffer(req.body) ? req.body : null;
+    if (!bodyBuffer || bodyBuffer.length < 4) {
+      res.status(400).json({ error: 'Upload a valid Android .apk file.' });
+      return;
+    }
+    if (
+      bodyBuffer[0] !== 0x50 ||
+      bodyBuffer[1] !== 0x4b ||
+      bodyBuffer[2] !== 0x03 ||
+      bodyBuffer[3] !== 0x04
+    ) {
+      res.status(400).json({ error: 'Uploaded file is not a valid Android APK archive.' });
+      return;
+    }
+
+    try {
+      const artifactId = `release-${crypto.randomUUID()}`;
+      const sha256 = crypto.createHash('sha256').update(bodyBuffer).digest('hex').toLowerCase();
+      const stored = await store.storeApkArtifact(bodyBuffer, artifactId);
+      res.status(201).json({
+        artifactId,
+        storageType: stored.storageType,
+        storagePath: stored.storagePath,
+        sha256,
+        fileSizeBytes: bodyBuffer.length,
+      });
+    } catch (err) {
+      console.error('[LiftOff API] APK upload failed:', err);
+      if (err instanceof StoreError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      res.status(500).json({ error: 'Unable to store APK file.' });
+    }
+  },
+);
+
+app.post('/api/admin/app-releases', requireAuth, requireAdmin, async (req: AuthenticatedRequest, res) => {
+  const versionCode = Number(req.body?.versionCode);
+  const versionName = typeof req.body?.versionName === 'string' ? req.body.versionName.trim() : '';
+  const releaseNotes = typeof req.body?.releaseNotes === 'string' ? req.body.releaseNotes.trim() : '';
+  const mandatory = Boolean(req.body?.mandatory);
+  const rawMinSupported = Number(req.body?.minSupportedVersionCode ?? 1);
+  const minSupportedVersionCode =
+    Number.isInteger(rawMinSupported) && rawMinSupported >= 1 ? rawMinSupported : 1;
+  const storageType =
+    req.body?.storageType === 'supabase_storage' || req.body?.storageType === 'server_local'
+      ? req.body.storageType
+      : 'external_url';
+  const storagePath = typeof req.body?.storagePath === 'string' ? req.body.storagePath.trim() : null;
+  const rawDownloadUrl = typeof req.body?.downloadUrl === 'string' ? req.body.downloadUrl.trim() : '';
+  const sha256 = typeof req.body?.sha256 === 'string' ? req.body.sha256.trim().toLowerCase() : '';
+  const rawSize = Number(req.body?.fileSizeBytes);
+  const fileSizeBytes = Number.isFinite(rawSize) && rawSize > 0 ? Math.round(rawSize) : null;
+  const notifyStudents = req.body?.notifyStudents !== false;
+
+  if (!Number.isInteger(versionCode) || versionCode < 1 || versionCode > 999999999) {
+    res.status(400).json({ error: 'Version code must be a positive integer (e.g. 2, 3, 4).' });
+    return;
+  }
+  if (!versionName || versionName.length > 40) {
+    res.status(400).json({ error: 'Enter a valid version name (e.g. 1.1.0).' });
+    return;
+  }
+  if (!/^[a-f0-9]{64}$/.test(sha256)) {
+    res.status(400).json({
+      error: 'A valid 64-character SHA-256 checksum is required to verify APK integrity on student devices.',
+    });
+    return;
+  }
+
+  try {
+    let finalDownloadUrl = '';
+    if (storageType === 'external_url') {
+      const safeUrl = await assertSafeExternalHttpsUrl(rawDownloadUrl);
+      finalDownloadUrl = safeUrl.toString();
+    } else if (!storagePath) {
+      res.status(400).json({ error: 'Uploaded APK artifact reference is missing.' });
+      return;
+    }
+
+    const releaseId = crypto.randomUUID();
+    if (storageType !== 'external_url') {
+      finalDownloadUrl = `/api/app/releases/${releaseId}/download`;
+    }
+
+    const release: AppReleaseRecord = {
+      id: releaseId,
+      versionCode,
+      versionName,
+      releaseNotes: releaseNotes || `LiftOff Academy v${versionName} update with improvements and fixes.`,
+      mandatory,
+      minSupportedVersionCode,
+      downloadUrl: finalDownloadUrl,
+      storageType,
+      storagePath,
+      sha256,
+      fileSizeBytes,
+      isActive: true,
+      publishedBy: req.authUser?.id ?? 'admin',
+      publishedAt: new Date().toISOString(),
+    };
+
+    const created = await store.createAppRelease(release);
+
+    if (notifyStudents) {
+      await store.mutate((state) => {
+        pushNotification(state, {
+          userId: 'all',
+          type: 'system',
+          title: mandatory
+            ? `Critical App Update Available (v${created.versionName})`
+            : `App Update Available (v${created.versionName})`,
+          body: created.releaseNotes,
+          dedupeKey: `app-release:${created.id}`,
+        });
+      });
+    }
+
+    res.status(201).json({ release: created });
+  } catch (err) {
+    console.error('[LiftOff API] /api/admin/app-releases create failed:', err);
+    if (err instanceof StoreError) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
+    res.status(500).json({ error: 'Unable to publish app release.' });
+  }
+});
+
+app.patch('/api/admin/app-releases/:id', requireAuth, requireAdmin, async (req, res) => {
+  const patch: Partial<
+    Pick<AppReleaseRecord, 'isActive' | 'mandatory' | 'releaseNotes' | 'minSupportedVersionCode'>
+  > = {};
+  if (typeof req.body?.isActive === 'boolean') patch.isActive = req.body.isActive;
+  if (typeof req.body?.mandatory === 'boolean') patch.mandatory = req.body.mandatory;
+  if (typeof req.body?.releaseNotes === 'string') patch.releaseNotes = req.body.releaseNotes.trim();
+  if (req.body?.minSupportedVersionCode !== undefined) {
+    const val = Number(req.body.minSupportedVersionCode);
+    if (Number.isInteger(val) && val >= 1) {
+      patch.minSupportedVersionCode = val;
+    }
+  }
+
+  try {
+    const updated = await store.updateAppRelease(req.params.id, patch);
+    if (!updated) {
+      res.status(404).json({ error: 'App release not found.' });
+      return;
+    }
+    res.json({ release: updated });
+  } catch {
+    res.status(500).json({ error: 'Unable to update app release.' });
+  }
+});
+
+app.delete('/api/admin/app-releases/:id', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const deleted = await store.deleteAppRelease(req.params.id);
+    if (!deleted) {
+      res.status(404).json({ error: 'App release not found.' });
+      return;
+    }
+    res.json({ deleted: true });
+  } catch {
+    res.status(500).json({ error: 'Unable to delete app release.' });
   }
 });
 

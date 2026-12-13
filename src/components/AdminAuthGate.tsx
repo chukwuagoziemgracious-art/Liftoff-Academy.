@@ -125,7 +125,7 @@ export function AdminAuthGate({
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
-      <header className="w-full border-b border-slate-200 bg-white/95 backdrop-blur-md sticky top-0 z-30">
+      <header className="w-full pt-safe border-b border-slate-200 bg-white/95 backdrop-blur-md sticky top-0 z-30">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
             <BrandMark size={30} />
@@ -183,8 +183,15 @@ export function AdminAuthGate({
               </div>
 
               {statusError && (
-                <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5">
-                  {statusError}
+                <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 flex items-start justify-between gap-3">
+                  <span>{statusError}</span>
+                  <button
+                    type="button"
+                    onClick={() => void loadStatus()}
+                    className="font-semibold text-amber-900 underline shrink-0"
+                  >
+                    Retry
+                  </button>
                 </div>
               )}
 
@@ -395,7 +402,7 @@ export function AdminAuthGate({
         </div>
       </main>
 
-      <footer className="border-t border-slate-200 bg-white py-4 px-4 text-center text-xs text-slate-500">
+      <footer className="border-t border-slate-200 bg-white pt-4 pb-safe px-4 text-center text-xs text-slate-500">
         LiftOff Academy · Powered by The Abbason Hub
       </footer>
     </div>

@@ -38,7 +38,7 @@ import {
   buildCompleteSyllabusLessons,
   upgradeMockQuestionExplanation,
 } from './syllabus-lessons.ts';
-import type { MockQuestionVerificationStatus } from '../src/types/app.ts';
+import type { AppReleaseRecord, MockQuestionVerificationStatus } from '../src/types/app.ts';
 
 export class StoreError extends Error {
   status: number;
@@ -65,13 +65,16 @@ export class LiftOffStore {
   private supabase: SupabaseClient | null = null;
   private filePath: string;
   private backupFilePath: string;
+  private releasesDir: string;
   private state: DatabaseState | null = null;
+  private loadPromise: Promise<DatabaseState> | null = null;
   private writeQueue: Promise<void> = Promise.resolve();
 
   constructor() {
     const dataDir = path.resolve(process.cwd(), process.env.DATA_DIR || 'data');
     this.filePath = path.join(dataDir, 'liftoff-db.json');
     this.backupFilePath = path.join(dataDir, 'liftoff-db.backup.json');
+    this.releasesDir = path.join(dataDir, 'releases');
 
     const supabaseUrl = process.env.SUPABASE_URL?.trim();
     const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
@@ -426,48 +429,72 @@ export class LiftOffStore {
       schedulerRuns: Array.isArray(raw.schedulerRuns) ? raw.schedulerRuns : [],
       systemErrors: Array.isArray(raw.systemErrors) ? raw.systemErrors : [],
       lastBackupAt: typeof raw.lastBackupAt === 'string' ? raw.lastBackupAt : null,
+      appReleases: Array.isArray(raw.appReleases) ? raw.appReleases : [],
     };
   }
 
   async loadState(): Promise<DatabaseState> {
     if (this.state) return this.state;
+    if (this.loadPromise) return this.loadPromise;
 
-    if (this.supabase) {
-      const { data, error } = await this.supabase
-        .from('app_documents')
-        .select('payload')
-        .eq('key', 'liftoff_state')
-        .maybeSingle();
-      if (error) {
-        throw new StoreError(`Database read failed: ${error.message}`, 500);
-      }
-      if (data?.payload) {
-        this.state = this.normalizeState(data.payload as Partial<DatabaseState>);
+    this.loadPromise = (async () => {
+      if (this.supabase) {
+        const { data, error } = await this.supabase
+          .from('app_documents')
+          .select('payload')
+          .eq('key', 'liftoff_state')
+          .maybeSingle();
+        if (error) {
+          throw new StoreError(`Database read failed: ${error.message}`, 500);
+        }
+        if (data?.payload) {
+          this.state = this.normalizeState(data.payload as Partial<DatabaseState>);
+          return this.state;
+        }
+        const initial = createInitialDatabaseState();
+        const { error: upsertError } = await this.supabase.from('app_documents').upsert({
+          key: 'liftoff_state',
+          payload: initial,
+          updated_at: new Date().toISOString(),
+        });
+        if (upsertError) {
+          throw new StoreError(`Database init failed: ${upsertError.message}`, 500);
+        }
+        this.state = initial;
         return this.state;
       }
-      const initial = createInitialDatabaseState();
-      const { error: upsertError } = await this.supabase.from('app_documents').upsert({
-        key: 'liftoff_state',
-        payload: initial,
-        updated_at: new Date().toISOString(),
-      });
-      if (upsertError) {
-        throw new StoreError(`Database init failed: ${upsertError.message}`, 500);
+
+      try {
+        const raw = await fs.readFile(this.filePath, 'utf8');
+        const parsed = JSON.parse(raw) as Partial<DatabaseState>;
+        this.state = this.normalizeState(parsed);
+        return this.state;
+      } catch (err) {
+        const code = err && typeof err === 'object' && 'code' in err ? String(err.code) : '';
+        if (code && code !== 'ENOENT') {
+          throw new StoreError(
+            `Local storage read failed (${code}): ${err instanceof Error ? err.message : 'Unable to read data file.'}`,
+            500,
+          );
+        }
+        const initial = createInitialDatabaseState();
+        try {
+          await this.persistState(initial);
+        } catch (persistErr) {
+          throw new StoreError(
+            `Local storage init failed: ${persistErr instanceof Error ? persistErr.message : 'Unable to write data file.'}`,
+            500,
+          );
+        }
+        this.state = initial;
+        return this.state;
       }
-      this.state = initial;
-      return this.state;
-    }
+    })();
 
     try {
-      const raw = await fs.readFile(this.filePath, 'utf8');
-      const parsed = JSON.parse(raw) as Partial<DatabaseState>;
-      this.state = this.normalizeState(parsed);
-      return this.state;
-    } catch {
-      const initial = createInitialDatabaseState();
-      await this.persistState(initial);
-      this.state = initial;
-      return this.state;
+      return await this.loadPromise;
+    } finally {
+      this.loadPromise = null;
     }
   }
 
@@ -1124,5 +1151,141 @@ export class LiftOffStore {
       state.announcements = state.announcements.filter((a) => a.id !== id);
       return state.announcements.length < before;
     });
+  }
+
+  // --- Android In-App Releases ---
+  getReleasesDir(): string {
+    return this.releasesDir;
+  }
+
+  async storeApkArtifact(
+    buffer: Buffer,
+    artifactId: string,
+  ): Promise<{ storageType: 'supabase_storage' | 'server_local'; storagePath: string }> {
+    const safeFilename = `${path.basename(artifactId).replace(/[^a-zA-Z0-9_-]/g, '')}.apk`;
+    if (this.supabase) {
+      const bucket = 'app-releases';
+      const { data: buckets } = await this.supabase.storage.listBuckets();
+      if (!buckets?.some((b) => b.name === bucket)) {
+        const { error: bucketErr } = await this.supabase.storage.createBucket(bucket, {
+          public: false,
+          fileSizeLimit: 160 * 1024 * 1024,
+        });
+        if (bucketErr && !/already exists/i.test(bucketErr.message)) {
+          throw new StoreError(`Supabase Storage setup failed: ${bucketErr.message}`, 500);
+        }
+      }
+      const objectPath = `android/${safeFilename}`;
+      const { error: uploadErr } = await this.supabase.storage
+        .from(bucket)
+        .upload(objectPath, buffer, {
+          contentType: 'application/vnd.android.package-archive',
+          upsert: true,
+        });
+      if (uploadErr) {
+        throw new StoreError(`APK upload to Supabase Storage failed: ${uploadErr.message}`, 500);
+      }
+      return { storageType: 'supabase_storage', storagePath: objectPath };
+    }
+
+    await fs.mkdir(this.releasesDir, { recursive: true });
+    const targetPath = path.resolve(this.releasesDir, safeFilename);
+    if (!targetPath.startsWith(this.releasesDir + path.sep)) {
+      throw new StoreError('Invalid APK artifact path.', 400);
+    }
+    await fs.writeFile(targetPath, buffer);
+    return { storageType: 'server_local', storagePath: safeFilename };
+  }
+
+  async getSupabaseApkSignedUrl(storagePath: string): Promise<string | null> {
+    if (!this.supabase) return null;
+    const { data, error } = await this.supabase.storage
+      .from('app-releases')
+      .createSignedUrl(storagePath, 10 * 60);
+    if (error || !data?.signedUrl) {
+      return null;
+    }
+    return data.signedUrl;
+  }
+
+  resolveLocalApkPath(storagePath: string): string {
+    const safeName = path.basename(storagePath);
+    const resolved = path.resolve(this.releasesDir, safeName);
+    if (!resolved.startsWith(this.releasesDir + path.sep)) {
+      throw new StoreError('Invalid APK storage path.', 400);
+    }
+    return resolved;
+  }
+
+  async deleteApkArtifact(
+    storageType: AppReleaseRecord['storageType'],
+    storagePath?: string | null,
+  ): Promise<void> {
+    if (!storagePath) return;
+    if (storageType === 'supabase_storage' && this.supabase) {
+      await this.supabase.storage.from('app-releases').remove([storagePath]).catch(() => undefined);
+      return;
+    }
+    if (storageType === 'server_local') {
+      try {
+        const resolved = this.resolveLocalApkPath(storagePath);
+        await fs.unlink(resolved);
+      } catch {
+        // Ignore missing local file
+      }
+    }
+  }
+
+  async listAppReleases(): Promise<AppReleaseRecord[]> {
+    const releases = (await this.loadState()).appReleases ?? [];
+    return [...releases].sort((a, b) => b.versionCode - a.versionCode);
+  }
+
+  async createAppRelease(release: AppReleaseRecord): Promise<AppReleaseRecord> {
+    return this.mutate((state) => {
+      const list = Array.isArray(state.appReleases) ? state.appReleases : [];
+      if (list.some((r) => r.versionCode === release.versionCode)) {
+        throw new StoreError(
+          `Release with Android versionCode ${release.versionCode} already exists. Increment versionCode for a new release.`,
+          409,
+        );
+      }
+      list.unshift(release);
+      state.appReleases = list;
+      return release;
+    });
+  }
+
+  async updateAppRelease(
+    id: string,
+    patch: Partial<Pick<AppReleaseRecord, 'isActive' | 'mandatory' | 'releaseNotes' | 'minSupportedVersionCode'>>,
+  ): Promise<AppReleaseRecord | null> {
+    return this.mutate((state) => {
+      const list = Array.isArray(state.appReleases) ? state.appReleases : [];
+      const found = list.find((r) => r.id === id);
+      if (!found) return null;
+      if (patch.isActive !== undefined) found.isActive = patch.isActive;
+      if (patch.mandatory !== undefined) found.mandatory = patch.mandatory;
+      if (patch.releaseNotes !== undefined) found.releaseNotes = patch.releaseNotes;
+      if (patch.minSupportedVersionCode !== undefined) {
+        found.minSupportedVersionCode = patch.minSupportedVersionCode;
+      }
+      return found;
+    });
+  }
+
+  async deleteAppRelease(id: string): Promise<AppReleaseRecord | null> {
+    const removed = await this.mutate((state) => {
+      const list = Array.isArray(state.appReleases) ? state.appReleases : [];
+      const idx = list.findIndex((r) => r.id === id);
+      if (idx === -1) return null;
+      const [item] = list.splice(idx, 1);
+      state.appReleases = list;
+      return item;
+    });
+    if (removed) {
+      await this.deleteApkArtifact(removed.storageType, removed.storagePath);
+    }
+    return removed;
   }
 }

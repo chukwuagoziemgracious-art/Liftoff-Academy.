@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { apiRequest, ApiError, getSessionToken, resolveApiUrl } from '../lib/api';
 import { AdminAnalyticsSection } from './AdminAnalyticsSection';
+import { AdminAppUpdatesSection } from './AdminAppUpdatesSection';
 import { LeaderboardCardGenerator } from './LeaderboardCardGenerator';
 import type {
   AccessCodeAdminView,
@@ -62,6 +63,7 @@ type AdminTab =
   | 'novel'
   | 'sunday'
   | 'announcements'
+  | 'updates'
   | 'settings'
   | 'health';
 
@@ -1173,6 +1175,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
     { id: 'novel', label: 'Prescribed Novel' },
     { id: 'sunday', label: 'Sunday & Alerts' },
     { id: 'announcements', label: 'Announcements' },
+    { id: 'updates', label: 'App Updates' },
     { id: 'settings', label: 'Exam & Settings' },
     { id: 'health', label: 'Health & Backups' },
   ];
@@ -3688,6 +3691,9 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
               </div>
             </div>
           )}
+
+          {/* ANDROID IN-APP UPDATES */}
+          {tab === 'updates' && <AdminAppUpdatesSection />}
 
           {/* WHATSAPP, EXAM DATE, AI TUTOR & MOCK SETTINGS */}
           {tab === 'settings' && (

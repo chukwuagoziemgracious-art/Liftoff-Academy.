@@ -190,7 +190,7 @@ export function WelcomeGate({
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
       {/* Clean 3-zone header */}
-      <header className="w-full border-b border-slate-200 bg-white/90 backdrop-blur-md sticky top-0 z-30">
+      <header className="w-full pt-safe border-b border-slate-200 bg-white/90 backdrop-blur-md sticky top-0 z-30">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-4">
           <button
             type="button"
@@ -796,7 +796,7 @@ export function WelcomeGate({
       </main>
 
       <footer
-        className="border-t border-slate-200 bg-white py-5 px-4 text-center text-xs text-slate-500 select-none touch-manipulation"
+        className="border-t border-slate-200 bg-white pt-5 pb-safe px-4 text-center text-xs text-slate-500 select-none touch-manipulation"
         onClick={() => {
           if (!onOpenPrivateAdmin) return;
           const now = Date.now();

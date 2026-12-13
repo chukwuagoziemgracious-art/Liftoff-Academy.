@@ -1061,5 +1061,28 @@ export interface AdminAnalyticsCohortSummary {
   students: AdminStudentPerformanceReport[];
 }
 
+export type AppReleaseStorageType = 'external_url' | 'server_local' | 'supabase_storage';
 
+export interface AppReleaseRecord {
+  id: string;
+  versionCode: number;
+  versionName: string;
+  releaseNotes: string;
+  mandatory: boolean;
+  minSupportedVersionCode: number;
+  downloadUrl: string;
+  storageType: AppReleaseStorageType;
+  storagePath?: string | null;
+  sha256: string;
+  fileSizeBytes: number | null;
+  isActive: boolean;
+  publishedBy: string;
+  publishedAt: string;
+}
 
+export interface AppUpdateCheckResponse {
+  updateAvailable: boolean;
+  mandatory: boolean;
+  currentVersionCode: number;
+  latestRelease: Omit<AppReleaseRecord, 'storagePath' | 'publishedBy' | 'isActive'> | null;
+}

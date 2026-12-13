@@ -72,20 +72,22 @@ export function SubjectSetupGate({ user, onCompleted, onLogout }: SubjectSetupGa
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
-      <header className="h-14 sm:h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <BrandMark size={30} />
-          <span className="font-display font-bold text-base sm:text-lg text-slate-900">
-            LiftOff Academy
-          </span>
+      <header className="pt-safe bg-white border-b border-slate-200">
+        <div className="h-14 sm:h-16 px-4 sm:px-6 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <BrandMark size={30} />
+            <span className="font-display font-bold text-base sm:text-lg text-slate-900">
+              LiftOff Academy
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onLogout}
+            className="text-xs font-semibold text-slate-600 hover:text-slate-900 px-3 py-2 rounded-lg border border-slate-200"
+          >
+            Sign Out
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={onLogout}
-          className="text-xs font-semibold text-slate-600 hover:text-slate-900 px-3 py-2 rounded-lg border border-slate-200"
-        >
-          Sign Out
-        </button>
       </header>
 
       <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-10">

@@ -60,7 +60,7 @@ export function AccessExpiredGate({
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
-      <header className="w-full border-b border-slate-200 bg-white/95 backdrop-blur-md sticky top-0 z-30">
+      <header className="w-full pt-safe border-b border-slate-200 bg-white/95 backdrop-blur-md sticky top-0 z-30">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
             <BrandMark size={30} />
@@ -161,7 +161,7 @@ export function AccessExpiredGate({
         </div>
       </main>
 
-      <footer className="border-t border-slate-200 bg-white py-5 px-4 text-center text-xs text-slate-500">
+      <footer className="border-t border-slate-200 bg-white pt-5 pb-safe px-4 text-center text-xs text-slate-500">
         LiftOff Academy · Powered by The Abbason Hub
       </footer>
     </div>
