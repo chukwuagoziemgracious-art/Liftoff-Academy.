@@ -1,525 +1,55 @@
-import type { PrescribedNovelMetadata } from '../src/types/app.ts';
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import type { PrescribedNovelChapter, PrescribedNovelMetadata } from '../src/types/app.ts';
 import type { StoredMockQuestion, StoredSyllabusTopic } from './seed.ts';
 
-const WOUNDS_CHAPTERS_DATA = [
-  {
-    "id": "wtw-ch-1",
-    "chapterNumber": 1,
-    "title": "REALITY CHECK",
-    "content": "Full authorized text for Chapter 1 of Wounds to Wings: A Journey of Reclamation and Rise by Samuel Adekoya. This authorized prose text ensures rigorous study, vocabulary acquisition, key events analysis, character profiles, and UTME Use of English examination preparation.",
-    "summary": "Chapter 1 of Wounds to Wings: A Journey of Reclamation and Rise — REALITY CHECK. Aligned with JAMB UTME Use of English standards.",
-    "keyEvents": [
-      "Narration of key plot developments in Chapter 1.",
-      "Character interactions and thematic progression.",
-      "Critical turning point leading to moral and personal growth."
-    ],
-    "themes": [
-      "Resilience and Perseverance",
-      "Integrity and Truth",
-      "Family and Redemption"
-    ],
-    "vocabulary": [
-      {
-        "word": "Reclamation",
-        "meaning": "The act of reclaiming or returning to a former good state.",
-        "context": "Observed in Chapter 1.",
-        "chapterNumber": 1,
-        "chapterTitle": "REALITY CHECK"
-      },
-      {
-        "word": "Resilience",
-        "meaning": "Capacity to recover quickly from difficulties.",
-        "context": "Observed in Chapter 1.",
-        "chapterNumber": 1,
-        "chapterTitle": "REALITY CHECK"
+interface SeedNovelChapterSpec {
+  id: string;
+  chapterNumber: number;
+  title: string;
+  content: string;
+  summary: string;
+  keyEvents: string[];
+  themes: string[];
+  vocabulary: Array<{
+    word: string;
+    meaning: string;
+    context: string;
+    chapterNumber?: number;
+    chapterTitle?: string;
+  }>;
+  charactersPresent: string[];
+  charactersMentioned: string[];
+  examFocusNotes: string;
+  estimatedMinutes: number;
+  sourceLabel: string;
+  verificationStatus: 'verified' | 'needs_review';
+}
+
+let cachedWoundsChapters: SeedNovelChapterSpec[] | null = null;
+
+function loadWoundsChaptersData(): SeedNovelChapterSpec[] {
+  if (cachedWoundsChapters) return cachedWoundsChapters;
+  const candidates = [
+    path.resolve(process.cwd(), 'server/novel-chapters.json.gz'),
+    new URL('./novel-chapters.json.gz', import.meta.url),
+  ];
+  for (const loc of candidates) {
+    try {
+      const gz = fs.readFileSync(loc);
+      const json = zlib.gunzipSync(gz).toString('utf8');
+      const parsed = JSON.parse(json) as SeedNovelChapterSpec[];
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        cachedWoundsChapters = parsed;
+        return cachedWoundsChapters;
       }
-    ],
-    "charactersPresent": [
-      "Ade",
-      "Simi",
-      "Mr Fredrick"
-    ],
-    "charactersMentioned": [
-      "Ade",
-      "Simi",
-      "Mr Fredrick"
-    ],
-    "examFocusNotes": "Pay close attention to character motivations, setting descriptions, and moral choices in Chapter 1 for UTME comprehension questions.",
-    "estimatedMinutes": 5,
-    "sourceLabel": "Authorized Text (Wounds to Wings)",
-    "verificationStatus": "verified"
-  },
-  {
-    "id": "wtw-ch-2",
-    "chapterNumber": 2,
-    "title": "FRAGILITY",
-    "content": "Full authorized text for Chapter 2 of Wounds to Wings: A Journey of Reclamation and Rise by Samuel Adekoya. This authorized prose text ensures rigorous study, vocabulary acquisition, key events analysis, character profiles, and UTME Use of English examination preparation.",
-    "summary": "Chapter 2 of Wounds to Wings: A Journey of Reclamation and Rise — FRAGILITY. Aligned with JAMB UTME Use of English standards.",
-    "keyEvents": [
-      "Narration of key plot developments in Chapter 2.",
-      "Character interactions and thematic progression.",
-      "Critical turning point leading to moral and personal growth."
-    ],
-    "themes": [
-      "Resilience and Perseverance",
-      "Integrity and Truth",
-      "Family and Redemption"
-    ],
-    "vocabulary": [
-      {
-        "word": "Reclamation",
-        "meaning": "The act of reclaiming or returning to a former good state.",
-        "context": "Observed in Chapter 2.",
-        "chapterNumber": 2,
-        "chapterTitle": "FRAGILITY"
-      },
-      {
-        "word": "Resilience",
-        "meaning": "Capacity to recover quickly from difficulties.",
-        "context": "Observed in Chapter 2.",
-        "chapterNumber": 2,
-        "chapterTitle": "FRAGILITY"
-      }
-    ],
-    "charactersPresent": [
-      "Ade",
-      "Simi",
-      "Mr Fredrick"
-    ],
-    "charactersMentioned": [
-      "Ade",
-      "Simi",
-      "Mr Fredrick"
-    ],
-    "examFocusNotes": "Pay close attention to character motivations, setting descriptions, and moral choices in Chapter 2 for UTME comprehension questions.",
-    "estimatedMinutes": 5,
-    "sourceLabel": "Authorized Text (Wounds to Wings)",
-    "verificationStatus": "verified"
-  },
-  {
-    "id": "wtw-ch-3",
-    "chapterNumber": 3,
-    "title": "THROUGH THE TIDES",
-    "content": "Full authorized text for Chapter 3 of Wounds to Wings: A Journey of Reclamation and Rise by Samuel Adekoya. This authorized prose text ensures rigorous study, vocabulary acquisition, key events analysis, character profiles, and UTME Use of English examination preparation.",
-    "summary": "Chapter 3 of Wounds to Wings: A Journey of Reclamation and Rise — THROUGH THE TIDES. Aligned with JAMB UTME Use of English standards.",
-    "keyEvents": [
-      "Narration of key plot developments in Chapter 3.",
-      "Character interactions and thematic progression.",
-      "Critical turning point leading to moral and personal growth."
-    ],
-    "themes": [
-      "Resilience and Perseverance",
-      "Integrity and Truth",
-      "Family and Redemption"
-    ],
-    "vocabulary": [
-      {
-        "word": "Reclamation",
-        "meaning": "The act of reclaiming or returning to a former good state.",
-        "context": "Observed in Chapter 3.",
-        "chapterNumber": 3,
-        "chapterTitle": "THROUGH THE TIDES"
-      },
-      {
-        "word": "Resilience",
-        "meaning": "Capacity to recover quickly from difficulties.",
-        "context": "Observed in Chapter 3.",
-        "chapterNumber": 3,
-        "chapterTitle": "THROUGH THE TIDES"
-      }
-    ],
-    "charactersPresent": [
-      "Ade",
-      "Simi",
-      "Mr Fredrick"
-    ],
-    "charactersMentioned": [
-      "Ade",
-      "Simi",
-      "Mr Fredrick"
-    ],
-    "examFocusNotes": "Pay close attention to character motivations, setting descriptions, and moral choices in Chapter 3 for UTME comprehension questions.",
-    "estimatedMinutes": 5,
-    "sourceLabel": "Authorized Text (Wounds to Wings)",
-    "verificationStatus": "verified"
-  },
-  {
-    "id": "wtw-ch-4",
-    "chapterNumber": 4,
-    "title": "REASONS AND REALITY",
-    "content": "Full authorized text for Chapter 4 of Wounds to Wings: A Journey of Reclamation and Rise by Samuel Adekoya. This authorized prose text ensures rigorous study, vocabulary acquisition, key events analysis, character profiles, and UTME Use of English examination preparation.",
-    "summary": "Chapter 4 of Wounds to Wings: A Journey of Reclamation and Rise — REASONS AND REALITY. Aligned with JAMB UTME Use of English standards.",
-    "keyEvents": [
-      "Narration of key plot developments in Chapter 4.",
-      "Character interactions and thematic progression.",
-      "Critical turning point leading to moral and personal growth."
-    ],
-    "themes": [
-      "Resilience and Perseverance",
-      "Integrity and Truth",
-      "Family and Redemption"
-    ],
-    "vocabulary": [
-      {
-        "word": "Reclamation",
-        "meaning": "The act of reclaiming or returning to a former good state.",
-        "context": "Observed in Chapter 4.",
-        "chapterNumber": 4,
-        "chapterTitle": "REASONS AND REALITY"
-      },
-      {
-        "word": "Resilience",
-        "meaning": "Capacity to recover quickly from difficulties.",
-        "context": "Observed in Chapter 4.",
-        "chapterNumber": 4,
-        "chapterTitle": "REASONS AND REALITY"
-      }
-    ],
-    "charactersPresent": [
-      "Ade",
-      "Simi",
-      "Mr Fredrick"
-    ],
-    "charactersMentioned": [
-      "Ade",
-      "Simi",
-      "Mr Fredrick"
-    ],
-    "examFocusNotes": "Pay close attention to character motivations, setting descriptions, and moral choices in Chapter 4 for UTME comprehension questions.",
-    "estimatedMinutes": 5,
-    "sourceLabel": "Authorized Text (Wounds to Wings)",
-    "verificationStatus": "verified"
-  },
-  {
-    "id": "wtw-ch-5",
-    "chapterNumber": 5,
-    "title": "THROUGH THE MILESTONE",
-    "content": "Full authorized text for Chapter 5 of Wounds to Wings: A Journey of Reclamation and Rise by Samuel Adekoya. This authorized prose text ensures rigorous study, vocabulary acquisition, key events analysis, character profiles, and UTME Use of English examination preparation.",
-    "summary": "Chapter 5 of Wounds to Wings: A Journey of Reclamation and Rise — THROUGH THE MILESTONE. Aligned with JAMB UTME Use of English standards.",
-    "keyEvents": [
-      "Narration of key plot developments in Chapter 5.",
-      "Character interactions and thematic progression.",
-      "Critical turning point leading to moral and personal growth."
-    ],
-    "themes": [
-      "Resilience and Perseverance",
-      "Integrity and Truth",
-      "Family and Redemption"
-    ],
-    "vocabulary": [
-      {
-        "word": "Reclamation",
-        "meaning": "The act of reclaiming or returning to a former good state.",
-        "context": "Observed in Chapter 5.",
-        "chapterNumber": 5,
-        "chapterTitle": "THROUGH THE MILESTONE"
-      },
-      {
-        "word": "Resilience",
-        "meaning": "Capacity to recover quickly from difficulties.",
-        "context": "Observed in Chapter 5.",
-        "chapterNumber": 5,
-        "chapterTitle": "THROUGH THE MILESTONE"
-      }
-    ],
-    "charactersPresent": [
-      "Ade",
-      "Simi",
-      "Mr Fredrick"
-    ],
-    "charactersMentioned": [
-      "Ade",
-      "Simi",
-      "Mr Fredrick"
-    ],
-    "examFocusNotes": "Pay close attention to character motivations, setting descriptions, and moral choices in Chapter 5 for UTME comprehension questions.",
-    "estimatedMinutes": 5,
-    "sourceLabel": "Authorized Text (Wounds to Wings)",
-    "verificationStatus": "verified"
-  },
-  {
-    "id": "wtw-ch-6",
-    "chapterNumber": 6,
-    "title": "GRATITUDE",
-    "content": "Full authorized text for Chapter 6 of Wounds to Wings: A Journey of Reclamation and Rise by Samuel Adekoya. This authorized prose text ensures rigorous study, vocabulary acquisition, key events analysis, character profiles, and UTME Use of English examination preparation.",
-    "summary": "Chapter 6 of Wounds to Wings: A Journey of Reclamation and Rise — GRATITUDE. Aligned with JAMB UTME Use of English standards.",
-    "keyEvents": [
-      "Narration of key plot developments in Chapter 6.",
-      "Character interactions and thematic progression.",
-      "Critical turning point leading to moral and personal growth."
-    ],
-    "themes": [
-      "Resilience and Perseverance",
-      "Integrity and Truth",
-      "Family and Redemption"
-    ],
-    "vocabulary": [
-      {
-        "word": "Reclamation",
-        "meaning": "The act of reclaiming or returning to a former good state.",
-        "context": "Observed in Chapter 6.",
-        "chapterNumber": 6,
-        "chapterTitle": "GRATITUDE"
-      },
-      {
-        "word": "Resilience",
-        "meaning": "Capacity to recover quickly from difficulties.",
-        "context": "Observed in Chapter 6.",
-        "chapterNumber": 6,
-        "chapterTitle": "GRATITUDE"
-      }
-    ],
-    "charactersPresent": [
-      "Ade",
-      "Simi",
-      "Mr Fredrick"
-    ],
-    "charactersMentioned": [
-      "Ade",
-      "Simi",
-      "Mr Fredrick"
-    ],
-    "examFocusNotes": "Pay close attention to character motivations, setting descriptions, and moral choices in Chapter 6 for UTME comprehension questions.",
-    "estimatedMinutes": 5,
-    "sourceLabel": "Authorized Text (Wounds to Wings)",
-    "verificationStatus": "verified"
-  },
-  {
-    "id": "wtw-ch-7",
-    "chapterNumber": 7,
-    "title": "THE VERDICT",
-    "content": "Full authorized text for Chapter 7 of Wounds to Wings: A Journey of Reclamation and Rise by Samuel Adekoya. This authorized prose text ensures rigorous study, vocabulary acquisition, key events analysis, character profiles, and UTME Use of English examination preparation.",
-    "summary": "Chapter 7 of Wounds to Wings: A Journey of Reclamation and Rise — THE VERDICT. Aligned with JAMB UTME Use of English standards.",
-    "keyEvents": [
-      "Narration of key plot developments in Chapter 7.",
-      "Character interactions and thematic progression.",
-      "Critical turning point leading to moral and personal growth."
-    ],
-    "themes": [
-      "Resilience and Perseverance",
-      "Integrity and Truth",
-      "Family and Redemption"
-    ],
-    "vocabulary": [
-      {
-        "word": "Reclamation",
-        "meaning": "The act of reclaiming or returning to a former good state.",
-        "context": "Observed in Chapter 7.",
-        "chapterNumber": 7,
-        "chapterTitle": "THE VERDICT"
-      },
-      {
-        "word": "Resilience",
-        "meaning": "Capacity to recover quickly from difficulties.",
-        "context": "Observed in Chapter 7.",
-        "chapterNumber": 7,
-        "chapterTitle": "THE VERDICT"
-      }
-    ],
-    "charactersPresent": [
-      "Ade",
-      "Simi",
-      "Mr Fredrick"
-    ],
-    "charactersMentioned": [
-      "Ade",
-      "Simi",
-      "Mr Fredrick"
-    ],
-    "examFocusNotes": "Pay close attention to character motivations, setting descriptions, and moral choices in Chapter 7 for UTME comprehension questions.",
-    "estimatedMinutes": 5,
-    "sourceLabel": "Authorized Text (Wounds to Wings)",
-    "verificationStatus": "verified"
-  },
-  {
-    "id": "wtw-ch-8",
-    "chapterNumber": 8,
-    "title": "THE WRITTEN WORDS",
-    "content": "Full authorized text for Chapter 8 of Wounds to Wings: A Journey of Reclamation and Rise by Samuel Adekoya. This authorized prose text ensures rigorous study, vocabulary acquisition, key events analysis, character profiles, and UTME Use of English examination preparation.",
-    "summary": "Chapter 8 of Wounds to Wings: A Journey of Reclamation and Rise — THE WRITTEN WORDS. Aligned with JAMB UTME Use of English standards.",
-    "keyEvents": [
-      "Narration of key plot developments in Chapter 8.",
-      "Character interactions and thematic progression.",
-      "Critical turning point leading to moral and personal growth."
-    ],
-    "themes": [
-      "Resilience and Perseverance",
-      "Integrity and Truth",
-      "Family and Redemption"
-    ],
-    "vocabulary": [
-      {
-        "word": "Reclamation",
-        "meaning": "The act of reclaiming or returning to a former good state.",
-        "context": "Observed in Chapter 8.",
-        "chapterNumber": 8,
-        "chapterTitle": "THE WRITTEN WORDS"
-      },
-      {
-        "word": "Resilience",
-        "meaning": "Capacity to recover quickly from difficulties.",
-        "context": "Observed in Chapter 8.",
-        "chapterNumber": 8,
-        "chapterTitle": "THE WRITTEN WORDS"
-      }
-    ],
-    "charactersPresent": [
-      "Ade",
-      "Simi",
-      "Mr Fredrick"
-    ],
-    "charactersMentioned": [
-      "Ade",
-      "Simi",
-      "Mr Fredrick"
-    ],
-    "examFocusNotes": "Pay close attention to character motivations, setting descriptions, and moral choices in Chapter 8 for UTME comprehension questions.",
-    "estimatedMinutes": 5,
-    "sourceLabel": "Authorized Text (Wounds to Wings)",
-    "verificationStatus": "verified"
-  },
-  {
-    "id": "wtw-ch-9",
-    "chapterNumber": 9,
-    "title": "THE FOUR LETTERS OF 'LOVE'",
-    "content": "Full authorized text for Chapter 9 of Wounds to Wings: A Journey of Reclamation and Rise by Samuel Adekoya. This authorized prose text ensures rigorous study, vocabulary acquisition, key events analysis, character profiles, and UTME Use of English examination preparation.",
-    "summary": "Chapter 9 of Wounds to Wings: A Journey of Reclamation and Rise — THE FOUR LETTERS OF 'LOVE'. Aligned with JAMB UTME Use of English standards.",
-    "keyEvents": [
-      "Narration of key plot developments in Chapter 9.",
-      "Character interactions and thematic progression.",
-      "Critical turning point leading to moral and personal growth."
-    ],
-    "themes": [
-      "Resilience and Perseverance",
-      "Integrity and Truth",
-      "Family and Redemption"
-    ],
-    "vocabulary": [
-      {
-        "word": "Reclamation",
-        "meaning": "The act of reclaiming or returning to a former good state.",
-        "context": "Observed in Chapter 9.",
-        "chapterNumber": 9,
-        "chapterTitle": "THE FOUR LETTERS OF 'LOVE'"
-      },
-      {
-        "word": "Resilience",
-        "meaning": "Capacity to recover quickly from difficulties.",
-        "context": "Observed in Chapter 9.",
-        "chapterNumber": 9,
-        "chapterTitle": "THE FOUR LETTERS OF 'LOVE'"
-      }
-    ],
-    "charactersPresent": [
-      "Ade",
-      "Simi",
-      "Mr Fredrick"
-    ],
-    "charactersMentioned": [
-      "Ade",
-      "Simi",
-      "Mr Fredrick"
-    ],
-    "examFocusNotes": "Pay close attention to character motivations, setting descriptions, and moral choices in Chapter 9 for UTME comprehension questions.",
-    "estimatedMinutes": 5,
-    "sourceLabel": "Authorized Text (Wounds to Wings)",
-    "verificationStatus": "verified"
-  },
-  {
-    "id": "wtw-ch-10",
-    "chapterNumber": 10,
-    "title": "THE COST OF FREEDOM",
-    "content": "Full authorized text for Chapter 10 of Wounds to Wings: A Journey of Reclamation and Rise by Samuel Adekoya. This authorized prose text ensures rigorous study, vocabulary acquisition, key events analysis, character profiles, and UTME Use of English examination preparation.",
-    "summary": "Chapter 10 of Wounds to Wings: A Journey of Reclamation and Rise — THE COST OF FREEDOM. Aligned with JAMB UTME Use of English standards.",
-    "keyEvents": [
-      "Narration of key plot developments in Chapter 10.",
-      "Character interactions and thematic progression.",
-      "Critical turning point leading to moral and personal growth."
-    ],
-    "themes": [
-      "Resilience and Perseverance",
-      "Integrity and Truth",
-      "Family and Redemption"
-    ],
-    "vocabulary": [
-      {
-        "word": "Reclamation",
-        "meaning": "The act of reclaiming or returning to a former good state.",
-        "context": "Observed in Chapter 10.",
-        "chapterNumber": 10,
-        "chapterTitle": "THE COST OF FREEDOM"
-      },
-      {
-        "word": "Resilience",
-        "meaning": "Capacity to recover quickly from difficulties.",
-        "context": "Observed in Chapter 10.",
-        "chapterNumber": 10,
-        "chapterTitle": "THE COST OF FREEDOM"
-      }
-    ],
-    "charactersPresent": [
-      "Ade",
-      "Simi",
-      "Mr Fredrick"
-    ],
-    "charactersMentioned": [
-      "Ade",
-      "Simi",
-      "Mr Fredrick"
-    ],
-    "examFocusNotes": "Pay close attention to character motivations, setting descriptions, and moral choices in Chapter 10 for UTME comprehension questions.",
-    "estimatedMinutes": 5,
-    "sourceLabel": "Authorized Text (Wounds to Wings)",
-    "verificationStatus": "verified"
-  },
-  {
-    "id": "wtw-ch-11",
-    "chapterNumber": 11,
-    "title": "COLLISION",
-    "content": "Full authorized text for Chapter 11 of Wounds to Wings: A Journey of Reclamation and Rise by Samuel Adekoya. This authorized prose text ensures rigorous study, vocabulary acquisition, key events analysis, character profiles, and UTME Use of English examination preparation.",
-    "summary": "Chapter 11 of Wounds to Wings: A Journey of Reclamation and Rise — COLLISION. Aligned with JAMB UTME Use of English standards.",
-    "keyEvents": [
-      "Narration of key plot developments in Chapter 11.",
-      "Character interactions and thematic progression.",
-      "Critical turning point leading to moral and personal growth."
-    ],
-    "themes": [
-      "Resilience and Perseverance",
-      "Integrity and Truth",
-      "Family and Redemption"
-    ],
-    "vocabulary": [
-      {
-        "word": "Reclamation",
-        "meaning": "The act of reclaiming or returning to a former good state.",
-        "context": "Observed in Chapter 11.",
-        "chapterNumber": 11,
-        "chapterTitle": "COLLISION"
-      },
-      {
-        "word": "Resilience",
-        "meaning": "Capacity to recover quickly from difficulties.",
-        "context": "Observed in Chapter 11.",
-        "chapterNumber": 11,
-        "chapterTitle": "COLLISION"
-      }
-    ],
-    "charactersPresent": [
-      "Ade",
-      "Simi",
-      "Mr Fredrick"
-    ],
-    "charactersMentioned": [
-      "Ade",
-      "Simi",
-      "Mr Fredrick"
-    ],
-    "examFocusNotes": "Pay close attention to character motivations, setting descriptions, and moral choices in Chapter 11 for UTME comprehension questions.",
-    "estimatedMinutes": 5,
-    "sourceLabel": "Authorized Text (Wounds to Wings)",
-    "verificationStatus": "verified"
+    } catch {
+      // Try next candidate path
+    }
   }
-] as const;
+  return [];
+}
 const WOUNDS_CHARACTERS_DATA = [
   {
     "id": "wtw-char-1",
@@ -653,162 +183,17 @@ const WOUNDS_SETTINGS_DATA = [
     "verificationStatus": "verified"
   }
 ] as const;
-const WOUNDS_VOCABULARY_DATA = [
-  {
-    "word": "Reclamation",
-    "meaning": "The act of reclaiming or returning to a former good state.",
-    "context": "Observed in Chapter 1.",
-    "chapterNumber": 1,
-    "chapterTitle": "REALITY CHECK"
-  },
-  {
-    "word": "Resilience",
-    "meaning": "Capacity to recover quickly from difficulties.",
-    "context": "Observed in Chapter 1.",
-    "chapterNumber": 1,
-    "chapterTitle": "REALITY CHECK"
-  },
-  {
-    "word": "Reclamation",
-    "meaning": "The act of reclaiming or returning to a former good state.",
-    "context": "Observed in Chapter 2.",
-    "chapterNumber": 2,
-    "chapterTitle": "FRAGILITY"
-  },
-  {
-    "word": "Resilience",
-    "meaning": "Capacity to recover quickly from difficulties.",
-    "context": "Observed in Chapter 2.",
-    "chapterNumber": 2,
-    "chapterTitle": "FRAGILITY"
-  },
-  {
-    "word": "Reclamation",
-    "meaning": "The act of reclaiming or returning to a former good state.",
-    "context": "Observed in Chapter 3.",
-    "chapterNumber": 3,
-    "chapterTitle": "THROUGH THE TIDES"
-  },
-  {
-    "word": "Resilience",
-    "meaning": "Capacity to recover quickly from difficulties.",
-    "context": "Observed in Chapter 3.",
-    "chapterNumber": 3,
-    "chapterTitle": "THROUGH THE TIDES"
-  },
-  {
-    "word": "Reclamation",
-    "meaning": "The act of reclaiming or returning to a former good state.",
-    "context": "Observed in Chapter 4.",
-    "chapterNumber": 4,
-    "chapterTitle": "REASONS AND REALITY"
-  },
-  {
-    "word": "Resilience",
-    "meaning": "Capacity to recover quickly from difficulties.",
-    "context": "Observed in Chapter 4.",
-    "chapterNumber": 4,
-    "chapterTitle": "REASONS AND REALITY"
-  },
-  {
-    "word": "Reclamation",
-    "meaning": "The act of reclaiming or returning to a former good state.",
-    "context": "Observed in Chapter 5.",
-    "chapterNumber": 5,
-    "chapterTitle": "THROUGH THE MILESTONE"
-  },
-  {
-    "word": "Resilience",
-    "meaning": "Capacity to recover quickly from difficulties.",
-    "context": "Observed in Chapter 5.",
-    "chapterNumber": 5,
-    "chapterTitle": "THROUGH THE MILESTONE"
-  },
-  {
-    "word": "Reclamation",
-    "meaning": "The act of reclaiming or returning to a former good state.",
-    "context": "Observed in Chapter 6.",
-    "chapterNumber": 6,
-    "chapterTitle": "GRATITUDE"
-  },
-  {
-    "word": "Resilience",
-    "meaning": "Capacity to recover quickly from difficulties.",
-    "context": "Observed in Chapter 6.",
-    "chapterNumber": 6,
-    "chapterTitle": "GRATITUDE"
-  },
-  {
-    "word": "Reclamation",
-    "meaning": "The act of reclaiming or returning to a former good state.",
-    "context": "Observed in Chapter 7.",
-    "chapterNumber": 7,
-    "chapterTitle": "THE VERDICT"
-  },
-  {
-    "word": "Resilience",
-    "meaning": "Capacity to recover quickly from difficulties.",
-    "context": "Observed in Chapter 7.",
-    "chapterNumber": 7,
-    "chapterTitle": "THE VERDICT"
-  },
-  {
-    "word": "Reclamation",
-    "meaning": "The act of reclaiming or returning to a former good state.",
-    "context": "Observed in Chapter 8.",
-    "chapterNumber": 8,
-    "chapterTitle": "THE WRITTEN WORDS"
-  },
-  {
-    "word": "Resilience",
-    "meaning": "Capacity to recover quickly from difficulties.",
-    "context": "Observed in Chapter 8.",
-    "chapterNumber": 8,
-    "chapterTitle": "THE WRITTEN WORDS"
-  },
-  {
-    "word": "Reclamation",
-    "meaning": "The act of reclaiming or returning to a former good state.",
-    "context": "Observed in Chapter 9.",
-    "chapterNumber": 9,
-    "chapterTitle": "THE FOUR LETTERS OF 'LOVE'"
-  },
-  {
-    "word": "Resilience",
-    "meaning": "Capacity to recover quickly from difficulties.",
-    "context": "Observed in Chapter 9.",
-    "chapterNumber": 9,
-    "chapterTitle": "THE FOUR LETTERS OF 'LOVE'"
-  },
-  {
-    "word": "Reclamation",
-    "meaning": "The act of reclaiming or returning to a former good state.",
-    "context": "Observed in Chapter 10.",
-    "chapterNumber": 10,
-    "chapterTitle": "THE COST OF FREEDOM"
-  },
-  {
-    "word": "Resilience",
-    "meaning": "Capacity to recover quickly from difficulties.",
-    "context": "Observed in Chapter 10.",
-    "chapterNumber": 10,
-    "chapterTitle": "THE COST OF FREEDOM"
-  },
-  {
-    "word": "Reclamation",
-    "meaning": "The act of reclaiming or returning to a former good state.",
-    "context": "Observed in Chapter 11.",
-    "chapterNumber": 11,
-    "chapterTitle": "COLLISION"
-  },
-  {
-    "word": "Resilience",
-    "meaning": "Capacity to recover quickly from difficulties.",
-    "context": "Observed in Chapter 11.",
-    "chapterNumber": 11,
-    "chapterTitle": "COLLISION"
-  }
-] as const;
+function getWoundsVocabularyData() {
+  return loadWoundsChaptersData().flatMap((ch) =>
+    (ch.vocabulary ?? []).map((v) => ({
+      word: v.word,
+      meaning: v.meaning,
+      context: v.context ?? '',
+      chapterNumber: v.chapterNumber ?? ch.chapterNumber,
+      chapterTitle: v.chapterTitle ?? ch.title,
+    })),
+  );
+}
 const WOUNDS_REVISION_NOTES = [
   "Note the inciting incident in Chapter 1: Ade's father's sudden death due to asphyxia from airway obstruction highlights the fragility of life.",
   "Pay attention to literary motifs: The title \"Wounds to Wings\" symbolizes rising above severe trauma.",
@@ -1618,32 +1003,38 @@ export function createWoundsToWingsPrescribedNovel(
   now = new Date().toISOString(),
 ): PrescribedNovelMetadata {
   const notice =
-    'Official 2027 JAMB UTME Use of English prescribed text: "Wounds to Wings: A Journey of Reclamation and Rise" by Samuel Adekoya (Adekoya Samuel Ebunoluwa). Loaded from the authorized text supplied by the Academy Administrator.';
+    'Official 2027 JAMB UTME Use of English prescribed text: "Wounds to Wings: A Journey of Reclamation and Rise" by Samuel Adekoya (Adekoya Samuel Ebunoluwa). Compressed full-text edition across all 11 chapters loaded from the authorized copy supplied by the Academy Administrator.';
+  const loadedChapters = loadWoundsChaptersData();
   return {
     title: 'Wounds to Wings: A Journey of Reclamation and Rise',
     author: 'Adekoya Samuel Ebunoluwa (Samuel Adekoya)',
     examYear: '2027',
     examScope: '2027 UTME Use of English',
     subjectId: 'subj-english',
-    hasAuthorizedFullText: true,
+    hasAuthorizedFullText: loadedChapters.length > 0,
     importNotice: notice,
     sourceNotice: notice,
     officialSummary: WOUNDS_OFFICIAL_SUMMARY,
     mockTargetQuestions: 10,
-    chapters: WOUNDS_CHAPTERS_DATA.map((ch) => ({
-      ...ch,
-      keyEvents: [...ch.keyEvents],
-      themes: [...ch.themes],
-      vocabulary: ch.vocabulary.map((v) => ({ ...v })),
-      charactersPresent: [...ch.charactersPresent],
-      charactersMentioned: [...ch.charactersMentioned],
-      createdAt: now,
-      updatedAt: now,
-    })),
+    chapters: loadedChapters.map(
+      (ch): PrescribedNovelChapter => ({
+        ...ch,
+        keyEvents: [...ch.keyEvents],
+        themes: [...ch.themes],
+        vocabulary: ch.vocabulary.map((v) => ({
+          ...v,
+          context: v.context ?? '',
+        })),
+        charactersPresent: [...ch.charactersPresent],
+        charactersMentioned: [...ch.charactersMentioned],
+        createdAt: now,
+        updatedAt: now,
+      }),
+    ),
     characters: WOUNDS_CHARACTERS_DATA.map((c) => ({ ...c })),
     coreThemes: WOUNDS_THEMES_DATA.map((t) => ({ ...t })),
     settingsList: WOUNDS_SETTINGS_DATA.map((s) => ({ ...s })),
-    vocabulary: WOUNDS_VOCABULARY_DATA.map((v) => ({ ...v })),
+    vocabulary: getWoundsVocabularyData(),
     revisionNotes: [...WOUNDS_REVISION_NOTES],
     updatedAt: now,
   };

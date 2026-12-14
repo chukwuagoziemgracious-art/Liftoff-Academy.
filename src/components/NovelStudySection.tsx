@@ -14,7 +14,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { ApiError, apiRequest } from '../lib/api';
+import { ApiError, apiRequest, cachedApiRequest, getCachedApiData } from '../lib/api';
 import {
   downloadOfflineBundle,
   getLocalNovelProgress,
@@ -57,46 +57,75 @@ export function NovelStudySection({
 
   useEffect(() => {
     let active = true;
+    const applyNovelResponse = (
+      res: {
+        novel: PrescribedNovel;
+        progress: NovelReaderProgress;
+        novelQuestionCount: number;
+      },
+      localProg: NovelReaderProgress | null,
+    ) => {
+      const localTs = localProg?.updatedAt ? Date.parse(localProg.updatedAt) : 0;
+      const serverTs = res.progress.updatedAt ? Date.parse(res.progress.updatedAt) : 0;
+      const effectiveProgress =
+        localProg && localTs > serverTs ? localProg : res.progress;
+
+      setNovel(res.novel);
+      setProgress(effectiveProgress);
+      setNovelQuestionCount(res.novelQuestionCount);
+      void saveLocalNovelProgress(effectiveProgress);
+
+      if (localProg && localTs > serverTs) {
+        void apiRequest('/api/novel/progress', { method: 'POST', body: localProg }).catch(
+          () => {},
+        );
+      }
+
+      const initialChId =
+        effectiveProgress.lastChapterId ?? res.novel.chapters[0]?.id ?? null;
+      setActiveChapterId((prev) => prev ?? initialChId);
+      if (initialChId) {
+        setNoteDraft((prev) => prev || (effectiveProgress.notesByChapter[initialChId] ?? ''));
+      }
+    };
+
     const load = async () => {
-      setLoading(true);
+      const syncCached = getCachedApiData<{
+        novel: PrescribedNovel;
+        progress: NovelReaderProgress;
+        novelQuestionCount: number;
+      }>('/api/novel', 15 * 60_000);
+
+      if (syncCached?.novel) {
+        setNovel(syncCached.novel);
+        setNovelQuestionCount(syncCached.novelQuestionCount);
+        const firstId = syncCached.progress?.lastChapterId ?? syncCached.novel.chapters[0]?.id ?? null;
+        if (firstId) setActiveChapterId(firstId);
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
+
       try {
         const [res, localProg] = await Promise.all([
-          apiRequest<{
+          cachedApiRequest<{
             novel: PrescribedNovel;
             progress: NovelReaderProgress;
             novelQuestionCount: number;
-          }>('/api/novel'),
+          }>('/api/novel', { ttlMs: 5 * 60_000 }),
           getLocalNovelProgress(),
         ]);
         if (!active) return;
-
-        const localTs = localProg?.updatedAt ? Date.parse(localProg.updatedAt) : 0;
-        const serverTs = res.progress.updatedAt ? Date.parse(res.progress.updatedAt) : 0;
-        const effectiveProgress =
-          localProg && localTs > serverTs ? localProg : res.progress;
-
-        setNovel(res.novel);
-        setProgress(effectiveProgress);
-        setNovelQuestionCount(res.novelQuestionCount);
-        void saveLocalNovelProgress(effectiveProgress);
-
-        if (localProg && localTs > serverTs) {
-          void apiRequest('/api/novel/progress', { method: 'POST', body: localProg }).catch(
-            () => {},
-          );
-        }
-
-        const initialChId =
-          effectiveProgress.lastChapterId ?? res.novel.chapters[0]?.id ?? null;
-        setActiveChapterId(initialChId);
-        if (initialChId) {
-          setNoteDraft(effectiveProgress.notesByChapter[initialChId] ?? '');
-        }
+        applyNovelResponse(res, localProg);
         const cached = await getOfflineBundle();
         if (active && cached?.prescribedNovel) {
           setOfflineCached(true);
         }
       } catch (err) {
+        if (syncCached?.novel) {
+          setOfflineCached(true);
+          return;
+        }
         const [cached, localProg] = await Promise.all([
           getOfflineBundle(),
           getLocalNovelProgress(),
@@ -158,6 +187,15 @@ export function NovelStudySection({
     }
   };
 
+  const currentChapterIndex =
+    novel?.chapters.findIndex((c) => c.id === currentChapter?.id) ?? -1;
+  const prevChapter =
+    currentChapterIndex > 0 && novel ? novel.chapters[currentChapterIndex - 1] : null;
+  const nextChapter =
+    currentChapterIndex >= 0 && novel && currentChapterIndex + 1 < novel.chapters.length
+      ? novel.chapters[currentChapterIndex + 1]
+      : null;
+
   const handleSelectChapter = (chapterId: string) => {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
@@ -165,9 +203,13 @@ export function NovelStudySection({
     }
     setActiveChapterId(chapterId);
     setNoteDraft(progress.notesByChapter[chapterId] ?? '');
+    if (readerRef.current) {
+      readerRef.current.scrollTop = 0;
+    }
     void persistProgress({
       ...progress,
       lastChapterId: chapterId,
+      scrollPercent: 0,
       updatedAt: new Date().toISOString(),
     });
   };
@@ -387,7 +429,11 @@ export function NovelStudySection({
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/70 pb-3">
                     <div>
                       <span className="font-mono text-[11px] font-semibold uppercase text-emerald-700">
-                        Chapter {currentChapter.chapterNumber} ·{' '}
+                        Chapter {currentChapter.chapterNumber}
+                        {currentChapter.estimatedMinutes
+                          ? ` · ~${currentChapter.estimatedMinutes} min read`
+                          : ''}{' '}
+                        ·{' '}
                         {currentChapter.verificationStatus === 'verified'
                           ? 'Admin Verified'
                           : 'Needs Review'}
@@ -500,6 +546,26 @@ export function NovelStudySection({
                           </p>
                         </div>
                       )}
+                    </div>
+                  )}
+                  {(prevChapter || nextChapter) && (
+                    <div className="mt-5 flex items-center justify-between gap-2 border-t border-slate-200 pt-4">
+                      <button
+                        type="button"
+                        disabled={!prevChapter}
+                        onClick={() => prevChapter && handleSelectChapter(prevChapter.id)}
+                        className="min-h-[40px] rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                      >
+                        ← {prevChapter ? `Ch. ${prevChapter.chapterNumber}` : 'Start'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!nextChapter}
+                        onClick={() => nextChapter && handleSelectChapter(nextChapter.id)}
+                        className="min-h-[40px] rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-40"
+                      >
+                        {nextChapter ? `Next: Ch. ${nextChapter.chapterNumber} →` : 'Final Chapter'}
+                      </button>
                     </div>
                   )}
                 </div>

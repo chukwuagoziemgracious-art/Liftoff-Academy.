@@ -11,6 +11,7 @@ import {
   getSaturdayWeekKey,
   getTimetableForDay,
   gradeMockAttempt,
+  publishSundayBiblePassageToGeneralClass,
   pushNotification,
   recordQuestionOutcomesForUser,
 } from './logic.ts';
@@ -46,30 +47,44 @@ export async function runScheduledTick(store: LiftOffStore) {
       }
     }
 
-    // 1. Sunday Rule: No academic schedules, assignments, quizzes, or mocks on Sunday
+    // 1. Sunday Rule (Africa/Lagos): Rest day + publish Bible passage in General Class + notify opted-in members
     if (clock.dayOfWeekIndex === 0) {
-      const dedupeKey = `sunday:${clock.dateKey}`;
-      if (!hasDedupeKey(dedupeKey)) {
+      const restDedupeKey = `sunday:${clock.dateKey}`;
+      const bibleMsgDedupeKey = `sunday-bible-msg:${clock.dateKey}`;
+      const needsRestNotice = !hasDedupeKey(restDedupeKey);
+      const needsBiblePost = !state.messages.some((m) => m.dedupeKey === bibleMsgDedupeKey);
+      const needsMemberNotifs = state.users.some(
+        (u) =>
+          u.notificationsEnabled === true &&
+          !hasDedupeKey(`sunday-bible:${u.id}:${clock.dateKey}`),
+      );
+
+      if (needsRestNotice || needsBiblePost || needsMemberNotifs) {
         await store.mutate((draft) => {
-          const added = pushNotification(draft, {
+          const restAdded = pushNotification(draft, {
             userId: 'all',
             type: 'system',
             title: 'Sunday Reflection & Rest Day',
             body: 'There are no academic lessons, reading targets, or exams today. Open LiftOff Academy to read today’s Sunday Bible passage.',
-            dedupeKey,
+            dedupeKey: restDedupeKey,
           });
-          if (added) {
+          const bibleRes = publishSundayBiblePassageToGeneralClass(draft, clock);
+          if (restAdded || bibleRes.publishedMessage || bibleRes.notifiedMembers > 0) {
             draft.schedulerRuns.unshift({
               id: crypto.randomUUID(),
-              taskName: 'sunday_rest_notice',
+              taskName: 'sunday_bible_passage',
               status: 'ok',
-              message: `Published Sunday reflection notice (${clock.dateKey})`,
+              message: `Sunday (${clock.dateKey} WAT): ${
+                bibleRes.passageReference
+                  ? `Published ${bibleRes.passageReference} to General Class; notified ${bibleRes.notifiedMembers} opted-in member(s)`
+                  : 'Published Sunday reflection notice'
+              }`,
               ranAt: new Date().toISOString(),
             });
             draft.schedulerRuns = draft.schedulerRuns.slice(0, 40);
           }
         });
-        tickActions.push('Sunday reflection notification');
+        tickActions.push('Sunday Bible passage & notifications');
       }
     }
 

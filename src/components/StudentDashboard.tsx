@@ -22,7 +22,13 @@ import {
   TrendingUp,
   Users,
 } from 'lucide-react';
-import { apiRequest, ApiError } from '../lib/api';
+import {
+  apiRequest,
+  ApiError,
+  cachedApiRequest,
+  getCachedApiData,
+  invalidateApiCache,
+} from '../lib/api';
 import {
   getCachedAnalytics,
   getCachedDashboard,
@@ -137,13 +143,39 @@ export function StudentDashboard({
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
+    const syncDash = getCachedApiData<DashboardData>('/api/student/dashboard', 10 * 60_000);
+    const syncCatalog = getCachedApiData<{ subjects: Subject[] }>('/api/subjects/catalog', 15 * 60_000);
+    const syncAnalytics = getCachedApiData<{ analytics: LearningAnalyticsSummary }>(
+      '/api/learning/analytics',
+      10 * 60_000,
+    );
+
+    if (syncDash) {
+      setData(syncDash);
+      if (syncCatalog?.subjects) setAllSubjects(syncCatalog.subjects);
+      if (syncAnalytics?.analytics) setAnalytics(syncAnalytics.analytics);
+      setLoading(false);
+    } else {
+      setLoading(true);
+      void Promise.all([getCachedDashboard<DashboardData>(), getCachedAnalytics()]).then(
+        ([idbDash, idbAnalytics]) => {
+          if (!active || !idbDash) return;
+          setData((prev) => prev ?? idbDash);
+          if (idbAnalytics) setAnalytics((prev) => prev ?? idbAnalytics);
+          setLoading(false);
+        },
+      );
+    }
+
     setError(null);
     setOfflineNotice(null);
+
     Promise.all([
-      apiRequest<DashboardData>('/api/student/dashboard'),
-      apiRequest<{ subjects: Subject[] }>('/api/subjects/catalog'),
-      apiRequest<{ analytics: LearningAnalyticsSummary }>('/api/learning/analytics').catch(() => null),
+      cachedApiRequest<DashboardData>('/api/student/dashboard', { ttlMs: 30_000 }),
+      cachedApiRequest<{ subjects: Subject[] }>('/api/subjects/catalog', { ttlMs: 120_000 }),
+      cachedApiRequest<{ analytics: LearningAnalyticsSummary }>('/api/learning/analytics', {
+        ttlMs: 60_000,
+      }).catch(() => null),
     ])
       .then(([res, catalog, analyticsRes]) => {
         if (!active) return;
@@ -159,6 +191,11 @@ export function StudentDashboard({
         }
       })
       .catch(async () => {
+        if (!active) return;
+        if (syncDash) {
+          setOfflineNotice('Offline mode: displaying your last synced dashboard.');
+          return;
+        }
         const [cachedDash, cachedAnalytics, cachedBundle] = await Promise.all([
           getCachedDashboard<DashboardData>(),
           getCachedAnalytics(),
@@ -220,6 +257,8 @@ export function StudentDashboard({
   async function handleMarkNotificationRead(id: string) {
     try {
       await apiRequest(`/api/notifications/${id}/read`, { method: 'POST' });
+      invalidateApiCache('/api/student/dashboard');
+      invalidateApiCache('/api/notifications');
       if (!data) return;
       const wasUnread = (data.recentNotifications ?? []).some((n) => n.id === id && !n.isRead);
       const nextList = (data.recentNotifications ?? []).map((n) =>

@@ -1,11 +1,23 @@
 import { Capacitor } from '@capacitor/core';
 import { Preferences } from '@capacitor/preferences';
+import type { UserProfile } from '../types/app';
 
 const NATIVE_SESSION_KEY = 'liftoff_native_session_token';
+const CACHED_USER_KEY = 'liftoff_cached_user_profile_v1';
+const API_CACHE_PREFIX = 'liftoff_api_cache_v1:';
+const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 
 let memorySessionToken: string | null = null;
 let onSessionExpiredHandler: ((message: string) => void) | null = null;
 let onAccessExpiredHandler: ((message: string) => void) | null = null;
+
+interface CacheEntry<T> {
+  data: T;
+  ts: number;
+}
+
+const memoryApiCache = new Map<string, CacheEntry<unknown>>();
+const inFlightGets = new Map<string, Promise<unknown>>();
 
 function normalizeApiBaseUrl(raw: string | undefined): string {
   const trimmed = typeof raw === 'string' ? raw.trim() : '';
@@ -35,6 +47,9 @@ export function resolveApiUrl(path: string): string {
 
 export function setSessionToken(token: string | null) {
   memorySessionToken = token;
+  if (!token) {
+    memoryApiCache.clear();
+  }
   if (Capacitor.isNativePlatform()) {
     if (token) {
       void Preferences.set({ key: NATIVE_SESSION_KEY, value: token }).catch(() => undefined);
@@ -64,6 +79,55 @@ export function getSessionToken(): string | null {
   return memorySessionToken;
 }
 
+export async function saveCachedUserProfile(user: UserProfile | null): Promise<void> {
+  try {
+    if (user) {
+      const serialized = JSON.stringify(user);
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(CACHED_USER_KEY, serialized);
+      }
+      if (Capacitor.isNativePlatform()) {
+        await Preferences.set({ key: CACHED_USER_KEY, value: serialized });
+      }
+    } else {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(CACHED_USER_KEY);
+      }
+      if (Capacitor.isNativePlatform()) {
+        await Preferences.remove({ key: CACHED_USER_KEY });
+      }
+    }
+  } catch {
+    // Ignore storage failure cleanly
+  }
+}
+
+export async function loadCachedUserProfile(): Promise<UserProfile | null> {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(CACHED_USER_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as UserProfile;
+        if (parsed && typeof parsed.id === 'string' && typeof parsed.role === 'string') {
+          return parsed;
+        }
+      }
+    }
+    if (Capacitor.isNativePlatform()) {
+      const { value } = await Preferences.get({ key: CACHED_USER_KEY });
+      if (value) {
+        const parsed = JSON.parse(value) as UserProfile;
+        if (parsed && typeof parsed.id === 'string' && typeof parsed.role === 'string') {
+          return parsed;
+        }
+      }
+    }
+  } catch {
+    // Ignore corrupt cached profile
+  }
+  return null;
+}
+
 export function setOnSessionExpiredHandler(handler: ((message: string) => void) | null) {
   onSessionExpiredHandler = handler;
 }
@@ -82,6 +146,80 @@ export class ApiError extends Error {
   }
 }
 
+export function getCachedApiData<T>(path: string, maxAgeMs = 5 * 60_000): T | null {
+  const mem = memoryApiCache.get(path);
+  if (mem && Date.now() - mem.ts <= maxAgeMs) {
+    return mem.data as T;
+  }
+  if (typeof localStorage !== 'undefined') {
+    try {
+      const raw = localStorage.getItem(`${API_CACHE_PREFIX}${path}`);
+      if (raw) {
+        const parsed = JSON.parse(raw) as CacheEntry<T>;
+        if (parsed && typeof parsed.ts === 'number' && Date.now() - parsed.ts <= maxAgeMs) {
+          memoryApiCache.set(path, parsed);
+          return parsed.data;
+        }
+      }
+    } catch {
+      // Ignore storage error
+    }
+  }
+  return null;
+}
+
+export function setCachedApiData<T>(path: string, data: T, persistToStorage = true): void {
+  const entry: CacheEntry<T> = { data, ts: Date.now() };
+  memoryApiCache.set(path, entry);
+  if (persistToStorage && typeof localStorage !== 'undefined') {
+    try {
+      const serialized = JSON.stringify(entry);
+      if (serialized.length <= 450_000) {
+        localStorage.setItem(`${API_CACHE_PREFIX}${path}`, serialized);
+      }
+    } catch {
+      // Ignore quota exceeded on mobile WebView
+    }
+  }
+}
+
+export function invalidateApiCache(pathPrefix?: string): void {
+  if (!pathPrefix) {
+    memoryApiCache.clear();
+    if (typeof localStorage !== 'undefined') {
+      try {
+        const keysToRemove: string[] = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && k.startsWith(API_CACHE_PREFIX)) keysToRemove.push(k);
+        }
+        keysToRemove.forEach((k) => localStorage.removeItem(k));
+      } catch {
+        // Ignore
+      }
+    }
+    return;
+  }
+
+  for (const key of memoryApiCache.keys()) {
+    if (key.startsWith(pathPrefix)) memoryApiCache.delete(key);
+  }
+  if (typeof localStorage !== 'undefined') {
+    try {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith(`${API_CACHE_PREFIX}${pathPrefix}`)) {
+          keysToRemove.push(k);
+        }
+      }
+      keysToRemove.forEach((k) => localStorage.removeItem(k));
+    } catch {
+      // Ignore
+    }
+  }
+}
+
 export async function apiRequest<T>(
   path: string,
   options: {
@@ -89,44 +227,114 @@ export async function apiRequest<T>(
     body?: unknown;
     token?: string | null;
     skipExpiredHandler?: boolean;
+    timeoutMs?: number;
+    dedupe?: boolean;
   } = {},
 ): Promise<T> {
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-    'X-Requested-With': 'LiftOff',
-  };
-  if (options.body !== undefined) {
-    headers['Content-Type'] = 'application/json';
-  }
+  const method = options.method ?? 'GET';
   const authToken = options.token !== undefined ? options.token : memorySessionToken;
-  if (authToken) {
-    headers.Authorization = `Bearer ${authToken}`;
+  const dedupeKey =
+    method === 'GET' && options.dedupe !== false
+      ? `${path}::${authToken ? authToken.slice(-12) : 'anon'}`
+      : null;
+
+  if (dedupeKey && inFlightGets.has(dedupeKey)) {
+    return inFlightGets.get(dedupeKey) as Promise<T>;
   }
 
-  let res: Response;
-  try {
-    res = await fetch(resolveApiUrl(path), {
-      method: options.method ?? 'GET',
-      headers,
-      credentials: Capacitor.isNativePlatform() ? 'omit' : 'include',
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-    });
-  } catch {
-    throw new ApiError('You appear to be offline or unable to reach the LiftOff server.', 0, true);
+  const execute = async (): Promise<T> => {
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      'X-Requested-With': 'LiftOff',
+    };
+    if (options.body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+    }
+    if (authToken) {
+      headers.Authorization = `Bearer ${authToken}`;
+    }
+
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+    const timeoutId =
+      controller && timeoutMs > 0
+        ? setTimeout(() => {
+            controller.abort();
+          }, timeoutMs)
+        : null;
+
+    let res: Response;
+    try {
+      res = await fetch(resolveApiUrl(path), {
+        method,
+        headers,
+        credentials: Capacitor.isNativePlatform() ? 'omit' : 'include',
+        body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+        signal: controller?.signal,
+      });
+    } catch (err) {
+      const isAbort = err instanceof Error && err.name === 'AbortError';
+      throw new ApiError(
+        isAbort
+          ? 'The server is taking too long to respond. Please check your connection and try again.'
+          : 'You appear to be offline or unable to reach the LiftOff server.',
+        0,
+        true,
+      );
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+    }
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const message =
+        typeof data?.error === 'string' ? data.error : 'Request failed. Please try again.';
+      if (
+        res.status === 401 &&
+        !options.skipExpiredHandler &&
+        authToken &&
+        authToken === memorySessionToken
+      ) {
+        setSessionToken(null);
+        void saveCachedUserProfile(null);
+        onSessionExpiredHandler?.(message);
+      }
+      if (res.status === 403 && data?.code === 'ACCESS_EXPIRED' && !options.skipExpiredHandler) {
+        onAccessExpiredHandler?.(message);
+      }
+      throw new ApiError(message, res.status, false);
+    }
+    return data as T;
+  };
+
+  if (!dedupeKey) {
+    return execute();
   }
 
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const message =
-      typeof data?.error === 'string' ? data.error : 'Request failed. Please try again.';
-    if (res.status === 401 && !options.skipExpiredHandler && authToken) {
-      setSessionToken(null);
-      onSessionExpiredHandler?.(message);
+  const promise = execute().finally(() => {
+    inFlightGets.delete(dedupeKey);
+  });
+  inFlightGets.set(dedupeKey, promise);
+  return promise;
+}
+
+export async function cachedApiRequest<T>(
+  path: string,
+  options: {
+    ttlMs?: number;
+    forceRefresh?: boolean;
+    persistToStorage?: boolean;
+    timeoutMs?: number;
+  } = {},
+): Promise<T> {
+  const ttlMs = options.ttlMs ?? 60_000;
+  if (!options.forceRefresh) {
+    const cached = getCachedApiData<T>(path, ttlMs);
+    if (cached !== null) {
+      return cached;
     }
-    if (res.status === 403 && data?.code === 'ACCESS_EXPIRED' && !options.skipExpiredHandler) {
-      onAccessExpiredHandler?.(message);
-    }
-    throw new ApiError(message, res.status, false);
   }
-  return data as T;
+  const fresh = await apiRequest<T>(path, { timeoutMs: options.timeoutMs });
+  setCachedApiData(path, fresh, options.persistToStorage !== false);
+  return fresh;
 }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Bot, Send, Sparkles, Trash2, AlertCircle } from 'lucide-react';
-import { apiRequest, ApiError } from '../lib/api';
+import { apiRequest, ApiError, cachedApiRequest } from '../lib/api';
 import type {
   AiServiceStatus,
   AiTutorMessage,
@@ -35,8 +35,10 @@ export function AiTutorSection({ user }: AiTutorSectionProps) {
     try {
       const [tutorRes, subjRes, analyticsRes] = await Promise.all([
         apiRequest<{ status: AiServiceStatus; history: AiTutorMessage[] }>('/api/ai-tutor/status'),
-        apiRequest<{ subjects: Subject[] }>('/api/subjects'),
-        apiRequest<{ analytics: LearningAnalyticsSummary }>('/api/learning/analytics').catch(() => null),
+        cachedApiRequest<{ subjects: Subject[] }>('/api/subjects/catalog', { ttlMs: 120_000 }),
+        cachedApiRequest<{ analytics: LearningAnalyticsSummary }>('/api/learning/analytics', {
+          ttlMs: 60_000,
+        }).catch(() => null),
       ]);
       setStatus(tutorRes.status);
       setHistory(tutorRes.history);

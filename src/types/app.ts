@@ -81,6 +81,7 @@ export interface Lesson {
   summary: string;
   content: string;
   conceptChecks?: LessonConceptCheck[];
+  conceptCheckCount?: number;
   materialTitle?: string;
   materialUrl?: string;
   durationMinutes: number;
@@ -247,6 +248,7 @@ export interface CommunityChannel {
   description: string;
   subjectId: string | null;
   isGeneral: boolean;
+  memberIds?: string[];
 }
 
 export interface CommunityMessage {
@@ -257,6 +259,7 @@ export interface CommunityMessage {
   authorRole: UserRole;
   content: string;
   isPinned: boolean;
+  messageType?: 'chat' | 'system' | 'sunday_bible';
   createdAt: string;
 }
 

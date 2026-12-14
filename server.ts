@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import {
   extractNovelStudyGuideFromText,
@@ -33,10 +34,12 @@ import {
   isStudentAccessExpired,
   MOCK_SCORING_NOTICE,
   orderSubjectIdsEnglishFirst,
+  publishSundayBiblePassageToGeneralClass,
   pushNotification,
   rebuildMockPaperQuestions,
   recordQuestionOutcomesForUser,
   selectAdaptivePracticeQuestions,
+  selectSundayBiblePassage,
   validateUtmeCombination,
   WEEKLY_GENERAL_TIMETABLE,
 } from './server/logic.ts';
@@ -141,6 +144,38 @@ app.use((req, res, next) => {
 });
 
 app.use(express.json({ limit: '1mb' }));
+
+// Built-in gzip/deflate compression for API JSON & static text responses (>= 1 KB)
+app.use((req, res, next) => {
+  if (req.path.endsWith('/download')) {
+    next();
+    return;
+  }
+  const acceptEncoding = String(req.headers['accept-encoding'] || '');
+  const useGzip = /\bgzip\b/i.test(acceptEncoding);
+  const useDeflate = !useGzip && /\bdeflate\b/i.test(acceptEncoding);
+  if (!useGzip && !useDeflate) {
+    next();
+    return;
+  }
+
+  res.json = ((body: unknown) => {
+    const jsonStr = JSON.stringify(body) ?? 'null';
+    if (res.headersSent || Buffer.byteLength(jsonStr, 'utf8') < 1024) {
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      return res.send(jsonStr);
+    }
+    const buf = Buffer.from(jsonStr, 'utf8');
+    const compressed = useGzip ? zlib.gzipSync(buf, { level: 6 }) : zlib.deflateSync(buf, { level: 6 });
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Encoding', useGzip ? 'gzip' : 'deflate');
+    res.setHeader('Vary', 'Accept-Encoding');
+    res.setHeader('Content-Length', String(compressed.length));
+    return res.send(compressed);
+  }) as typeof res.json;
+
+  next();
+});
 
 const store = new LiftOffStore();
 const largeJsonParser = express.json({ limit: '10mb' });
@@ -354,6 +389,7 @@ app.get('/api/public/config', async (_req, res) => {
     const isWhatsappConfigured =
       !settings.whatsappGroupLink.includes('PLACEHOLDER') &&
       settings.adminWhatsappNumber !== 'PLACEHOLDER_ADMIN_NUMBER';
+    res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
     res.json({
       whatsappGroupLink: settings.whatsappGroupLink,
       adminWhatsappNumber: settings.adminWhatsappNumber,
@@ -750,6 +786,7 @@ app.post('/api/auth/logout', requireAuth, async (req: AuthenticatedRequest, res)
 app.get('/api/subjects/catalog', requireAuth, async (_req, res) => {
   try {
     const subjects = await store.listSubjects();
+    res.setHeader('Cache-Control', 'private, max-age=120, stale-while-revalidate=300');
     res.json({ subjects });
   } catch {
     res.status(500).json({ error: 'Unable to load JAMB subject catalog.' });
@@ -865,6 +902,12 @@ app.patch('/api/student/preferences', requireAuth, async (req: AuthenticatedRequ
       if (communityDisplayMode !== undefined) {
         user.communityDisplayMode = communityDisplayMode;
       }
+      if (user.notificationsEnabled) {
+        const clock = getLagosClock();
+        if (clock.dayOfWeekIndex === 0) {
+          publishSundayBiblePassageToGeneralClass(state, clock);
+        }
+      }
       return user;
     });
     res.json({ user: toPublicProfile(updated) });
@@ -913,7 +956,20 @@ app.get('/api/student/dashboard', requireAuth, async (req: AuthenticatedRequest,
       : state.lessons;
 
     const recentLessons = filteredLessons.slice(0, 4).map((l) => ({
-      ...l,
+      id: l.id,
+      subjectId: l.subjectId,
+      syllabusTopicId: l.syllabusTopicId ?? null,
+      syllabusTopicTitle: l.syllabusTopicTitle,
+      topic: l.topic,
+      title: l.title,
+      summary: l.summary,
+      content: '',
+      conceptCheckCount: Array.isArray(l.conceptChecks) ? l.conceptChecks.length : 0,
+      materialTitle: l.materialTitle,
+      materialUrl: l.materialUrl,
+      durationMinutes: l.durationMinutes,
+      sortOrder: l.sortOrder,
+      createdAt: l.createdAt,
       completed: completedSet.has(l.id),
     }));
 
@@ -976,12 +1032,9 @@ app.get('/api/student/dashboard', requireAuth, async (req: AuthenticatedRequest,
 
     const studyPlan = user && user.role === 'student' ? buildStudyPlan(state, user) : null;
     const readingStats = user && user.role === 'student' ? computeReadingStats(state, user) : null;
-    const activeBible =
-      state.biblePassages.find((p) => p.scheduledDate === clock.dateKey) ??
-      state.biblePassages.find((p) => p.isActive) ??
-      state.biblePassages[0] ??
-      null;
+    const activeBible = selectSundayBiblePassage(state, clock.dateKey);
 
+    res.setHeader('Cache-Control', 'private, max-age=15');
     res.json({
       isSunday,
       sundayPassage: isSunday ? activeBible : null,
@@ -1057,6 +1110,9 @@ app.get('/api/subjects', requireAuth, async (req: AuthenticatedRequest, res) => 
       }
     }
 
+    const summaryOnly = req.query.summary === '1' || req.query.summary === 'true';
+
+    res.setHeader('Cache-Control', 'private, max-age=30, stale-while-revalidate=120');
     res.json({
       subjects: [...visibleSubjects]
         .sort((a, b) => a.sortOrder - b.sortOrder)
@@ -1070,10 +1126,31 @@ app.get('/api/subjects', requireAuth, async (req: AuthenticatedRequest, res) => 
         }),
       lessons: [...visibleLessons]
         .sort((a, b) => a.sortOrder - b.sortOrder)
-        .map((l) => ({
-          ...l,
-          completed: completedSet.has(l.id),
-        })),
+        .map((l) =>
+          summaryOnly
+            ? {
+                id: l.id,
+                subjectId: l.subjectId,
+                syllabusTopicId: l.syllabusTopicId ?? null,
+                syllabusTopicTitle: l.syllabusTopicTitle,
+                topic: l.topic,
+                title: l.title,
+                summary: l.summary,
+                content: '',
+                conceptCheckCount: Array.isArray(l.conceptChecks) ? l.conceptChecks.length : 0,
+                materialTitle: l.materialTitle,
+                materialUrl: l.materialUrl,
+                durationMinutes: l.durationMinutes,
+                sortOrder: l.sortOrder,
+                createdAt: l.createdAt,
+                completed: completedSet.has(l.id),
+              }
+            : {
+                ...l,
+                conceptCheckCount: Array.isArray(l.conceptChecks) ? l.conceptChecks.length : 0,
+                completed: completedSet.has(l.id),
+              },
+        ),
       syllabusTopics: [...visibleTopics]
         .sort((a, b) => a.sortOrder - b.sortOrder)
         .map((t) => ({
@@ -1084,6 +1161,31 @@ app.get('/api/subjects', requireAuth, async (req: AuthenticatedRequest, res) => 
     });
   } catch {
     res.status(500).json({ error: 'Unable to load lessons.' });
+  }
+});
+
+app.get('/api/lessons/:id', requireAuth, async (req: AuthenticatedRequest, res) => {
+  try {
+    const state = await store.loadState();
+    const userId = req.authUser!.id;
+    const lesson = state.lessons.find((l) => l.id === req.params.id);
+    if (!lesson) {
+      res.status(404).json({ error: 'Lesson not found.' });
+      return;
+    }
+    const completed = state.lessonProgress.some(
+      (p) => p.userId === userId && p.lessonId === lesson.id,
+    );
+    res.setHeader('Cache-Control', 'private, max-age=60');
+    res.json({
+      lesson: {
+        ...lesson,
+        conceptCheckCount: Array.isArray(lesson.conceptChecks) ? lesson.conceptChecks.length : 0,
+        completed,
+      },
+    });
+  } catch {
+    res.status(500).json({ error: 'Unable to load lesson.' });
   }
 });
 
@@ -1723,6 +1825,17 @@ app.get('/api/community/channels/:channelId/messages', requireAuth, async (req: 
     ) {
       res.status(403).json({ error: 'You only have access to General and your 4 registered subject groups.' });
       return;
+    }
+    if (channel.isGeneral) {
+      const clock = getLagosClock();
+      if (
+        clock.dayOfWeekIndex === 0 &&
+        !state.messages.some((m) => m.dedupeKey === `sunday-bible-msg:${clock.dateKey}`)
+      ) {
+        await store.mutate((draft) => {
+          publishSundayBiblePassageToGeneralClass(draft, clock);
+        });
+      }
     }
     const messages = await store.listMessages(req.params.channelId);
     res.json({ messages });
@@ -2464,11 +2577,7 @@ app.get('/api/sunday/passage', requireAuth, async (_req, res) => {
   try {
     const state = await store.loadState();
     const clock = getLagosClock();
-    const passage =
-      state.biblePassages.find((p) => p.scheduledDate === clock.dateKey) ??
-      state.biblePassages.find((p) => p.isActive) ??
-      state.biblePassages[0] ??
-      null;
+    const passage = selectSundayBiblePassage(state, clock.dateKey);
     res.json({
       isSunday: clock.dayOfWeekIndex === 0,
       dateKey: clock.dateKey,
@@ -5591,6 +5700,15 @@ async function startServer() {
       }
     })();
   });
+  const shutdown = (signal: string) => {
+    console.log(`[LiftOff Server] Received ${signal}, flushing pending writes...`);
+    void store.flushPersist().finally(() => {
+      httpServer.close(() => process.exit(0));
+      setTimeout(() => process.exit(0), 2500).unref();
+    });
+  };
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
 startServer().catch((err) => {

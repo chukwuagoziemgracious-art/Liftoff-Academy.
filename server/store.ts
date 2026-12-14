@@ -6,6 +6,7 @@ import {
   createDefaultPrescribedNovel,
   createInitialDatabaseState,
   DEFAULT_MOCK_SCORING_CONFIG,
+  getDefaultSundayBiblePassages,
   getInitialChannels,
   getInitialMockQuestions,
   getInitialSyllabusTopics,
@@ -69,6 +70,10 @@ export class LiftOffStore {
   private state: DatabaseState | null = null;
   private loadPromise: Promise<DatabaseState> | null = null;
   private writeQueue: Promise<void> = Promise.resolve();
+  private isPersisting = false;
+  private hasPendingPersist = false;
+  private persistDebounceTimer: NodeJS.Timeout | null = null;
+  private pendingFlushes: Array<() => void> = [];
 
   constructor() {
     const dataDir = path.resolve(process.cwd(), process.env.DATA_DIR || 'data');
@@ -130,9 +135,24 @@ export class LiftOffStore {
     // Ensure all subject community channels exist alongside existing channels/messages
     const existingChannels = raw.channels ?? [];
     const existingChannelIds = new Set(existingChannels.map((c) => c.id));
+    const allMemberIds = users.map((u) => u.id);
     const mergedChannels: StoredChannel[] = [
-      ...existingChannels,
-      ...getInitialChannels().filter((c) => !existingChannelIds.has(c.id)),
+      ...existingChannels.map((c) => {
+        if (c.isGeneral || c.id === 'chan-general') {
+          const currentMembers = Array.isArray(c.memberIds) ? c.memberIds : [];
+          const memberSet = new Set([...currentMembers, ...allMemberIds]);
+          return {
+            ...c,
+            name: c.id === 'chan-general' ? 'General Class' : c.name,
+            isGeneral: true,
+            memberIds: Array.from(memberSet),
+          };
+        }
+        return c;
+      }),
+      ...getInitialChannels()
+        .filter((c) => !existingChannelIds.has(c.id))
+        .map((c) => (c.isGeneral ? { ...c, memberIds: [...allMemberIds] } : c)),
     ];
 
     // Upgrade legacy starter syllabus topics to official IBASS reference topics while preserving custom UUID topics
@@ -343,15 +363,29 @@ export class LiftOffStore {
 
     const defaultNovel = createDefaultPrescribedNovel();
     const rawNovel = raw.prescribedNovel;
+    const rawChapters = Array.isArray(rawNovel?.chapters) ? rawNovel.chapters : [];
+    const hasPlaceholderChapters =
+      rawChapters.length > 0 &&
+      rawChapters.every(
+        (ch) =>
+          typeof ch?.content !== 'string' ||
+          ch.content.trim().length < 500 ||
+          /^Full authorized text for Chapter \d+ of Wounds to Wings/i.test(ch.content.trim()),
+      );
     const hasExistingFullNovel =
       Boolean(rawNovel?.hasAuthorizedFullText) &&
-      Array.isArray(rawNovel?.chapters) &&
-      rawNovel.chapters.length > 0;
+      rawChapters.length > 0 &&
+      !hasPlaceholderChapters;
+    const audioByChapterId = new Map(
+      rawChapters
+        .filter((ch) => typeof ch?.id === 'string' && typeof ch?.audioUrl === 'string' && ch.audioUrl)
+        .map((ch) => [ch.id, ch.audioUrl]),
+    );
     const prescribedNovel = hasExistingFullNovel
       ? {
           ...defaultNovel,
           ...rawNovel,
-          chapters: rawNovel!.chapters,
+          chapters: rawChapters,
           characters:
             Array.isArray(rawNovel!.characters) && rawNovel!.characters.length > 0
               ? rawNovel!.characters
@@ -373,7 +407,13 @@ export class LiftOffStore {
               ? rawNovel!.revisionNotes
               : defaultNovel.revisionNotes,
         }
-      : defaultNovel;
+      : {
+          ...defaultNovel,
+          chapters: defaultNovel.chapters.map((ch) => {
+            const audioUrl = audioByChapterId.get(ch.id);
+            return audioUrl ? { ...ch, audioUrl } : ch;
+          }),
+        };
 
     return {
       settings: upgradedSettings,
@@ -397,10 +437,18 @@ export class LiftOffStore {
       mockPapers: raw.mockPapers ?? [],
       mockAttempts: raw.mockAttempts ?? [],
       weeklyLeaderboards: raw.weeklyLeaderboards ?? [],
-      biblePassages:
-        Array.isArray(raw.biblePassages) && raw.biblePassages.length > 0
-          ? raw.biblePassages
-          : defaults.biblePassages,
+      biblePassages: (() => {
+        const existing = Array.isArray(raw.biblePassages) ? raw.biblePassages : [];
+        if (existing.length === 0) return defaults.biblePassages;
+        if (existing.length <= 2) {
+          const existingIds = new Set(existing.map((p) => p.id));
+          return [
+            ...existing,
+            ...getDefaultSundayBiblePassages().filter((p) => !existingIds.has(p.id)),
+          ];
+        }
+        return existing;
+      })(),
       notifications: raw.notifications ?? [],
       announcements: raw.announcements ?? defaults.announcements,
       revokedTokens: Array.isArray(raw.revokedTokens) ? raw.revokedTokens : [],
@@ -505,7 +553,10 @@ export class LiftOffStore {
         payload: nextState,
         updated_at: new Date().toISOString(),
       });
-      if (error) throw new StoreError(error.message, 500);
+      if (error) {
+        console.error('[LiftOff Store] Supabase state persistence error:', error.message);
+        throw new StoreError(error.message, 500);
+      }
       return;
     }
 
@@ -517,12 +568,51 @@ export class LiftOffStore {
     await fs.rename(tmpPath, this.filePath);
   }
 
+  private triggerPersist(): void {
+    if (this.persistDebounceTimer) {
+      clearTimeout(this.persistDebounceTimer);
+    }
+    this.persistDebounceTimer = setTimeout(() => {
+      void this.flushPersist();
+    }, 120);
+  }
+
+  async flushPersist(): Promise<void> {
+    if (this.persistDebounceTimer) {
+      clearTimeout(this.persistDebounceTimer);
+      this.persistDebounceTimer = null;
+    }
+    if (this.isPersisting) {
+      this.hasPendingPersist = true;
+      return new Promise<void>((resolve) => {
+        this.pendingFlushes.push(resolve);
+      });
+    }
+
+    if (!this.state) return;
+    this.isPersisting = true;
+    try {
+      await this.persistState(this.state);
+    } catch (err) {
+      console.error('[LiftOff Store] Background persist failed:', err);
+    } finally {
+      this.isPersisting = false;
+      const flushes = [...this.pendingFlushes];
+      this.pendingFlushes = [];
+      flushes.forEach((resolve) => resolve());
+      if (this.hasPendingPersist) {
+        this.hasPendingPersist = false;
+        void this.flushPersist();
+      }
+    }
+  }
+
   async mutate<T>(fn: (state: DatabaseState) => Promise<T> | T): Promise<T> {
     let result!: T;
     const task = this.writeQueue.then(async () => {
       const state = await this.loadState();
       result = await fn(state);
-      await this.persistState(state);
+      this.triggerPersist();
     });
     this.writeQueue = task.then(
       () => undefined,
@@ -543,6 +633,7 @@ export class LiftOffStore {
   }
 
   async createBackupSnapshot(): Promise<{ backupAt: string; sizeBytes: number }> {
+    await this.flushPersist();
     const state = await this.loadState();
     const backupAt = new Date().toISOString();
     state.lastBackupAt = backupAt;
@@ -559,6 +650,10 @@ export class LiftOffStore {
   }
 
   async restoreFromSnapshot(rawSnapshot: Partial<DatabaseState>): Promise<DatabaseState> {
+    if (this.persistDebounceTimer) {
+      clearTimeout(this.persistDebounceTimer);
+      this.persistDebounceTimer = null;
+    }
     const restored = this.normalizeState(rawSnapshot);
     this.state = restored;
     await this.persistState(restored);
@@ -782,6 +877,28 @@ export class LiftOffStore {
         createdAt: now,
       };
       state.users.push(user);
+
+      // Automatically add registered student to General Class and publish WhatsApp-style arrival message
+      const generalChannel =
+        state.channels.find((c) => c.isGeneral || c.id === 'chan-general') ?? state.channels[0];
+      if (generalChannel) {
+        const members = Array.isArray(generalChannel.memberIds) ? generalChannel.memberIds : [];
+        if (!members.includes(user.id)) {
+          generalChannel.memberIds = [...members, user.id];
+        }
+        state.messages.push({
+          id: crypto.randomUUID(),
+          channelId: generalChannel.id,
+          userId: 'system',
+          authorName: 'LiftOff System',
+          authorRole: 'admin',
+          content: `${user.fullName} joined the General Class.`,
+          isPinned: false,
+          messageType: 'system',
+          createdAt: now,
+        });
+      }
+
       return user;
     });
   }
@@ -1086,6 +1203,7 @@ export class LiftOffStore {
     authorName: string;
     authorRole: 'student' | 'admin';
     content: string;
+    messageType?: 'chat' | 'system' | 'sunday_bible';
   }): Promise<StoredMessage> {
     const msg: StoredMessage = {
       id: crypto.randomUUID(),
@@ -1095,6 +1213,7 @@ export class LiftOffStore {
       authorRole: input.authorRole,
       content: input.content.trim(),
       isPinned: false,
+      messageType: input.messageType ?? 'chat',
       createdAt: new Date().toISOString(),
     };
     return this.mutate((state) => {

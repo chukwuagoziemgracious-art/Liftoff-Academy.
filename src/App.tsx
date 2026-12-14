@@ -8,7 +8,7 @@ import { Capacitor } from '@capacitor/core';
 import { Network } from '@capacitor/network';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { StatusBar, Style } from '@capacitor/status-bar';
-import { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState, type ComponentType } from 'react';
 import {
   Award,
   Bell,
@@ -31,13 +31,20 @@ import { AccessExpiredGate } from './components/AccessExpiredGate';
 import { AdminAuthGate } from './components/AdminAuthGate';
 import { AppUpdatePrompt } from './components/AppUpdatePrompt';
 import { BrandMark } from './components/BrandMark';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { NotificationPermissionModal } from './components/NotificationPermissionModal';
 import { OfflineBanner } from './components/OfflineBanner';
 import { OfflineManagerModal } from './components/OfflineManagerModal';
 import { SubjectSetupGate } from './components/SubjectSetupGate';
 import { WelcomeGate } from './components/WelcomeGate';
 import {
   apiRequest,
+  ApiError,
+  cachedApiRequest,
+  invalidateApiCache,
+  loadCachedUserProfile,
   loadPersistedSessionToken,
+  saveCachedUserProfile,
   setOnAccessExpiredHandler,
   setOnSessionExpiredHandler,
   setSessionToken,
@@ -48,49 +55,75 @@ import {
   snoozeOptionalAppUpdate,
   type AvailableAppUpdateState,
 } from './lib/appUpdater';
+import {
+  dispatchUnreadNotificationsToDevice,
+  getAppNotificationStatus,
+  hasSeenFirstLaunchNotificationPrompt,
+  markFirstLaunchNotificationPromptSeen,
+  requestAppNotificationPermission,
+  syncSundayReminderSchedule,
+} from './lib/notifications';
 import { getPendingSyncCount, syncPendingOfflineActions } from './lib/offlineDb';
 import type {
   AdaptivePracticeMode,
+  AppNotification,
   PracticeLaunchTarget,
   PublicSettings,
   Subject,
   UserProfile,
 } from './types/app';
 
-const AdminDashboard = lazy(() =>
+function lazyWithRetry<T extends ComponentType<any>>(
+  factory: () => Promise<{ default: T }>,
+) {
+  return lazy(async () => {
+    try {
+      return await factory();
+    } catch (firstErr) {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      try {
+        return await factory();
+      } catch {
+        throw firstErr;
+      }
+    }
+  });
+}
+
+const AdminDashboard = lazyWithRetry(() =>
   import('./components/AdminDashboard').then((m) => ({ default: m.AdminDashboard })),
 );
-const AiTutorSection = lazy(() =>
+const AiTutorSection = lazyWithRetry(() =>
   import('./components/AiTutorSection').then((m) => ({ default: m.AiTutorSection })),
 );
-const CommunitySection = lazy(() =>
+const CommunitySection = lazyWithRetry(() =>
   import('./components/CommunitySection').then((m) => ({ default: m.CommunitySection })),
 );
-const LessonsSection = lazy(() =>
+const LessonsSection = lazyWithRetry(() =>
   import('./components/LessonsSection').then((m) => ({ default: m.LessonsSection })),
 );
-const MockExamSection = lazy(() =>
+const MockExamSection = lazyWithRetry(() =>
   import('./components/MockExamSection').then((m) => ({ default: m.MockExamSection })),
 );
-const NotificationCenter = lazy(() =>
+const NotificationCenter = lazyWithRetry(() =>
   import('./components/NotificationCenter').then((m) => ({ default: m.NotificationCenter })),
 );
-const NovelStudySection = lazy(() =>
+const NovelStudySection = lazyWithRetry(() =>
   import('./components/NovelStudySection').then((m) => ({ default: m.NovelStudySection })),
 );
-const QuizzesSection = lazy(() =>
+const QuizzesSection = lazyWithRetry(() =>
   import('./components/QuizzesSection').then((m) => ({ default: m.QuizzesSection })),
 );
-const StudentDashboard = lazy(() =>
+const StudentDashboard = lazyWithRetry(() =>
   import('./components/StudentDashboard').then((m) => ({ default: m.StudentDashboard })),
 );
-const StudyPlannerSection = lazy(() =>
+const StudyPlannerSection = lazyWithRetry(() =>
   import('./components/StudyPlannerSection').then((m) => ({ default: m.StudyPlannerSection })),
 );
-const SundayReflectionView = lazy(() =>
+const SundayReflectionView = lazyWithRetry(() =>
   import('./components/SundayReflectionView').then((m) => ({ default: m.SundayReflectionView })),
 );
-const TutorialsSection = lazy(() =>
+const TutorialsSection = lazyWithRetry(() =>
   import('./components/TutorialsSection').then((m) => ({ default: m.TutorialsSection })),
 );
 
@@ -188,7 +221,14 @@ export default function App() {
     lessonId: string | null;
   }>({ subjectId: null, lessonId: null });
   const [availableUpdate, setAvailableUpdate] = useState<AvailableAppUpdateState | null>(null);
+  const [showNotificationPrompt, setShowNotificationPrompt] = useState(false);
   const lastUpdateCheckRef = useRef(0);
+  const pendingPreAuthNotifOptInRef = useRef(false);
+
+  function updateUserState(next: UserProfile | null) {
+    setUser(next);
+    void saveCachedUserProfile(next);
+  }
 
   async function runAndroidUpdateCheck(force = false) {
     if (!isAndroidNativeApp()) return;
@@ -210,6 +250,7 @@ export default function App() {
       const cfg = await apiRequest<PublicSettings>('/api/public/config', {
         token: null,
         skipExpiredHandler: true,
+        timeoutMs: 8_000,
       });
       setSettings(cfg);
     } catch {
@@ -232,17 +273,28 @@ export default function App() {
     }
   }
 
-  async function refreshStudentContext() {
-    if (!user || isUserAccessExpired(user)) return;
+  async function refreshStudentContext(targetUser?: UserProfile) {
+    const currentUser = targetUser ?? user;
+    if (!currentUser || isUserAccessExpired(currentUser)) return;
+    void syncSundayReminderSchedule(Boolean(currentUser.notificationsEnabled));
     try {
       const [catalog, sundayRes, notifRes] = await Promise.all([
-        apiRequest<{ subjects: Subject[] }>('/api/subjects/catalog'),
-        apiRequest<{ isSunday: boolean }>('/api/sunday/passage'),
-        apiRequest<{ unreadCount: number }>('/api/notifications'),
+        cachedApiRequest<{ subjects: Subject[] }>('/api/subjects/catalog', { ttlMs: 120_000 }),
+        cachedApiRequest<{ isSunday: boolean }>('/api/sunday/passage', { ttlMs: 60_000 }),
+        cachedApiRequest<{ unreadCount: number; notifications?: AppNotification[] }>(
+          '/api/notifications',
+          { ttlMs: 25_000 },
+        ),
       ]);
       setSubjects(catalog.subjects);
       setIsSunday(sundayRes.isSunday);
       setUnreadNotifications(notifRes.unreadCount);
+      if (Array.isArray(notifRes.notifications) && notifRes.notifications.length > 0) {
+        void dispatchUnreadNotificationsToDevice(
+          notifRes.notifications,
+          Boolean(currentUser.notificationsEnabled),
+        );
+      }
     } catch {
       // Non-blocking background sync
     }
@@ -257,12 +309,20 @@ export default function App() {
       void StatusBar.setBackgroundColor({ color: '#FFFFFF' }).catch(() => undefined);
     }
 
+    const splashSafetyTimer = Capacitor.isNativePlatform()
+      ? setTimeout(() => {
+          void SplashScreen.hide().catch(() => undefined);
+        }, 1200)
+      : null;
+
     refreshConfig();
     void refreshSyncCount();
     void runAndroidUpdateCheck(true);
 
     setOnSessionExpiredHandler((message) => {
       setSessionToken(null);
+      void saveCachedUserProfile(null);
+      invalidateApiCache();
       setUser(null);
       setSubjects([]);
       setUnreadNotifications(0);
@@ -272,25 +332,61 @@ export default function App() {
     });
 
     setOnAccessExpiredHandler(() => {
-      setUser((prev) => (prev ? { ...prev, accessExpired: true } : prev));
+      setUser((prev) => {
+        if (!prev) return prev;
+        const updated = { ...prev, accessExpired: true };
+        void saveCachedUserProfile(updated);
+        return updated;
+      });
     });
 
     (async () => {
-      await loadPersistedSessionToken();
+      const [persistedToken, cachedUser] = await Promise.all([
+        loadPersistedSessionToken(),
+        loadCachedUserProfile(),
+      ]);
+      if (!active) return;
+
+      const canHydrateImmediately =
+        Boolean(cachedUser) && (!Capacitor.isNativePlatform() || Boolean(persistedToken));
+
+      if (canHydrateImmediately && cachedUser) {
+        setUser(cachedUser);
+        setActiveTab(cachedUser.role === 'admin' ? 'admin' : 'home');
+        setRestoringSession(false);
+        if (Capacitor.isNativePlatform()) {
+          void SplashScreen.hide().catch(() => undefined);
+        }
+      }
+
+      if (Capacitor.isNativePlatform() && !persistedToken) {
+        if (active) setRestoringSession(false);
+        void SplashScreen.hide().catch(() => undefined);
+        return;
+      }
+
       try {
         const res = await apiRequest<{ user: UserProfile; token?: string }>('/api/auth/me', {
           skipExpiredHandler: true,
+          timeoutMs: 8_000,
         });
         if (!active) return;
         if (res.token) {
           setSessionToken(res.token);
         }
         if (res.user) {
-          setUser(res.user);
-          setActiveTab(res.user.role === 'admin' ? 'admin' : 'home');
+          updateUserState(res.user);
+          if (!canHydrateImmediately) {
+            setActiveTab(res.user.role === 'admin' ? 'admin' : 'home');
+          }
         }
-      } catch {
-        // Not signed in or offline before initial sign-in
+      } catch (err) {
+        if (!active) return;
+        if (err instanceof ApiError && err.status === 401) {
+          setSessionToken(null);
+          void saveCachedUserProfile(null);
+          setUser(null);
+        }
       } finally {
         if (active) {
           setRestoringSession(false);
@@ -303,6 +399,7 @@ export default function App() {
 
     return () => {
       active = false;
+      if (splashSafetyTimer) clearTimeout(splashSafetyTimer);
       setOnSessionExpiredHandler(null);
       setOnAccessExpiredHandler(null);
     };
@@ -412,12 +509,74 @@ export default function App() {
     };
   }, [user?.id, user?.selectedSubjectIds.join(','), user?.accessExpired]);
 
+  useEffect(() => {
+    if (restoringSession || isAdminRoute) return;
+    let active = true;
+    (async () => {
+      const seen = await hasSeenFirstLaunchNotificationPrompt();
+      if (!active || seen) return;
+      const status = await getAppNotificationStatus();
+      if (!active) return;
+      if (status === 'prompt' || status === 'prompt-with-rationale') {
+        setShowNotificationPrompt(true);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [restoringSession, isAdminRoute]);
+
+  async function handleAllowNotificationsFromPrompt() {
+    await markFirstLaunchNotificationPromptSeen();
+    const res = await requestAppNotificationPermission();
+    setShowNotificationPrompt(false);
+    if (res.granted) {
+      if (user) {
+        try {
+          const prefRes = await apiRequest<{ user: UserProfile }>('/api/student/preferences', {
+            method: 'PATCH',
+            body: { notificationsEnabled: true },
+          });
+          updateUserState(prefRes.user);
+          invalidateApiCache('/api/notifications');
+          void syncSundayReminderSchedule(true);
+          void refreshStudentContext(prefRes.user);
+        } catch {
+          void syncSundayReminderSchedule(true);
+        }
+      } else {
+        pendingPreAuthNotifOptInRef.current = true;
+        void syncSundayReminderSchedule(true);
+      }
+    }
+  }
+
+  function handleDismissNotificationPrompt() {
+    void markFirstLaunchNotificationPromptSeen();
+    setShowNotificationPrompt(false);
+  }
+
   function handleAuthenticated(token: string, authenticatedUser: UserProfile) {
     setSessionToken(token);
+    invalidateApiCache();
     setSessionNotice(null);
-    setUser(authenticatedUser);
+    updateUserState(authenticatedUser);
     setActiveTab(authenticatedUser.role === 'admin' ? 'admin' : 'home');
     setMobileMenuOpen(false);
+
+    if (pendingPreAuthNotifOptInRef.current && !authenticatedUser.notificationsEnabled) {
+      pendingPreAuthNotifOptInRef.current = false;
+      void apiRequest<{ user: UserProfile }>('/api/student/preferences', {
+        method: 'PATCH',
+        body: { notificationsEnabled: true },
+      })
+        .then((res) => {
+          updateUserState(res.user);
+          void syncSundayReminderSchedule(true);
+          void refreshStudentContext(res.user);
+        })
+        .catch(() => undefined);
+    }
   }
 
   async function handleLogout() {
@@ -427,6 +586,8 @@ export default function App() {
       // Clear local session regardless
     }
     setSessionToken(null);
+    void saveCachedUserProfile(null);
+    invalidateApiCache();
     setSessionNotice(null);
     setUser(null);
     setSubjects([]);
@@ -478,6 +639,14 @@ export default function App() {
       />
     ) : null;
 
+  const notificationPromptNode = !isAdminRoute ? (
+    <NotificationPermissionModal
+      isOpen={showNotificationPrompt}
+      onAllow={handleAllowNotificationsFromPrompt}
+      onLater={handleDismissNotificationPrompt}
+    />
+  ) : null;
+
   if (!user) {
     if (isAdminRoute) {
       return (
@@ -492,6 +661,7 @@ export default function App() {
 
     return (
       <div className="min-h-screen flex flex-col bg-slate-50">
+        {notificationPromptNode}
         {updatePromptNode}
         <OfflineBanner pendingSyncCount={pendingSyncCount} onSyncNow={handleSyncNow} />
         <div className="flex-1">
@@ -510,6 +680,7 @@ export default function App() {
   if (isAdminRoute && user.role !== 'admin') {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 p-6 text-center text-slate-900">
+        {notificationPromptNode}
         {updatePromptNode}
         <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 space-y-4">
           <div className="w-11 h-11 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center mx-auto">
@@ -536,11 +707,12 @@ export default function App() {
   if (isUserAccessExpired(user)) {
     return (
       <>
+        {notificationPromptNode}
         {updatePromptNode}
         <AccessExpiredGate
           user={user}
           settings={settings}
-          onRenewed={(updated) => setUser(updated)}
+          onRenewed={(updated) => updateUserState(updated)}
           onLogout={handleLogout}
         />
       </>
@@ -550,10 +722,11 @@ export default function App() {
   if (user.role === 'student' && user.selectedSubjectIds.length !== 4) {
     return (
       <>
+        {notificationPromptNode}
         {updatePromptNode}
         <SubjectSetupGate
           user={user}
-          onCompleted={(updated) => setUser(updated)}
+          onCompleted={(updated) => updateUserState(updated)}
           onLogout={handleLogout}
         />
       </>
@@ -635,8 +808,8 @@ export default function App() {
     },
     {
       id: 'community',
-      label: 'Community',
-      subtitle: 'Peer study channels & announcements',
+      label: 'General Class',
+      subtitle: 'Class discussions & Sunday Bible scripture',
       icon: Users,
       group: 'practice',
     },
@@ -761,7 +934,7 @@ export default function App() {
         <OfflineBanner pendingSyncCount={pendingSyncCount} onSyncNow={handleSyncNow} />
 
         {/* Clean 3-Zone Top Header Bar */}
-        <header className="sticky top-0 z-30 pt-safe bg-white/95 backdrop-blur-md border-b border-slate-200">
+        <header className="sticky top-0 z-30 pt-safe bg-white border-b border-slate-200">
           <div className="max-w-7xl mx-auto h-14 sm:h-16 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <button
@@ -841,122 +1014,127 @@ export default function App() {
         </header>
 
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-7">
-          <Suspense fallback={<WorkspaceLoader />}>
-            {academicLockedForSunday && isAcademicTab ? (
-              <SundayReflectionView />
-            ) : (
-              <>
-                {activeTab === 'home' && (
-                  <StudentDashboard
-                    user={user}
-                    onUserUpdated={(updated) => setUser(updated)}
-                    onOpenSubject={(subjectId) => {
-                      setLessonTarget({ subjectId, lessonId: null });
-                      navigateTo('lessons');
-                    }}
-                    onOpenLesson={(subjectId, lessonId) => {
-                      setLessonTarget({ subjectId, lessonId });
-                      navigateTo('lessons');
-                    }}
-                    onStartAdaptiveDrill={(
-                      modeOrTarget: AdaptivePracticeMode | PracticeLaunchTarget,
-                    ) => {
-                      setPendingPracticeTarget(
-                        typeof modeOrTarget === 'string' ? { mode: modeOrTarget } : modeOrTarget,
-                      );
-                      navigateTo('quizzes');
-                    }}
-                    onNavigateTab={(tab) => navigateTo(tab)}
-                    onUnreadCountChange={(count) => setUnreadNotifications(count)}
-                  />
-                )}
+          <ErrorBoundary onReset={() => navigateTo(user.role === 'admin' ? 'admin' : 'home')}>
+            <Suspense fallback={<WorkspaceLoader />}>
+              {academicLockedForSunday && isAcademicTab ? (
+                <SundayReflectionView />
+              ) : (
+                <>
+                  {activeTab === 'home' && (
+                    <StudentDashboard
+                      user={user}
+                      onUserUpdated={(updated) => updateUserState(updated)}
+                      onOpenSubject={(subjectId) => {
+                        setLessonTarget({ subjectId, lessonId: null });
+                        navigateTo('lessons');
+                      }}
+                      onOpenLesson={(subjectId, lessonId) => {
+                        setLessonTarget({ subjectId, lessonId });
+                        navigateTo('lessons');
+                      }}
+                      onStartAdaptiveDrill={(
+                        modeOrTarget: AdaptivePracticeMode | PracticeLaunchTarget,
+                      ) => {
+                        setPendingPracticeTarget(
+                          typeof modeOrTarget === 'string' ? { mode: modeOrTarget } : modeOrTarget,
+                        );
+                        navigateTo('quizzes');
+                      }}
+                      onNavigateTab={(tab) => navigateTo(tab)}
+                      onUnreadCountChange={(count) => setUnreadNotifications(count)}
+                    />
+                  )}
 
-                {activeTab === 'planner' && (
-                  <StudyPlannerSection
-                    user={user}
-                    subjects={subjects}
-                    onStartQuiz={() => navigateTo('quizzes')}
-                    onOpenLesson={(subjectId, lessonId) => {
-                      setLessonTarget({ subjectId, lessonId });
-                      navigateTo('lessons');
-                    }}
-                    onPracticeTopic={(subjectId, syllabusTopicId, topicTitle) => {
-                      setPendingPracticeTarget({
-                        mode: 'topic',
-                        subjectId,
-                        syllabusTopicId,
-                        topicTitle,
-                      });
-                      navigateTo('quizzes');
-                    }}
-                    onQueuedOfflineAction={refreshSyncCount}
-                  />
-                )}
+                  {activeTab === 'planner' && (
+                    <StudyPlannerSection
+                      user={user}
+                      subjects={subjects}
+                      onStartQuiz={() => navigateTo('quizzes')}
+                      onOpenLesson={(subjectId, lessonId) => {
+                        setLessonTarget({ subjectId, lessonId });
+                        navigateTo('lessons');
+                      }}
+                      onPracticeTopic={(subjectId, syllabusTopicId, topicTitle) => {
+                        setPendingPracticeTarget({
+                          mode: 'topic',
+                          subjectId,
+                          syllabusTopicId,
+                          topicTitle,
+                        });
+                        navigateTo('quizzes');
+                      }}
+                      onQueuedOfflineAction={refreshSyncCount}
+                    />
+                  )}
 
-                {activeTab === 'lessons' && (
-                  <LessonsSection
-                    initialSubjectId={lessonTarget.subjectId}
-                    initialLessonId={lessonTarget.lessonId}
-                    onPracticeTopic={(subjectId, syllabusTopicId, topicTitle) => {
-                      setPendingPracticeTarget({
-                        mode: 'topic',
-                        subjectId,
-                        syllabusTopicId,
-                        topicTitle,
-                      });
-                      navigateTo('quizzes');
-                    }}
-                    onQueuedOfflineAction={refreshSyncCount}
-                  />
-                )}
+                  {activeTab === 'lessons' && (
+                    <LessonsSection
+                      initialSubjectId={lessonTarget.subjectId}
+                      initialLessonId={lessonTarget.lessonId}
+                      onPracticeTopic={(subjectId, syllabusTopicId, topicTitle) => {
+                        setPendingPracticeTarget({
+                          mode: 'topic',
+                          subjectId,
+                          syllabusTopicId,
+                          topicTitle,
+                        });
+                        navigateTo('quizzes');
+                      }}
+                      onQueuedOfflineAction={refreshSyncCount}
+                    />
+                  )}
 
-                {activeTab === 'novel' && (
-                  <NovelStudySection
-                    selectedSubjectIds={user.selectedSubjectIds}
-                    onLaunchNovelDrill={() => {
-                      setPendingPracticeTarget({ mode: 'novel' });
-                      navigateTo('quizzes');
-                    }}
-                    onQueuedOfflineAction={refreshSyncCount}
-                  />
-                )}
+                  {activeTab === 'novel' && (
+                    <NovelStudySection
+                      selectedSubjectIds={user.selectedSubjectIds}
+                      onLaunchNovelDrill={() => {
+                        setPendingPracticeTarget({ mode: 'novel' });
+                        navigateTo('quizzes');
+                      }}
+                      onQueuedOfflineAction={refreshSyncCount}
+                    />
+                  )}
 
-                {activeTab === 'tutor' && <AiTutorSection user={user} />}
+                  {activeTab === 'tutor' && <AiTutorSection user={user} />}
 
-                {activeTab === 'tutorials' && <TutorialsSection user={user} />}
+                  {activeTab === 'tutorials' && <TutorialsSection user={user} />}
 
-                {activeTab === 'quizzes' && (
-                  <QuizzesSection
-                    initialPracticeTarget={pendingPracticeTarget}
-                    onConsumedInitialTarget={() => setPendingPracticeTarget(null)}
-                    onQueuedOfflineAction={refreshSyncCount}
-                  />
-                )}
+                  {activeTab === 'quizzes' && (
+                    <QuizzesSection
+                      initialPracticeTarget={pendingPracticeTarget}
+                      onConsumedInitialTarget={() => setPendingPracticeTarget(null)}
+                      onQueuedOfflineAction={refreshSyncCount}
+                    />
+                  )}
 
-                {activeTab === 'mock' && <MockExamSection />}
+                  {activeTab === 'mock' && <MockExamSection />}
 
-                {activeTab === 'community' && <CommunitySection user={user} />}
+                  {activeTab === 'community' && <CommunitySection user={user} />}
 
-                {activeTab === 'notifications' && (
-                  <NotificationCenter
-                    user={user}
-                    onUserUpdated={(updated) => setUser(updated)}
-                    onUnreadCountChange={(count) => setUnreadNotifications(count)}
-                  />
-                )}
+                  {activeTab === 'notifications' && (
+                    <NotificationCenter
+                      user={user}
+                      onUserUpdated={(updated) => updateUserState(updated)}
+                      onUnreadCountChange={(count) => setUnreadNotifications(count)}
+                    />
+                  )}
 
-                {activeTab === 'admin' && user.role === 'admin' && (
-                  <AdminDashboard
-                    onSettingsUpdated={() => {
-                      refreshConfig();
-                      refreshStudentContext();
-                    }}
-                    onOpenCommunity={() => navigateTo('community')}
-                  />
-                )}
-              </>
-            )}
-          </Suspense>
+                  {activeTab === 'admin' && user.role === 'admin' && (
+                    <AdminDashboard
+                      onSettingsUpdated={() => {
+                        invalidateApiCache('/api/public/config');
+                        invalidateApiCache('/api/subjects');
+                        invalidateApiCache('/api/sunday/passage');
+                        refreshConfig();
+                        refreshStudentContext();
+                      }}
+                      onOpenCommunity={() => navigateTo('community')}
+                    />
+                  )}
+                </>
+              )}
+            </Suspense>
+          </ErrorBoundary>
         </main>
       </div>
 
@@ -969,7 +1147,7 @@ export default function App() {
           aria-label="Full Navigation Menu"
         >
           <div
-            className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs"
+            className="fixed inset-0 bg-slate-900/50"
             onClick={() => setMobileMenuOpen(false)}
           />
           <div className="relative z-10 w-80 max-w-[85vw] bg-white h-full shadow-xl flex flex-col pt-safe pb-safe">
@@ -1069,7 +1247,7 @@ export default function App() {
       {/* Mobile Fixed Bottom Thumb Navigation Bar (5 compact thumb anchors) */}
       <nav
         aria-label="Mobile Navigation"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-slate-200 pb-safe"
       >
         <div className="grid grid-cols-5 h-16 items-center">
           {mobilePrimaryItems.map((item) => {
@@ -1106,6 +1284,7 @@ export default function App() {
         </div>
       </nav>
 
+      {notificationPromptNode}
       {updatePromptNode}
     </div>
   );

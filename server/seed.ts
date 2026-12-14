@@ -206,6 +206,7 @@ export interface StoredChannel {
   description: string;
   subjectId: string | null;
   isGeneral: boolean;
+  memberIds?: string[];
 }
 
 export interface StoredMessage {
@@ -216,6 +217,8 @@ export interface StoredMessage {
   authorRole: 'student' | 'admin';
   content: string;
   isPinned: boolean;
+  messageType?: 'chat' | 'system' | 'sunday_bible';
+  dedupeKey?: string;
   createdAt: string;
 }
 
@@ -647,16 +650,152 @@ export function getInitialMockQuestions(
   return mapped;
 }
 
+export function getDefaultSundayBiblePassages(now = new Date().toISOString()): StoredBiblePassage[] {
+  return [
+    {
+      id: 'bible-1',
+      reference: 'Proverbs 16:3',
+      passageText: 'Commit to the Lord whatever you do, and he will establish your plans.',
+      reflectionNote:
+        'Sunday is dedicated to rest, worship, and spiritual renewal. Step back from textbooks today and enter the new week refreshed and focused.',
+      scheduledDate: null,
+      isActive: true,
+      createdAt: now,
+    },
+    {
+      id: 'bible-2',
+      reference: 'Philippians 4:13',
+      passageText: 'I can do all this through him who gives me strength.',
+      reflectionNote:
+        'Trust God with your preparation, stay diligent Monday through Saturday, and rest peacefully every Sunday.',
+      scheduledDate: null,
+      isActive: false,
+      createdAt: now,
+    },
+    {
+      id: 'bible-3',
+      reference: 'Joshua 1:9',
+      passageText:
+        'Be strong and courageous. Do not be afraid; do not be discouraged, for the Lord your God will be with you wherever you go.',
+      reflectionNote:
+        'Approach your upcoming week of UTME studies with courage, clarity, and peace of mind.',
+      scheduledDate: null,
+      isActive: false,
+      createdAt: now,
+    },
+    {
+      id: 'bible-4',
+      reference: 'James 1:5',
+      passageText:
+        'If any of you lacks wisdom, you should ask God, who gives generously to all without finding fault, and it will be given to you.',
+      reflectionNote:
+        'Ask for divine wisdom and retentive memory as you prepare to master your four subjects.',
+      scheduledDate: null,
+      isActive: false,
+      createdAt: now,
+    },
+    {
+      id: 'bible-5',
+      reference: 'Isaiah 40:31',
+      passageText:
+        'Those who hope in the Lord will renew their strength. They will soar on wings like eagles; they will run and not grow weary.',
+      reflectionNote:
+        'True endurance comes from knowing when to work hard and when to rest in faith.',
+      scheduledDate: null,
+      isActive: false,
+      createdAt: now,
+    },
+    {
+      id: 'bible-6',
+      reference: 'Proverbs 3:5–6',
+      passageText:
+        'Trust in the Lord with all your heart and lean not on your own understanding; in all your ways submit to him, and he will make your paths straight.',
+      reflectionNote:
+        'Dedicate your academic goals to God today and walk calmly into the new study week.',
+      scheduledDate: null,
+      isActive: false,
+      createdAt: now,
+    },
+    {
+      id: 'bible-7',
+      reference: 'Jeremiah 29:11',
+      passageText:
+        'For I know the plans I have for you, declares the Lord, plans to prosper you and not to harm you, plans to give you hope and a future.',
+      reflectionNote:
+        'Stay hopeful and disciplined—every consistent hour of study builds toward your future.',
+      scheduledDate: null,
+      isActive: false,
+      createdAt: now,
+    },
+    {
+      id: 'bible-8',
+      reference: 'Psalm 119:105',
+      passageText: 'Your word is a lamp for my feet, a light on my path.',
+      reflectionNote:
+        'Let wisdom and integrity guide every choice you make in class, practice, and exams.',
+      scheduledDate: null,
+      isActive: false,
+      createdAt: now,
+    },
+    {
+      id: 'bible-9',
+      reference: 'Colossians 3:23',
+      passageText:
+        'Whatever you do, work at it with all your heart, as working for the Lord, not for human masters.',
+      reflectionNote:
+        'Excellence is a daily habit. Rest today so you can give your best effort tomorrow.',
+      scheduledDate: null,
+      isActive: false,
+      createdAt: now,
+    },
+    {
+      id: 'bible-10',
+      reference: 'Proverbs 4:7',
+      passageText:
+        'The beginning of wisdom is this: Get wisdom. Though it cost all you have, get understanding.',
+      reflectionNote:
+        'Seek genuine understanding rather than cramming; comprehension lasts through exam day.',
+      scheduledDate: null,
+      isActive: false,
+      createdAt: now,
+    },
+    {
+      id: 'bible-11',
+      reference: '2 Timothy 1:7',
+      passageText:
+        'For the Spirit God gave us does not make us timid, but gives us power, love and self-discipline.',
+      reflectionNote:
+        'Replace exam anxiety with calm self-discipline and steady daily preparation.',
+      scheduledDate: null,
+      isActive: false,
+      createdAt: now,
+    },
+    {
+      id: 'bible-12',
+      reference: 'Psalm 121:1–2',
+      passageText:
+        'I lift up my eyes to the mountains—where does my help come from? My help comes from the Lord, the Maker of heaven and earth.',
+      reflectionNote:
+        'Pause today to give thanks, recharge your mind, and gather strength for Monday.',
+      scheduledDate: null,
+      isActive: false,
+      createdAt: now,
+    },
+  ];
+}
+
 export function getInitialChannels(): StoredChannel[] {
   const subjects = getRecognisedJambSubjects();
   const list: StoredChannel[] = [
     {
       id: 'chan-general',
       slug: 'general',
-      name: 'General Study Hall',
-      description: 'UTME announcements, study motivation, exam strategy, and peer check-ins.',
+      name: 'General Class',
+      description:
+        'All-member General Class for Sunday Bible reflections, UTME announcements, study motivation, and peer check-ins.',
       subjectId: null,
       isGeneral: true,
+      memberIds: [],
     },
   ];
   for (const subj of subjects) {
@@ -1230,29 +1369,7 @@ export function createInitialDatabaseState(): DatabaseState {
     },
   ];
 
-  const biblePassages: StoredBiblePassage[] = [
-    {
-      id: 'bible-1',
-      reference: 'Proverbs 16:3',
-      passageText:
-        'Commit to the Lord whatever you do, and he will establish your plans.',
-      reflectionNote:
-        'Sunday is dedicated to rest, worship, and spiritual renewal. Step back from textbooks today and enter the new week refreshed and focused.',
-      scheduledDate: null,
-      isActive: true,
-      createdAt: now,
-    },
-    {
-      id: 'bible-2',
-      reference: 'Philippians 4:13',
-      passageText: 'I can do all this through him who gives me strength.',
-      reflectionNote:
-        'Trust God with your preparation, stay diligent Monday through Saturday, and rest peacefully every Sunday.',
-      scheduledDate: null,
-      isActive: false,
-      createdAt: now,
-    },
-  ];
+  const biblePassages: StoredBiblePassage[] = getDefaultSundayBiblePassages(now);
 
   const announcements: StoredAnnouncement[] = [
     {

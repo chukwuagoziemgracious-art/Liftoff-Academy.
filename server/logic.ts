@@ -1,11 +1,13 @@
 import crypto from 'node:crypto';
-import type {
-  DatabaseState,
-  StoredMockPaper,
-  StoredNotification,
-  StoredReadingSession,
-  StoredSubject,
-  StoredUser,
+import {
+  getDefaultSundayBiblePassages,
+  type DatabaseState,
+  type StoredBiblePassage,
+  type StoredMockPaper,
+  type StoredNotification,
+  type StoredReadingSession,
+  type StoredSubject,
+  type StoredUser,
 } from './seed.ts';
 import type {
   AdaptivePracticeMode,
@@ -70,21 +72,21 @@ export interface LagosClock {
 
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
-export function getLagosClock(date = new Date()): LagosClock {
-  const tz = process.env.TZ || 'Africa/Lagos';
-  const fmt = new Intl.DateTimeFormat('en-CA', {
-    timeZone: tz,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    weekday: 'long',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: false,
-  });
+const LAGOS_TIMEZONE = process.env.LIFTOFF_TIMEZONE || 'Africa/Lagos';
+const lagosFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: LAGOS_TIMEZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  weekday: 'long',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hour12: false,
+});
 
-  const parts = fmt.formatToParts(date);
+export function getLagosClock(date = new Date()): LagosClock {
+  const parts = lagosFormatter.formatToParts(date);
   const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
   const year = get('year');
   const month = get('month');
@@ -1195,6 +1197,91 @@ export function pushNotification(
     state.notifications = state.notifications.slice(0, 300);
   }
   return true;
+}
+
+export function selectSundayBiblePassage(
+  state: Pick<DatabaseState, 'biblePassages'>,
+  dateKey: string,
+): StoredBiblePassage | null {
+  const pool =
+    state.biblePassages && state.biblePassages.length > 0
+      ? state.biblePassages
+      : getDefaultSundayBiblePassages();
+  if (pool.length === 0) return null;
+
+  const scheduled = pool.find((p) => p.scheduledDate === dateKey);
+  if (scheduled) return scheduled;
+
+  // Deterministic weekly rotation in Africa/Lagos calendar so every Sunday gets a fresh scripture
+  const epochDays = Math.floor(Date.parse(`${dateKey}T00:00:00Z`) / 86_400_000);
+  const weekIndex = Math.max(0, Math.floor(epochDays / 7));
+  if (pool.length > 1) {
+    return pool[weekIndex % pool.length];
+  }
+  return pool.find((p) => p.isActive) ?? pool[0];
+}
+
+export function publishSundayBiblePassageToGeneralClass(
+  state: DatabaseState,
+  clock: LagosClock,
+): { publishedMessage: boolean; notifiedMembers: number; passageReference: string | null } {
+  if (clock.dayOfWeekIndex !== 0) {
+    return { publishedMessage: false, notifiedMembers: 0, passageReference: null };
+  }
+
+  const passage = selectSundayBiblePassage(state, clock.dateKey);
+  if (!passage) {
+    return { publishedMessage: false, notifiedMembers: 0, passageReference: null };
+  }
+
+  const generalChannel =
+    state.channels.find((c) => c.isGeneral || c.id === 'chan-general') ?? state.channels[0];
+  const msgDedupeKey = `sunday-bible-msg:${clock.dateKey}`;
+  let publishedMessage = false;
+
+  if (generalChannel && !state.messages.some((m) => m.dedupeKey === msgDedupeKey)) {
+    const lines = [
+      `Sunday Bible Passage (${clock.dateKey} · Africa/Lagos)`,
+      `${passage.reference}`,
+      `“${passage.passageText}”`,
+      ...(passage.reflectionNote ? [`Reflection: ${passage.reflectionNote}`] : []),
+    ];
+    state.messages.push({
+      id: crypto.randomUUID(),
+      channelId: generalChannel.id,
+      userId: 'system-sunday-bible',
+      authorName: 'LiftOff Sunday Reflection',
+      authorRole: 'admin',
+      content: lines.join('\n\n'),
+      isPinned: true,
+      messageType: 'sunday_bible',
+      dedupeKey: msgDedupeKey,
+      createdAt: clock.isoNow,
+    });
+    publishedMessage = true;
+  }
+
+  // Send push/in-app notification specifically to members who have enabled notifications
+  let notifiedMembers = 0;
+  const optedInMembers = state.users.filter((u) => u.notificationsEnabled === true);
+  for (const member of optedInMembers) {
+    const added = pushNotification(state, {
+      userId: member.id,
+      type: 'system',
+      title: `Sunday Bible Passage: ${passage.reference}`,
+      body: `“${passage.passageText}” — Shared in General Class.`,
+      dedupeKey: `sunday-bible:${member.id}:${clock.dateKey}`,
+    });
+    if (added) {
+      notifiedMembers += 1;
+    }
+  }
+
+  return {
+    publishedMessage,
+    notifiedMembers,
+    passageReference: passage.reference,
+  };
 }
 
 // ==========================================

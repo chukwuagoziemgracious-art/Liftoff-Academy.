@@ -22,7 +22,7 @@ import bioEcologyImg from '../assets/images/bio_ecology_foodweb_1797072188521.jp
 import bioGeneticsImg from '../assets/images/bio_genetics_dna_1797072187079.jpg';
 import bioPhysiologyImg from '../assets/images/bio_human_nephron_heart_1797072187796.jpg';
 import bioPhotoImg from '../assets/images/bio_photosynthesis_cycle_1797072187708.jpg';
-import { apiRequest } from '../lib/api';
+import { apiRequest, cachedApiRequest, getCachedApiData, invalidateApiCache } from '../lib/api';
 import {
   downloadOfflineBundle,
   getBookmarkedLessonIds,
@@ -389,6 +389,7 @@ export function LessonsSection({
   const [viewMode, setViewMode] = useState<'lessons' | 'syllabus'>('lessons');
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
+  const [loadingLessonId, setLoadingLessonId] = useState<string | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [offlineNotice, setOfflineNotice] = useState('');
   const [savingOffline, setSavingOffline] = useState(false);
@@ -414,21 +415,54 @@ export function LessonsSection({
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
     void getBookmarkedLessonIds().then((ids) => {
       if (active) setBookmarkedIds(ids);
     });
 
-    apiRequest<{
+    type SubjectsSummaryResponse = {
       subjects: Subject[];
       lessons: Lesson[];
       syllabusTopics?: SyllabusTopic[];
       topicMastery?: TopicMasteryMap;
-    }>('/api/subjects')
+    };
+
+    const cachedMem = getCachedApiData<SubjectsSummaryResponse>(
+      '/api/subjects?summary=1',
+      15 * 60_000,
+    );
+    if (cachedMem) {
+      setSubjects(cachedMem.subjects);
+      setLessons((prev) => {
+        const fullById = new Map(prev.filter((l) => l.content).map((l) => [l.id, l]));
+        return cachedMem.lessons.map((l) => {
+          const existingFull = fullById.get(l.id);
+          return existingFull ? { ...existingFull, completed: l.completed } : l;
+        });
+      });
+      setSyllabusTopics(cachedMem.syllabusTopics ?? []);
+      setTopicMastery(cachedMem.topicMastery ?? {});
+      if (!selectedSubjectId && cachedMem.subjects.length > 0) {
+        setSelectedSubjectId(cachedMem.subjects[0].id);
+      }
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
+    cachedApiRequest<SubjectsSummaryResponse>('/api/subjects?summary=1', {
+      ttlMs: 30_000,
+      forceRefresh: Boolean(cachedMem),
+    })
       .then((res) => {
         if (!active) return;
         setSubjects(res.subjects);
-        setLessons(res.lessons);
+        setLessons((prev) => {
+          const fullById = new Map(prev.filter((l) => l.content).map((l) => [l.id, l]));
+          return res.lessons.map((l) => {
+            const existingFull = fullById.get(l.id);
+            return existingFull ? { ...existingFull, completed: l.completed } : l;
+          });
+        });
         setSyllabusTopics(res.syllabusTopics ?? []);
         setTopicMastery(res.topicMastery ?? {});
         if (!selectedSubjectId && res.subjects.length > 0) {
@@ -436,6 +470,7 @@ export function LessonsSection({
         }
       })
       .catch(async () => {
+        if (cachedMem) return;
         const cached = await getOfflineBundle();
         if (active && cached && cached.lessons.length > 0) {
           setSubjects(
@@ -521,6 +556,51 @@ export function LessonsSection({
       ? allSubjectLessons[activeLessonIndex + 1]
       : null;
 
+  // Lazy-load full chapter content + 20 concept checks when opening a lesson
+  useEffect(() => {
+    if (!selectedLessonId) return;
+    const current = lessons.find((l) => l.id === selectedLessonId);
+    if (!current || (current.content && current.content.trim().length > 0)) {
+      if (nextLesson && (!nextLesson.content || nextLesson.content.trim().length === 0)) {
+        void cachedApiRequest<{ lesson: Lesson }>(`/api/lessons/${nextLesson.id}`, {
+          ttlMs: 10 * 60_000,
+        }).catch(() => undefined);
+      }
+      return;
+    }
+
+    let active = true;
+    setLoadingLessonId(selectedLessonId);
+
+    (async () => {
+      try {
+        const res = await cachedApiRequest<{ lesson: Lesson }>(
+          `/api/lessons/${selectedLessonId}`,
+          { ttlMs: 10 * 60_000 },
+        );
+        if (!active || !res.lesson) return;
+        setLessons((prev) =>
+          prev.map((l) => (l.id === selectedLessonId ? { ...l, ...res.lesson } : l)),
+        );
+      } catch {
+        const offline = await getOfflineBundle();
+        const found = offline?.lessons.find((l) => l.id === selectedLessonId);
+        if (active && found) {
+          setLessons((prev) =>
+            prev.map((l) => (l.id === selectedLessonId ? { ...l, ...found } : l)),
+          );
+          setOfflineNotice('Viewing downloaded offline chapter.');
+        }
+      } finally {
+        if (active) setLoadingLessonId(null);
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [selectedLessonId, lessons.length, nextLesson?.id]);
+
   const lessonChecks = activeLesson?.conceptChecks ?? [];
   const totalChecks = lessonChecks.length;
   const passThreshold = totalChecks >= 20 ? 15 : Math.max(1, Math.ceil(totalChecks * 0.75));
@@ -571,6 +651,8 @@ export function LessonsSection({
           }),
         );
       }
+      invalidateApiCache('/api/subjects');
+      invalidateApiCache('/api/student/dashboard');
     } catch {
       await queueOfflineAction({
         type: 'lesson_complete',
@@ -855,11 +937,20 @@ export function LessonsSection({
                 : 'bg-slate-50/70 border-slate-200'
             }`}
           >
-            {renderMarkdownContent(
-              activeLesson.content,
-              activeLesson,
-              currentSubject?.id === 'subj-biology',
-              textScale,
+            {loadingLessonId === activeLesson.id && !activeLesson.content ? (
+              <div className="space-y-3 animate-pulse py-4">
+                <div className="h-5 w-2/3 bg-slate-200 rounded" />
+                <div className="h-4 w-full bg-slate-200 rounded" />
+                <div className="h-4 w-5/6 bg-slate-200 rounded" />
+                <div className="h-24 w-full bg-slate-100 rounded-xl" />
+              </div>
+            ) : (
+              renderMarkdownContent(
+                activeLesson.content || activeLesson.summary,
+                activeLesson,
+                currentSubject?.id === 'subj-biology',
+                textScale,
+              )
             )}
           </div>
 
@@ -1363,9 +1454,9 @@ export function LessonsSection({
                           Chapter {String(idx + 1).padStart(2, '0')} · {lesson.topic} ·{' '}
                           {lesson.durationMinutes} min
                         </span>
-                        {lesson.conceptChecks && lesson.conceptChecks.length > 0 && (
+                        {(lesson.conceptCheckCount ?? lesson.conceptChecks?.length ?? 0) > 0 && (
                           <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
-                            {lesson.conceptChecks.length} questions
+                            {lesson.conceptCheckCount ?? lesson.conceptChecks?.length} questions
                           </span>
                         )}
                         {mastery && (

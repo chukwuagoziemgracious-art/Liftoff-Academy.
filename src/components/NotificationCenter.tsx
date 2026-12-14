@@ -1,6 +1,24 @@
 import { useEffect, useState } from 'react';
-import { Bell, BellRing, Check, Clock, Smartphone } from 'lucide-react';
-import { apiRequest, ApiError } from '../lib/api';
+import { Bell, BellRing, Check, Clock, Settings, Smartphone } from 'lucide-react';
+import {
+  apiRequest,
+  ApiError,
+  cachedApiRequest,
+  getCachedApiData,
+  invalidateApiCache,
+  saveCachedUserProfile,
+} from '../lib/api';
+import {
+  dispatchUnreadNotificationsToDevice,
+  getAppNotificationStatus,
+  isAndroidNativeNotifications,
+  markFirstLaunchNotificationPromptSeen,
+  openAndroidNotificationSettings,
+  requestAppNotificationPermission,
+  showAppLocalNotification,
+  syncSundayReminderSchedule,
+  type NotificationPermissionStatus,
+} from '../lib/notifications';
 import type { AppNotification, UserProfile } from '../types/app';
 
 interface NotificationCenterProps {
@@ -14,41 +32,53 @@ export function NotificationCenter({
   onUserUpdated,
   onUnreadCountChange,
 }: NotificationCenterProps) {
-  const [notifications, setNotifications] = useState<AppNotification[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [notifications, setNotifications] = useState<AppNotification[]>(
+    () =>
+      getCachedApiData<{ notifications: AppNotification[]; unreadCount: number }>(
+        '/api/notifications',
+      )?.notifications ?? [],
+  );
+  const [loading, setLoading] = useState(() => notifications.length === 0);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const [timeSlot1, setTimeSlot1] = useState(user.preferredReadingTimes[0] ?? '16:00');
   const [timeSlot2, setTimeSlot2] = useState(user.preferredReadingTimes[1] ?? '20:30');
-  const [browserPermission, setBrowserPermission] = useState<string>(() =>
-    typeof window !== 'undefined' && 'Notification' in window
-      ? window.Notification.permission
-      : 'unsupported',
-  );
+  const [permissionStatus, setPermissionStatus] = useState<NotificationPermissionStatus>('prompt');
   const [savingPrefs, setSavingPrefs] = useState(false);
 
-  async function loadNotifications() {
-    setLoading(true);
+  const isAndroid = isAndroidNativeNotifications();
+
+  async function loadNotifications(forceRefresh = false) {
+    if (notifications.length === 0) setLoading(true);
     try {
-      const res = await apiRequest<{ notifications: AppNotification[]; unreadCount: number }>(
+      const res = await cachedApiRequest<{ notifications: AppNotification[]; unreadCount: number }>(
         '/api/notifications',
+        { ttlMs: 15_000, forceRefresh },
       );
       setNotifications(res.notifications);
       onUnreadCountChange(res.unreadCount);
+      if (user.notificationsEnabled) {
+        void dispatchUnreadNotificationsToDevice(res.notifications, true);
+      }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Unable to load notifications.');
+      if (notifications.length === 0) {
+        setError(err instanceof ApiError ? err.message : 'Unable to load notifications.');
+      }
     } finally {
       setLoading(false);
     }
   }
 
   useEffect(() => {
-    loadNotifications();
+    void loadNotifications(notifications.length > 0);
+    void getAppNotificationStatus().then(setPermissionStatus);
   }, []);
 
   async function handleMarkRead(id: string) {
     await apiRequest(`/api/notifications/${id}/read`, { method: 'POST' });
+    invalidateApiCache('/api/notifications');
+    invalidateApiCache('/api/student/dashboard');
     const next = notifications.map((n) => (n.id === id ? { ...n, isRead: true } : n));
     setNotifications(next);
     onUnreadCountChange(next.filter((n) => !n.isRead).length);
@@ -56,39 +86,56 @@ export function NotificationCenter({
 
   async function handleMarkAllRead() {
     await apiRequest('/api/notifications/read-all', { method: 'POST' });
+    invalidateApiCache('/api/notifications');
+    invalidateApiCache('/api/student/dashboard');
     setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
     onUnreadCountChange(0);
   }
 
-  async function handleEnableBrowserNotifications() {
+  async function handleEnableDeviceNotifications() {
     setError(null);
     setFeedback(null);
-    if (typeof window === 'undefined' || !('Notification' in window)) {
-      setBrowserPermission('unsupported');
-      setError('This browser does not support standard Web Notifications. In-app alerts remain active.');
+    await markFirstLaunchNotificationPromptSeen();
+
+    const result = await requestAppNotificationPermission();
+    setPermissionStatus(result.status);
+
+    if (result.status === 'unsupported') {
+      setError(
+        'This browser does not support standard Web Notifications. In-app alerts remain active.',
+      );
       return;
     }
 
-    try {
-      const perm = await window.Notification.requestPermission();
-      setBrowserPermission(perm);
-      if (perm === 'granted') {
+    if (result.granted) {
+      try {
         const res = await apiRequest<{ user: UserProfile }>('/api/student/preferences', {
           method: 'PATCH',
           body: { notificationsEnabled: true },
         });
         onUserUpdated(res.user);
-        setFeedback('Browser alerts enabled while LiftOff Academy is open.');
-        new window.Notification('LiftOff Academy Reminders Active', {
-          body: 'You will receive browser reminders for reading targets, 8:00 PM tutorials, and Saturday mock exams while this tab is open.',
-        });
-      } else {
-        setError(
-          'Notification permission was not granted. You can still read every alert inside this Notification Centre.',
+        void saveCachedUserProfile(res.user);
+        await syncSundayReminderSchedule(true);
+        setFeedback(
+          isAndroid
+            ? 'Android notifications and Sunday Bible alerts (Africa/Lagos) are active.'
+            : 'Browser alerts and Sunday Bible notifications are active.',
         );
+        await showAppLocalNotification({
+          title: 'LiftOff Academy Reminders Active',
+          body: 'You will receive alerts for Sunday Bible passages (Africa/Lagos), daily reading goals, 8:00 PM tutorials, and Saturday mock exams.',
+          channelId: 'liftoff_general',
+        });
+        void loadNotifications(true);
+      } catch (err) {
+        setError(err instanceof ApiError ? err.message : 'Unable to save notification preference.');
       }
-    } catch {
-      setError('Unable to request notification permission.');
+    } else {
+      setError(
+        isAndroid
+          ? 'Android notification permission was not granted. Tap "Open Android Settings" below to enable notifications anytime.'
+          : 'Notification permission was not granted. You can still read every alert inside this Notification Centre.',
+      );
     }
   }
 
@@ -104,6 +151,7 @@ export function NotificationCenter({
         body: { preferredReadingTimes: times },
       });
       onUserUpdated(res.user);
+      void saveCachedUserProfile(res.user);
       setFeedback('Preferred reading reminder times saved (WAT).');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Unable to save reading times.');
@@ -114,7 +162,7 @@ export function NotificationCenter({
 
   return (
     <div className="space-y-6">
-      {/* Reminder & Browser Alert Preferences */}
+      {/* Reminder & Device Alert Preferences */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <form
           onSubmit={handleSaveReadingTimes}
@@ -171,37 +219,54 @@ export function NotificationCenter({
           <div className="flex items-center gap-2">
             <Smartphone className="w-5 h-5 text-emerald-600" />
             <h2 className="font-display text-lg font-bold text-slate-900">
-              Device Alert Status & Android Guidance
+              Device Notification Status &amp; Sunday Alerts
             </h2>
           </div>
           <p className="text-sm text-slate-600 leading-relaxed">
-            In-app reminders always appear below. You can also opt in to Browser Notifications while
-            the app is open. Full background push when the browser is closed requires a Web Push
-            VAPID service on the deployed server.
+            In-app reminders always appear below. When device notifications are allowed, you also
+            receive alerts for weekly Sunday Bible passages (Africa/Lagos), 8:00 PM tutorials, and
+            mock exam schedules.
           </p>
           <div className="text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-1">
             <div>
-              Browser Notification Status:{' '}
-              <strong className="uppercase">{browserPermission}</strong>
+              {isAndroid ? 'Android Permission Status:' : 'Browser Notification Status:'}{' '}
+              <strong className="uppercase">{permissionStatus}</strong>
             </div>
             <div>
-              Android Chrome tip: tap the browser menu (⋮) and choose{' '}
-              <strong>Add to Home screen</strong> for fast daily access.
+              Sunday Bible Notifications:{' '}
+              <strong className={user.notificationsEnabled ? 'text-emerald-700' : 'text-slate-600'}>
+                {user.notificationsEnabled ? 'Enabled (Africa/Lagos)' : 'Not enabled yet'}
+              </strong>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={handleEnableBrowserNotifications}
-            disabled={browserPermission === 'unsupported'}
-            className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-300 hover:bg-slate-50 disabled:opacity-50 text-sm font-semibold text-slate-900 flex items-center gap-2"
-          >
-            <BellRing className="w-4 h-4 text-emerald-600" />
-            <span>
-              {browserPermission === 'granted'
-                ? 'Browser Alerts Granted'
-                : 'Enable Browser Notifications'}
-            </span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={handleEnableDeviceNotifications}
+              disabled={permissionStatus === 'unsupported'}
+              className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-300 hover:bg-slate-50 disabled:opacity-50 text-sm font-semibold text-slate-900 flex items-center gap-2"
+            >
+              <BellRing className="w-4 h-4 text-emerald-600" />
+              <span>
+                {permissionStatus === 'granted' && user.notificationsEnabled
+                  ? 'Notifications Active'
+                  : isAndroid
+                    ? 'Enable Android Notifications'
+                    : 'Enable Browser Notifications'}
+              </span>
+            </button>
+
+            {isAndroid && permissionStatus !== 'granted' && (
+              <button
+                type="button"
+                onClick={() => void openAndroidNotificationSettings()}
+                className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5"
+              >
+                <Settings className="w-4 h-4 text-slate-500" />
+                <span>Open Android Settings</span>
+              </button>
+            )}
+          </div>
         </section>
       </div>
 

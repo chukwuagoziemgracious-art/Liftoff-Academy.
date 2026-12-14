@@ -317,7 +317,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
           integrations: IntegrationStatus;
         }>('/api/admin/overview'),
         apiRequest<{ codes: AccessCodeAdminView[] }>('/api/admin/codes'),
-        apiRequest<{ subjects: Subject[]; lessons: Lesson[] }>('/api/subjects'),
+        apiRequest<{ subjects: Subject[]; lessons: Lesson[] }>('/api/subjects?summary=1'),
         apiRequest<{ subjects: Subject[] }>('/api/subjects/catalog'),
         apiRequest<{ quizzes: QuizSummary[] }>('/api/quizzes'),
         apiRequest<{ announcements: Announcement[] }>('/api/student/dashboard'),
