@@ -4,8 +4,11 @@ import {
   apiRequest,
   ApiError,
   cachedApiRequest,
+  getApiBaseUrl,
   getCachedApiData,
+  getSessionToken,
   invalidateApiCache,
+  loadPersistedSessionToken,
   saveCachedUserProfile,
 } from '../lib/api';
 import {
@@ -16,6 +19,7 @@ import {
   openAndroidNotificationSettings,
   requestAppNotificationPermission,
   showAppLocalNotification,
+  syncBackgroundNotificationConfig,
   syncSundayReminderSchedule,
   type NotificationPermissionStatus,
 } from '../lib/notifications';
@@ -116,6 +120,15 @@ export function NotificationCenter({
         onUserUpdated(res.user);
         void saveCachedUserProfile(res.user);
         await syncSundayReminderSchedule(true);
+        const token = getSessionToken() ?? (await loadPersistedSessionToken());
+        const baseUrl =
+          getApiBaseUrl() ||
+          (typeof window !== 'undefined' && window.location.origin.startsWith('https://')
+            ? window.location.origin
+            : '');
+        if (token && baseUrl) {
+          await syncBackgroundNotificationConfig({ baseUrl, token, enabled: true });
+        }
         setFeedback(
           isAndroid
             ? 'Android notifications and Sunday Bible alerts (Africa/Lagos) are active.'

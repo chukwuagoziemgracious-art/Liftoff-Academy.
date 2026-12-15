@@ -12,6 +12,7 @@ import {
   generateCooperativeAssignmentQuestions,
   generateCooperativeTutorialReply,
   generatePersonalTutorReply,
+  generateStepByStepBreakdown,
   getAiAvailability,
 } from './server/ai.ts';
 import {
@@ -25,6 +26,7 @@ import {
   computeReadingStats,
   ensureMockPaperForCombination,
   finalizeStaleReadingSessions,
+  formatStepByStepExplanation,
   getActiveSessionElapsedSeconds,
   getLagosClock,
   getPaperSubjectCounts,
@@ -43,6 +45,7 @@ import {
   validateUtmeCombination,
   WEEKLY_GENERAL_TIMETABLE,
 } from './server/logic.ts';
+import { createBrainstormingSessionForDate } from './server/revision-seed.ts';
 import { startBackendScheduler, triggerTutorialNow } from './server/scheduler.ts';
 import {
   buildClearSessionCookieHeader,
@@ -64,10 +67,13 @@ import type { StoredUser } from './server/seed.ts';
 import { LiftOffStore, StoreError } from './server/store.ts';
 import type {
   AdaptivePracticeMode,
+  AnnouncementCategory,
   AppReleaseRecord,
+  FlashcardMasteryStatus,
   MockQuestionSourceLabel,
   MockQuestionVerificationStatus,
   OfflineSyncAction,
+  RevisionItemType,
   UserProfile,
 } from './src/types/app.ts';
 
@@ -1032,6 +1038,20 @@ app.get('/api/student/dashboard', requireAuth, async (req: AuthenticatedRequest,
 
     const studyPlan = user && user.role === 'student' ? buildStudyPlan(state, user) : null;
     const readingStats = user && user.role === 'student' ? computeReadingStats(state, user) : null;
+    if (isSunday) {
+      const needsSundayPublish =
+        !state.messages.some((m) => m.dedupeKey === `sunday-bible-msg:${clock.dateKey}`) ||
+        state.users.some(
+          (u) =>
+            u.notificationsEnabled === true &&
+            !state.notifications.some((n) => n.dedupeKey === `sunday-bible:${u.id}:${clock.dateKey}`),
+        );
+      if (needsSundayPublish) {
+        await store.mutate((draft) => {
+          publishSundayBiblePassageToGeneralClass(draft, clock);
+        });
+      }
+    }
     const activeBible = selectSundayBiblePassage(state, clock.dateKey);
 
     res.setHeader('Cache-Control', 'private, max-age=15');
@@ -1056,8 +1076,11 @@ app.get('/api/student/dashboard', requireAuth, async (req: AuthenticatedRequest,
       totalLessons: filteredLessons.length,
       completedLessons: filteredLessons.filter((l) => completedSet.has(l.id)).length,
       announcements: [...state.announcements]
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-        .slice(0, 5),
+        .sort((a, b) => {
+          const pinDiff = (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0);
+          return pinDiff !== 0 ? pinDiff : b.createdAt.localeCompare(a.createdAt);
+        })
+        .slice(0, 6),
       studyPlan,
       readingStats,
     });
@@ -1736,6 +1759,13 @@ app.post('/api/quizzes/:id/submit', requireAuth, async (req: AuthenticatedReques
         isCorrect,
       });
 
+      const structured = formatStepByStepExplanation({
+        explanation: qq.explanation,
+        questionText: qq.questionText,
+        topic: quiz.title,
+        correctOptionLabel: `${String.fromCharCode(65 + qq.correctIndex)}. ${qq.options[qq.correctIndex]}`,
+      });
+
       return {
         questionId: qq.id,
         questionText: qq.questionText,
@@ -1744,6 +1774,8 @@ app.post('/api/quizzes/:id/submit', requireAuth, async (req: AuthenticatedReques
         correctIndex: qq.correctIndex,
         isCorrect,
         explanation: qq.explanation,
+        stepByStepSteps: structured.steps,
+        conceptTip: structured.conceptTip,
       };
     });
 
@@ -2204,19 +2236,29 @@ app.get('/api/mock-exam/status', requireAuth, async (req: AuthenticatedRequest, 
         ? finalizedAttempt.questionIds
             .map((id) => questionMap.get(id))
             .filter((q): q is NonNullable<typeof q> => Boolean(q))
-            .map((q) => ({
-              id: q.id,
-              subjectId: q.subjectId,
-              subjectName: subjectMap.get(q.subjectId) ?? 'Subject',
-              questionText: q.questionText,
-              options: q.options,
-              selectedIndex:
-                typeof finalizedAttempt.answers[q.id] === 'number'
-                  ? finalizedAttempt.answers[q.id]
-                  : null,
-              correctIndex: q.correctIndex,
-              explanation: q.explanation,
-            }))
+            .map((q) => {
+              const structured = formatStepByStepExplanation({
+                explanation: q.explanation,
+                questionText: q.questionText,
+                topic: q.syllabusTopicTitle ?? q.topic,
+                correctOptionLabel: `${String.fromCharCode(65 + q.correctIndex)}. ${q.options[q.correctIndex]}`,
+              });
+              return {
+                id: q.id,
+                subjectId: q.subjectId,
+                subjectName: subjectMap.get(q.subjectId) ?? 'Subject',
+                questionText: q.questionText,
+                options: q.options,
+                selectedIndex:
+                  typeof finalizedAttempt.answers[q.id] === 'number'
+                    ? finalizedAttempt.answers[q.id]
+                    : null,
+                correctIndex: q.correctIndex,
+                explanation: q.explanation,
+                stepByStepSteps: structured.steps,
+                conceptTip: structured.conceptTip,
+              };
+            })
         : undefined;
 
     res.json({
@@ -2457,17 +2499,27 @@ app.post('/api/mock-exam/submit', requireAuth, async (req: AuthenticatedRequest,
       ? completed.questionIds
           .map((id) => questionMap.get(id))
           .filter((q): q is NonNullable<typeof q> => Boolean(q))
-          .map((q) => ({
-            id: q.id,
-            subjectId: q.subjectId,
-            subjectName: subjectMap.get(q.subjectId) ?? 'Subject',
-            questionText: q.questionText,
-            options: q.options,
-            selectedIndex:
-              typeof completed.answers[q.id] === 'number' ? completed.answers[q.id] : null,
-            correctIndex: q.correctIndex,
-            explanation: q.explanation,
-          }))
+          .map((q) => {
+            const structured = formatStepByStepExplanation({
+              explanation: q.explanation,
+              questionText: q.questionText,
+              topic: q.syllabusTopicTitle ?? q.topic,
+              correctOptionLabel: `${String.fromCharCode(65 + q.correctIndex)}. ${q.options[q.correctIndex]}`,
+            });
+            return {
+              id: q.id,
+              subjectId: q.subjectId,
+              subjectName: subjectMap.get(q.subjectId) ?? 'Subject',
+              questionText: q.questionText,
+              options: q.options,
+              selectedIndex:
+                typeof completed.answers[q.id] === 'number' ? completed.answers[q.id] : null,
+              correctIndex: q.correctIndex,
+              explanation: q.explanation,
+              stepByStepSteps: structured.steps,
+              conceptTip: structured.conceptTip,
+            };
+          })
       : undefined;
 
     res.json({
@@ -2577,11 +2629,27 @@ app.get('/api/sunday/passage', requireAuth, async (_req, res) => {
   try {
     const state = await store.loadState();
     const clock = getLagosClock();
+    const isSunday = clock.dayOfWeekIndex === 0;
+    if (isSunday) {
+      const needsPublish =
+        !state.messages.some((m) => m.dedupeKey === `sunday-bible-msg:${clock.dateKey}`) ||
+        state.users.some(
+          (u) =>
+            u.notificationsEnabled === true &&
+            !state.notifications.some((n) => n.dedupeKey === `sunday-bible:${u.id}:${clock.dateKey}`),
+        );
+      if (needsPublish) {
+        await store.mutate((draft) => {
+          publishSundayBiblePassageToGeneralClass(draft, clock);
+        });
+      }
+    }
     const passage = selectSundayBiblePassage(state, clock.dateKey);
     res.json({
-      isSunday: clock.dayOfWeekIndex === 0,
+      isSunday,
       dateKey: clock.dateKey,
       passage,
+      generalChannelId: 'chan-general',
     });
   } catch {
     res.status(500).json({ error: 'Unable to load Bible passage.' });
@@ -2609,6 +2677,106 @@ app.get('/api/notifications', requireAuth, async (req: AuthenticatedRequest, res
     });
   } catch {
     res.status(500).json({ error: 'Unable to load notifications.' });
+  }
+});
+
+// Lightweight background sync feed polled by Android BackgroundNotificationJobService
+// so General Class messages, UTME announcements, and Sunday Bible passages notify even when closed
+app.get('/api/notifications/background-feed', requireAuth, async (req: AuthenticatedRequest, res) => {
+  try {
+    const state = await store.loadState();
+    const clock = getLagosClock();
+    if (clock.dayOfWeekIndex === 0) {
+      const needsPublish =
+        !state.messages.some((m) => m.dedupeKey === `sunday-bible-msg:${clock.dateKey}`) ||
+        state.users.some(
+          (u) =>
+            u.notificationsEnabled === true &&
+            !state.notifications.some((n) => n.dedupeKey === `sunday-bible:${u.id}:${clock.dateKey}`),
+        );
+      if (needsPublish) {
+        await store.mutate((draft) => {
+          publishSundayBiblePassageToGeneralClass(draft, clock);
+        });
+      }
+    }
+
+    const latest = await store.loadState();
+    const userId = req.authUser!.id;
+    const sinceParam = typeof req.query.since === 'string' ? Date.parse(req.query.since) : 0;
+    const sinceMs = Number.isFinite(sinceParam) && sinceParam > 0 ? sinceParam : 0;
+
+    const unreadNotifications = latest.notifications
+      .filter(
+        (n) =>
+          (n.userId === 'all' || n.userId === userId) &&
+          !n.readByUserIds.includes(userId) &&
+          Date.parse(n.createdAt) >= sinceMs,
+      )
+      .slice(0, 20)
+      .map((n) => ({
+        id: n.id,
+        type: n.type,
+        title: n.title,
+        body: n.body,
+        createdAt: n.createdAt,
+      }));
+
+    const generalChannel =
+      latest.channels.find((c) => c.isGeneral || c.id === 'chan-general') ?? latest.channels[0];
+    const recentGeneralMessages = generalChannel
+      ? latest.messages
+          .filter(
+            (m) =>
+              m.channelId === generalChannel.id &&
+              m.userId !== userId &&
+              m.messageType !== 'system' &&
+              Date.parse(m.createdAt) >= Math.max(sinceMs, Date.now() - 24 * 60 * 60 * 1000),
+          )
+          .slice(-10)
+          .map((m) => ({
+            id: m.id,
+            authorName: m.authorName,
+            messageType: m.messageType ?? 'chat',
+            content: m.content.slice(0, 200),
+            createdAt: m.createdAt,
+          }))
+      : [];
+
+    const sundayPassage =
+      clock.dayOfWeekIndex === 0 ? selectSundayBiblePassage(latest, clock.dateKey) : null;
+
+    res.json({
+      serverNow: new Date().toISOString(),
+      isSunday: clock.dayOfWeekIndex === 0,
+      unreadNotifications,
+      recentGeneralMessages,
+      sundayPassage: sundayPassage
+        ? {
+            id: sundayPassage.id,
+            reference: sundayPassage.reference,
+            passageText: sundayPassage.passageText.slice(0, 180),
+          }
+        : null,
+    });
+  } catch {
+    res.status(500).json({ error: 'Unable to check background notifications.' });
+  }
+});
+
+app.get('/api/announcements', requireAuth, async (req, res) => {
+  try {
+    const categoryFilter =
+      typeof req.query.category === 'string' && req.query.category !== 'all'
+        ? req.query.category
+        : null;
+    const announcements = await store.listAnnouncements();
+    const filtered = categoryFilter
+      ? announcements.filter((a) => (a.category ?? 'academy') === categoryFilter)
+      : announcements;
+    res.json({ announcements: filtered });
+  } catch {
+    res.status(500).json({ error: 'Unable to load announcements.' });
   }
 });
 
@@ -4249,7 +4417,7 @@ app.delete('/api/admin/quizzes/:id', requireAuth, requireAdmin, async (req, res)
   }
 });
 
-// Community Moderation & Announcements (Preserved)
+// Community Moderation & Announcements (Preserved + UTME News Extensions)
 app.post('/api/admin/announcements', requireAuth, requireAdmin, async (req, res) => {
   const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
   const body = typeof req.body?.body === 'string' ? req.body.body.trim() : '';
@@ -4257,11 +4425,33 @@ app.post('/api/admin/announcements', requireAuth, requireAdmin, async (req, res)
     res.status(400).json({ error: 'Announcement title and message are required.' });
     return;
   }
+  const rawCat = String(req.body?.category ?? 'academy');
+  const category: AnnouncementCategory = ['jamb_news', 'exam_update', 'deadline', 'academy'].includes(
+    rawCat,
+  )
+    ? (rawCat as AnnouncementCategory)
+    : 'academy';
+  const isPinned = Boolean(req.body?.isPinned);
+  const isImportant = req.body?.isImportant === undefined ? true : Boolean(req.body.isImportant);
+  const sourceLabel =
+    typeof req.body?.sourceLabel === 'string' && req.body.sourceLabel.trim()
+      ? req.body.sourceLabel.trim()
+      : 'LiftOff Academy';
+  const effectiveDate =
+    typeof req.body?.effectiveDate === 'string' && req.body.effectiveDate.trim()
+      ? req.body.effectiveDate.trim()
+      : null;
+
   try {
     const announcement = await store.createAnnouncement({
       title,
       body,
       authorName: 'Administrator',
+      category,
+      isPinned,
+      isImportant,
+      sourceLabel,
+      effectiveDate,
     });
     res.status(201).json({ announcement });
   } catch {
@@ -4377,6 +4567,21 @@ app.get('/api/offline/bundle', requireAuth, async (req: AuthenticatedRequest, re
       }
     }
 
+    const revisionItems = (state.revisionItems ?? [])
+      .filter((r) => downloadSet.has(r.subjectId))
+      .map((r) => ({
+        ...r,
+        subjectName: subjectMap.get(r.subjectId) ?? r.subjectId,
+      }));
+    const announcements = [...state.announcements]
+      .sort((a, b) => {
+        const pinDiff = (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0);
+        return pinDiff !== 0 ? pinDiff : b.createdAt.localeCompare(a.createdAt);
+      })
+      .slice(0, 30);
+    const clock = getLagosClock();
+    const sundayPassage = selectSundayBiblePassage(state, clock.dateKey);
+
     res.json({
       downloadedAt: new Date().toISOString(),
       subjects: state.subjects.filter((s) => downloadSet.has(s.id)),
@@ -4385,6 +4590,10 @@ app.get('/api/offline/bundle', requireAuth, async (req: AuthenticatedRequest, re
       quizzes,
       offlinePracticeQuestions,
       topicMastery,
+      revisionItems,
+      flashcardProgress: state.flashcardProgressByUser?.[req.authUser!.id] ?? {},
+      announcements,
+      sundayPassage,
       prescribedNovel: state.prescribedNovel,
       novelProgress: state.novelProgressByUser[req.authUser!.id] ?? null,
       studyPlan: user && user.role === 'student' ? buildStudyPlan(state, user) : null,
@@ -4728,6 +4937,12 @@ app.post('/api/practice/submit', requireAuth, async (req: AuthenticatedRequest, 
           const isCorrect = selectedIndex === q.correctIndex;
           if (isCorrect) score += 1;
           outcomes.push({ questionId: q.id, selectedIndex, isCorrect });
+          const structured = formatStepByStepExplanation({
+            explanation: q.explanation,
+            questionText: q.questionText,
+            topic: q.syllabusTopicTitle ?? q.topic,
+            correctOptionLabel: `${String.fromCharCode(65 + q.correctIndex)}. ${q.options[q.correctIndex]}`,
+          });
           return {
             questionId: q.id,
             subjectId: q.subjectId,
@@ -4738,6 +4953,8 @@ app.post('/api/practice/submit', requireAuth, async (req: AuthenticatedRequest, 
             correctIndex: q.correctIndex,
             isCorrect,
             explanation: q.explanation,
+            stepByStepSteps: structured.steps,
+            conceptTip: structured.conceptTip,
           };
         });
 
@@ -4754,6 +4971,545 @@ app.post('/api/practice/submit', requireAuth, async (req: AuthenticatedRequest, 
     res.status(500).json({ error: 'Unable to grade practice session.' });
   }
 });
+
+// ==========================================
+// STEP-BY-STEP EXPLANATION BUILDER (AI + DETERMINISTIC FALLBACK)
+// ==========================================
+
+app.post('/api/learning/explain-step-by-step', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const questionText = typeof req.body?.questionText === 'string' ? req.body.questionText.trim() : '';
+  if (!questionText) {
+    res.status(400).json({ error: 'Question text is required.' });
+    return;
+  }
+  const subjectName =
+    typeof req.body?.subjectName === 'string' && req.body.subjectName.trim()
+      ? req.body.subjectName.trim()
+      : 'UTME Subject';
+  const topic = typeof req.body?.topic === 'string' ? req.body.topic.trim() : undefined;
+  const options = Array.isArray(req.body?.options)
+    ? req.body.options.map((o: unknown) => String(o)).slice(0, 4)
+    : undefined;
+  const correctIndex =
+    typeof req.body?.correctIndex === 'number' && Number.isInteger(req.body.correctIndex)
+      ? req.body.correctIndex
+      : undefined;
+  const selectedIndex =
+    typeof req.body?.selectedIndex === 'number' && Number.isInteger(req.body.selectedIndex)
+      ? req.body.selectedIndex
+      : null;
+  const existingExplanation =
+    typeof req.body?.explanation === 'string' ? req.body.explanation.trim() : '';
+
+  try {
+    const state = await store.loadState();
+    const aiAllowed = state.settings.aiTutorEnabled;
+
+    if (aiAllowed) {
+      const aiRes = await generateStepByStepBreakdown({
+        subjectName,
+        topic,
+        questionText,
+        options,
+        correctIndex,
+        selectedIndex,
+        existingExplanation,
+      });
+      if (aiRes.ok) {
+        res.json({
+          steps: aiRes.steps,
+          keyConcept: aiRes.keyConcept,
+          whyOtherOptionsFail: aiRes.whyOtherOptionsFail,
+          examTip: aiRes.examTip,
+          source: 'ai',
+        });
+        return;
+      }
+    }
+
+    const correctOptionLabel =
+      typeof correctIndex === 'number' && options?.[correctIndex]
+        ? `${String.fromCharCode(65 + correctIndex)}. ${options[correctIndex]}`
+        : undefined;
+    const structured = formatStepByStepExplanation({
+      explanation: existingExplanation,
+      questionText,
+      topic,
+      correctOptionLabel,
+    });
+    res.json({
+      steps: structured.steps,
+      keyConcept: existingExplanation || structured.conceptTip,
+      examTip: structured.conceptTip,
+      source: 'structured',
+    });
+  } catch {
+    res.status(500).json({ error: 'Unable to generate step-by-step explanation.' });
+  }
+});
+
+// ==========================================
+// QUICK REVISION CENTRE (FORMULAS, NOTES, FLASHCARDS)
+// ==========================================
+
+app.get('/api/revision', requireAuth, async (req: AuthenticatedRequest, res) => {
+  try {
+    const state = await store.loadState();
+    const user = state.users.find((u) => u.id === req.authUser!.id);
+    const isRestrictedStudent = Boolean(
+      user && user.role === 'student' && user.selectedSubjectIds.length === 4,
+    );
+    const allowedSet = isRestrictedStudent ? new Set(user!.selectedSubjectIds) : null;
+    const subjectMap = new Map(state.subjects.map((s) => [s.id, s.name]));
+
+    const items = (state.revisionItems ?? [])
+      .filter((item) => !allowedSet || allowedSet.has(item.subjectId))
+      .map((item) => ({
+        ...item,
+        subjectName: subjectMap.get(item.subjectId) ?? item.subjectId,
+      }));
+
+    const subjects = state.subjects.filter((s) => !allowedSet || allowedSet.has(s.id));
+    const flashcardProgress = state.flashcardProgressByUser?.[req.authUser!.id] ?? {};
+
+    res.setHeader('Cache-Control', 'private, max-age=20');
+    res.json({
+      items,
+      subjects,
+      flashcardProgress,
+    });
+  } catch {
+    res.status(500).json({ error: 'Unable to load Quick Revision Centre.' });
+  }
+});
+
+app.post('/api/revision/flashcards/:id/status', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const status = String(req.body?.status ?? '');
+  if (!['new', 'learning', 'mastered'].includes(status)) {
+    res.status(400).json({ error: 'Status must be new, learning, or mastered.' });
+    return;
+  }
+  try {
+    const record = await store.mutate((state) => {
+      const userId = req.authUser!.id;
+      if (!state.flashcardProgressByUser) {
+        state.flashcardProgressByUser = {};
+      }
+      if (!state.flashcardProgressByUser[userId]) {
+        state.flashcardProgressByUser[userId] = {};
+      }
+      const prev = state.flashcardProgressByUser[userId][req.params.id];
+      const next = {
+        itemId: req.params.id,
+        status: status as FlashcardMasteryStatus,
+        reviewCount: (prev?.reviewCount ?? 0) + 1,
+        updatedAt: new Date().toISOString(),
+      };
+      state.flashcardProgressByUser[userId][req.params.id] = next;
+      return next;
+    });
+    res.json({ progress: record });
+  } catch {
+    res.status(500).json({ error: 'Unable to save flashcard progress.' });
+  }
+});
+
+app.post('/api/admin/revision', requireAuth, requireAdmin, async (req, res) => {
+  const subjectId = typeof req.body?.subjectId === 'string' ? req.body.subjectId.trim() : '';
+  const type = String(req.body?.type ?? 'note') as RevisionItemType;
+  const topic = typeof req.body?.topic === 'string' ? req.body.topic.trim() : '';
+  const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+  const summary = typeof req.body?.summary === 'string' ? req.body.summary.trim() : '';
+
+  if (!subjectId || !['formula', 'note', 'flashcard'].includes(type) || !topic || !title || !summary) {
+    res.status(400).json({ error: 'Subject, type, topic, title, and summary are required.' });
+    return;
+  }
+
+  try {
+    const created = await store.mutate((state) => {
+      if (!state.revisionItems) state.revisionItems = [];
+      const item = {
+        id: crypto.randomUUID(),
+        subjectId,
+        type,
+        topic,
+        title,
+        summary,
+        formulaExpression:
+          typeof req.body?.formulaExpression === 'string' ? req.body.formulaExpression.trim() : undefined,
+        variablesNote:
+          typeof req.body?.variablesNote === 'string' ? req.body.variablesNote.trim() : undefined,
+        examTrap: typeof req.body?.examTrap === 'string' ? req.body.examTrap.trim() : undefined,
+        flashcardFront:
+          typeof req.body?.flashcardFront === 'string' ? req.body.flashcardFront.trim() : undefined,
+        flashcardBack:
+          typeof req.body?.flashcardBack === 'string' ? req.body.flashcardBack.trim() : undefined,
+        memoryHook: typeof req.body?.memoryHook === 'string' ? req.body.memoryHook.trim() : undefined,
+        difficulty: ['core', 'high_yield', 'tricky'].includes(String(req.body?.difficulty))
+          ? (req.body.difficulty as 'core' | 'high_yield' | 'tricky')
+          : 'high_yield',
+        createdAt: new Date().toISOString(),
+      };
+      state.revisionItems.unshift(item);
+      return item;
+    });
+    res.status(201).json({ item: created });
+  } catch {
+    res.status(500).json({ error: 'Unable to create revision item.' });
+  }
+});
+
+app.delete('/api/admin/revision/:id', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    await store.mutate((state) => {
+      if (!state.revisionItems) return;
+      state.revisionItems = state.revisionItems.filter((r) => r.id !== req.params.id);
+    });
+    res.json({ ok: true });
+  } catch {
+    res.status(500).json({ error: 'Unable to delete revision item.' });
+  }
+});
+
+// ==========================================
+// GENERAL CLASS ENGAGEMENT (BRAINSTORMING & Q&A BOARD)
+// ==========================================
+
+app.get('/api/community/engagement', requireAuth, async (req: AuthenticatedRequest, res) => {
+  try {
+    const clock = getLagosClock();
+    let state = await store.loadState();
+
+    // Ensure today's Mon-Sat General Class brainstorming session exists
+    if (clock.dayOfWeekIndex !== 0) {
+      const hasToday = (state.brainstormingSessions ?? []).some((b) => b.dateKey === clock.dateKey);
+      if (!hasToday) {
+        await store.mutate((draft) => {
+          if (!draft.brainstormingSessions) draft.brainstormingSessions = [];
+          if (!draft.brainstormingSessions.some((b) => b.dateKey === clock.dateKey)) {
+            const daySeed = Number(clock.dateKey.replace(/-/g, '')) || clock.dayOfWeekIndex;
+            draft.brainstormingSessions.unshift(
+              createBrainstormingSessionForDate(clock.dateKey, daySeed, clock.isoNow),
+            );
+            draft.brainstormingSessions = draft.brainstormingSessions.slice(0, 30);
+          }
+        });
+        state = await store.loadState();
+      }
+    }
+
+    const user = state.users.find((u) => u.id === req.authUser!.id);
+    const allowedSubjects =
+      user && user.role === 'student' && user.selectedSubjectIds.length === 4
+        ? state.subjects.filter((s) => user.selectedSubjectIds.includes(s.id))
+        : state.subjects.filter((s) => s.isEligibleUtme);
+
+    res.json({
+      dateKey: clock.dateKey,
+      isSunday: clock.dayOfWeekIndex === 0,
+      brainstormingSessions: (state.brainstormingSessions ?? []).slice(0, 12),
+      classQuestions: [...(state.classQuestions ?? [])].sort((a, b) =>
+        b.createdAt.localeCompare(a.createdAt),
+      ),
+      subjects: allowedSubjects,
+    });
+  } catch {
+    res.status(500).json({ error: 'Unable to load General Class discussions.' });
+  }
+});
+
+app.post('/api/community/brainstorming/:id/respond', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const content = typeof req.body?.content === 'string' ? req.body.content.trim() : '';
+  if (!content || content.length > 1500) {
+    res.status(400).json({ error: 'Response must be between 1 and 1500 characters.' });
+    return;
+  }
+  try {
+    const responseItem = await store.mutate((state) => {
+      const session = (state.brainstormingSessions ?? []).find((b) => b.id === req.params.id);
+      if (!session) throw new StoreError('Brainstorming session not found.', 404);
+      if (session.status === 'closed') {
+        throw new StoreError('This brainstorming session has been closed by the administrator.', 403);
+      }
+
+      const authUser = req.authUser!;
+      let authorName = 'LiftOff Administrator';
+      if (authUser.id !== 'env-admin') {
+        const profile = state.users.find((u) => u.id === authUser.id);
+        if (!profile) throw new StoreError('Account not found.', 404);
+        authorName =
+          profile.communityDisplayMode === 'first_name_only'
+            ? `${profile.fullName.split(/\s+/)[0]} (Candidate)`
+            : profile.fullName;
+      }
+
+      const entry = {
+        id: crypto.randomUUID(),
+        userId: authUser.id,
+        authorName,
+        authorRole: authUser.role,
+        content,
+        upvotes: [],
+        createdAt: new Date().toISOString(),
+      };
+      session.responses.unshift(entry);
+      return entry;
+    });
+    res.status(201).json({ response: responseItem });
+  } catch (err) {
+    if (err instanceof StoreError) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
+    res.status(500).json({ error: 'Unable to post brainstorming contribution.' });
+  }
+});
+
+app.post(
+  '/api/community/brainstorming/:id/upvote/:responseId',
+  requireAuth,
+  async (req: AuthenticatedRequest, res) => {
+    try {
+      const updated = await store.mutate((state) => {
+        const session = (state.brainstormingSessions ?? []).find((b) => b.id === req.params.id);
+        const resp = session?.responses.find((r) => r.id === req.params.responseId);
+        if (!resp) throw new StoreError('Response not found.', 404);
+        const uid = req.authUser!.id;
+        const idx = resp.upvotes.indexOf(uid);
+        if (idx >= 0) resp.upvotes.splice(idx, 1);
+        else resp.upvotes.push(uid);
+        return resp.upvotes;
+      });
+      res.json({ upvotes: updated });
+    } catch (err) {
+      if (err instanceof StoreError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      res.status(500).json({ error: 'Unable to update vote.' });
+    }
+  },
+);
+
+app.post('/api/admin/community/brainstorming', requireAuth, requireAdmin, async (req, res) => {
+  const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+  const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
+  const subjectId = typeof req.body?.subjectId === 'string' ? req.body.subjectId.trim() : 'subj-english';
+  if (!title || !prompt) {
+    res.status(400).json({ error: 'Session title and discussion prompt are required.' });
+    return;
+  }
+
+  try {
+    const clock = getLagosClock();
+    const session = await store.mutate((state) => {
+      if (!state.brainstormingSessions) state.brainstormingSessions = [];
+      const subj = state.subjects.find((s) => s.id === subjectId);
+      const subjectName = subj?.name ?? 'General UTME';
+      const guidancePoints = Array.isArray(req.body?.guidancePoints)
+        ? req.body.guidancePoints.map((x: unknown) => String(x).trim()).filter(Boolean)
+        : ['Explain the principle clearly before giving your example.', 'Discuss common exam traps politely.'];
+      const created = {
+        id: crypto.randomUUID(),
+        dateKey: clock.dateKey,
+        subjectId,
+        subjectName,
+        title,
+        prompt,
+        guidancePoints,
+        status: 'live' as const,
+        responses: [],
+        createdAt: new Date().toISOString(),
+      };
+      state.brainstormingSessions.unshift(created);
+      state.brainstormingSessions = state.brainstormingSessions.slice(0, 30);
+
+      const generalChannel =
+        state.channels.find((c) => c.isGeneral || c.id === 'chan-general') ?? state.channels[0];
+      if (generalChannel) {
+        state.messages.push({
+          id: crypto.randomUUID(),
+          channelId: generalChannel.id,
+          userId: 'system-brainstorm',
+          authorName: 'General Class Brainstorming',
+          authorRole: 'admin',
+          content: `Live Brainstorming (${subjectName}): ${title}\n\n${prompt}`,
+          isPinned: false,
+          messageType: 'system',
+          createdAt: created.createdAt,
+        });
+      }
+
+      pushNotification(state, {
+        userId: 'all',
+        type: 'announcement',
+        title: `Live Brainstorming: ${subjectName}`,
+        body: `${title} — Join classmates in General Class now.`,
+      });
+      return created;
+    });
+    res.status(201).json({ session });
+  } catch {
+    res.status(500).json({ error: 'Unable to publish brainstorming session.' });
+  }
+});
+
+app.post('/api/community/questions', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const subjectId = typeof req.body?.subjectId === 'string' ? req.body.subjectId.trim() : 'subj-english';
+  const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+  const body = typeof req.body?.body === 'string' ? req.body.body.trim() : '';
+  if (!title || !body || title.length > 180 || body.length > 2000) {
+    res.status(400).json({ error: 'Please provide a clear question title and details.' });
+    return;
+  }
+  try {
+    const question = await store.mutate((state) => {
+      if (!state.classQuestions) state.classQuestions = [];
+      const authUser = req.authUser!;
+      let authorName = 'LiftOff Administrator';
+      if (authUser.id !== 'env-admin') {
+        const profile = state.users.find((u) => u.id === authUser.id);
+        if (!profile) throw new StoreError('Account not found.', 404);
+        authorName =
+          profile.communityDisplayMode === 'first_name_only'
+            ? `${profile.fullName.split(/\s+/)[0]} (Candidate)`
+            : profile.fullName;
+      }
+      const subj = state.subjects.find((s) => s.id === subjectId);
+      const item = {
+        id: crypto.randomUUID(),
+        subjectId,
+        subjectName: subj?.name ?? 'General UTME',
+        authorId: authUser.id,
+        authorName,
+        title,
+        body,
+        answers: [],
+        isResolved: false,
+        createdAt: new Date().toISOString(),
+      };
+      state.classQuestions.unshift(item);
+      state.classQuestions = state.classQuestions.slice(0, 120);
+      return item;
+    });
+    res.status(201).json({ question });
+  } catch (err) {
+    if (err instanceof StoreError) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
+    res.status(500).json({ error: 'Unable to post question.' });
+  }
+});
+
+app.post('/api/community/questions/:id/answers', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const body = typeof req.body?.body === 'string' ? req.body.body.trim() : '';
+  if (!body || body.length > 2000) {
+    res.status(400).json({ error: 'Answer must be between 1 and 2000 characters.' });
+    return;
+  }
+  try {
+    const answer = await store.mutate((state) => {
+      const q = (state.classQuestions ?? []).find((item) => item.id === req.params.id);
+      if (!q) throw new StoreError('Question not found.', 404);
+      const authUser = req.authUser!;
+      let authorName = 'LiftOff Administrator';
+      if (authUser.id !== 'env-admin') {
+        const profile = state.users.find((u) => u.id === authUser.id);
+        if (!profile) throw new StoreError('Account not found.', 404);
+        authorName =
+          profile.communityDisplayMode === 'first_name_only'
+            ? `${profile.fullName.split(/\s+/)[0]} (Candidate)`
+            : profile.fullName;
+      }
+      const ans = {
+        id: crypto.randomUUID(),
+        userId: authUser.id,
+        authorName,
+        authorRole: authUser.role,
+        body,
+        upvotes: [],
+        isAccepted: authUser.role === 'admin',
+        createdAt: new Date().toISOString(),
+      };
+      q.answers.push(ans);
+      if (authUser.role === 'admin') {
+        q.isResolved = true;
+      }
+      if (q.authorId !== authUser.id && q.authorId !== 'env-admin') {
+        pushNotification(state, {
+          userId: q.authorId,
+          type: 'announcement',
+          title: `New Answer to "${q.title.slice(0, 48)}"`,
+          body: `${authorName} replied in General Class Q&A.`,
+        });
+      }
+      return ans;
+    });
+    res.status(201).json({ answer });
+  } catch (err) {
+    if (err instanceof StoreError) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
+    res.status(500).json({ error: 'Unable to submit answer.' });
+  }
+});
+
+app.post(
+  '/api/community/questions/:id/accept/:answerId',
+  requireAuth,
+  async (req: AuthenticatedRequest, res) => {
+    try {
+      const updated = await store.mutate((state) => {
+        const q = (state.classQuestions ?? []).find((item) => item.id === req.params.id);
+        if (!q) throw new StoreError('Question not found.', 404);
+        if (q.authorId !== req.authUser!.id && req.authUser!.role !== 'admin') {
+          throw new StoreError('Only the question author or administrator can accept an answer.', 403);
+        }
+        for (const a of q.answers) {
+          a.isAccepted = a.id === req.params.answerId ? !a.isAccepted : false;
+        }
+        q.isResolved = q.answers.some((a) => a.isAccepted);
+        return q;
+      });
+      res.json({ question: updated });
+    } catch (err) {
+      if (err instanceof StoreError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      res.status(500).json({ error: 'Unable to update accepted answer.' });
+    }
+  },
+);
+
+app.post(
+  '/api/community/questions/:id/answers/:answerId/upvote',
+  requireAuth,
+  async (req: AuthenticatedRequest, res) => {
+    try {
+      const upvotes = await store.mutate((state) => {
+        const q = (state.classQuestions ?? []).find((item) => item.id === req.params.id);
+        const ans = q?.answers.find((a) => a.id === req.params.answerId);
+        if (!ans) throw new StoreError('Answer not found.', 404);
+        const uid = req.authUser!.id;
+        const idx = ans.upvotes.indexOf(uid);
+        if (idx >= 0) ans.upvotes.splice(idx, 1);
+        else ans.upvotes.push(uid);
+        return ans.upvotes;
+      });
+      res.json({ upvotes });
+    } catch (err) {
+      if (err instanceof StoreError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      res.status(500).json({ error: 'Unable to update vote.' });
+    }
+  },
+);
 
 // ==========================================
 // 2027 PRESCRIBED NOVEL READER & ADMIN IMPORTER (WOUNDS TO WINGS)

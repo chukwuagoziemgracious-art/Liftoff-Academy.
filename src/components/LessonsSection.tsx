@@ -30,6 +30,7 @@ import {
   queueOfflineAction,
   toggleBookmarkedLessonId,
 } from '../lib/offlineDb';
+import { StepByStepExplanation } from './StepByStepExplanation';
 import type { Lesson, Subject, SyllabusTopic } from '../types/app';
 
 interface TopicMasteryMap {
@@ -1142,13 +1143,24 @@ export function LessonsSection({
                       )}
 
                       {answerRevealed && (
-                        <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-xs sm:text-sm text-slate-700 leading-relaxed">
-                          <strong
-                            className={isCorrectChoice ? 'text-emerald-700' : 'text-rose-700'}
-                          >
-                            {isCorrectChoice ? 'Correct: ' : 'Worked Explanation: '}
-                          </strong>
-                          {renderInlineFormatting(check.explanation)}
+                        <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-xs sm:text-sm text-slate-700 leading-relaxed space-y-2">
+                          <div>
+                            <strong
+                              className={isCorrectChoice ? 'text-emerald-700' : 'text-rose-700'}
+                            >
+                              {isCorrectChoice ? 'Correct: ' : 'Worked Explanation: '}
+                            </strong>
+                            {renderInlineFormatting(check.explanation)}
+                          </div>
+                          <StepByStepExplanation
+                            subjectName={currentSubject?.name}
+                            topic={activeLesson.topic}
+                            questionText={check.questionText}
+                            options={check.options}
+                            correctIndex={check.correctIndex}
+                            selectedIndex={chosen ?? null}
+                            explanation={check.explanation}
+                          />
                         </div>
                       )}
                     </div>

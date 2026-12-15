@@ -96,12 +96,14 @@ interface StudentDashboardProps {
       | 'home'
       | 'planner'
       | 'lessons'
+      | 'revision'
       | 'novel'
       | 'tutor'
       | 'tutorials'
       | 'quizzes'
       | 'mock'
       | 'community'
+      | 'announcements'
       | 'notifications',
   ) => void;
   onUnreadCountChange?: (count: number) => void;
@@ -332,7 +334,10 @@ export function StudentDashboard({
   if (data.isSunday && user.role === 'student') {
     return (
       <div className="space-y-6">
-        <SundayReflectionView initialPassage={data.sundayPassage} />
+        <SundayReflectionView
+          initialPassage={data.sundayPassage}
+          onOpenGeneralClass={() => onNavigateTab('community')}
+        />
       </div>
     );
   }
@@ -400,6 +405,13 @@ export function StudentDashboard({
               className="min-h-[42px] px-4 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0"
             >
               Take CBT Drill
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigateTab('revision')}
+              className="min-h-[42px] px-4 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0"
+            >
+              Quick Revision
             </button>
             <button
               type="button"
@@ -1322,33 +1334,47 @@ export function StudentDashboard({
           </section>
 
           <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Megaphone className="w-4 h-4 text-emerald-600" />
                 <h2 className="font-display text-base font-bold text-slate-900">
-                  Community Updates
+                  UTME News &amp; Updates
                 </h2>
               </div>
-              <button
-                type="button"
-                onClick={() => onNavigateTab('community')}
-                className="text-xs font-semibold text-emerald-700 hover:text-emerald-800 flex items-center gap-1"
-              >
-                <Users className="w-3.5 h-3.5" />
-                <span>Open Chat</span>
-              </button>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('announcements')}
+                  className="text-xs font-semibold text-emerald-700 hover:text-emerald-800"
+                >
+                  All Updates →
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('community')}
+                  className="text-xs font-semibold text-slate-600 hover:text-slate-900 flex items-center gap-1"
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  <span>Class</span>
+                </button>
+              </div>
             </div>
 
             {data.announcements.length === 0 ? (
               <p className="text-sm text-slate-500">No new announcements right now.</p>
             ) : (
               <div className="space-y-3 divide-y divide-slate-100">
-                {data.announcements.map((ann) => (
+                {data.announcements.slice(0, 3).map((ann) => (
                   <div key={ann.id} className="pt-3 first:pt-0 space-y-1">
-                    <div className="font-medium text-sm text-slate-900">{ann.title}</div>
-                    <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">{ann.body}</p>
+                    <div className="font-medium text-sm text-slate-900">
+                      {ann.isPinned ? '📌 ' : ''}
+                      {ann.title}
+                    </div>
+                    <p className="text-xs sm:text-sm text-slate-600 leading-relaxed line-clamp-2">
+                      {ann.body}
+                    </p>
                     <div className="text-xs text-slate-400">
-                      {ann.authorName} · {new Date(ann.createdAt).toLocaleDateString()}
+                      {ann.sourceLabel || ann.authorName} · {new Date(ann.createdAt).toLocaleDateString()}
                     </div>
                   </div>
                 ))}

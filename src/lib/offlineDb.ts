@@ -1,5 +1,8 @@
 import { apiRequest } from './api';
 import type {
+  Announcement,
+  BiblePassage,
+  FlashcardProgressRecord,
   LearningAnalyticsSummary,
   Lesson,
   NovelReaderProgress,
@@ -7,6 +10,7 @@ import type {
   PrescribedNovel,
   Quiz,
   QuizQuestionPublic,
+  RevisionItem,
   StudyPlan,
   SubjectSummary,
   SyllabusTopic,
@@ -43,6 +47,10 @@ export interface OfflineBundlePayload {
   quizzes: OfflineQuizBundle[];
   offlinePracticeQuestions: OfflinePracticeItem[];
   topicMastery?: Record<string, { attempts: number; correct: number; accuracy: number }>;
+  revisionItems?: RevisionItem[];
+  flashcardProgress?: Record<string, FlashcardProgressRecord>;
+  announcements?: Announcement[];
+  sundayPassage?: BiblePassage | null;
   prescribedNovel: PrescribedNovel;
   novelProgress?: NovelReaderProgress | null;
   studyPlan: StudyPlan | null;
@@ -141,6 +149,19 @@ export async function downloadOfflineBundle(subjectIds?: string[]): Promise<Offl
       await saveLocalNovelProgress(payload.novelProgress);
     }
   }
+  if (payload.revisionItems && payload.revisionItems.length > 0) {
+    await saveCachedRevisionData({
+      items: payload.revisionItems,
+      subjects: payload.subjects,
+      flashcardProgress: payload.flashcardProgress ?? {},
+    });
+  }
+  if (payload.announcements && payload.announcements.length > 0) {
+    await saveCachedAnnouncements(payload.announcements);
+  }
+  if (payload.sundayPassage) {
+    await saveCachedSundayPassage(payload.sundayPassage);
+  }
   return payload;
 }
 
@@ -207,6 +228,37 @@ export async function saveCachedDashboard<T>(data: T): Promise<void> {
 
 export async function getCachedDashboard<T>(): Promise<T | null> {
   return kvGet<T>('cached_student_dashboard');
+}
+
+export interface CachedRevisionPayload {
+  items: RevisionItem[];
+  subjects: SubjectSummary[];
+  flashcardProgress: Record<string, FlashcardProgressRecord>;
+}
+
+export async function saveCachedRevisionData(data: CachedRevisionPayload): Promise<void> {
+  await kvSet<CachedRevisionPayload>('cached_quick_revision', data);
+}
+
+export async function getCachedRevisionData(): Promise<CachedRevisionPayload | null> {
+  return kvGet<CachedRevisionPayload>('cached_quick_revision');
+}
+
+export async function saveCachedAnnouncements(list: Announcement[]): Promise<void> {
+  await kvSet<Announcement[]>('cached_utme_announcements', list);
+}
+
+export async function getCachedAnnouncements(): Promise<Announcement[] | null> {
+  return kvGet<Announcement[]>('cached_utme_announcements');
+}
+
+export async function saveCachedSundayPassage(passage: BiblePassage | null): Promise<void> {
+  if (!passage) return;
+  await kvSet<BiblePassage>('cached_sunday_passage', passage);
+}
+
+export async function getCachedSundayPassage(): Promise<BiblePassage | null> {
+  return kvGet<BiblePassage>('cached_sunday_passage');
 }
 
 export async function getBookmarkedLessonIds(): Promise<string[]> {

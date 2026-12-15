@@ -1,32 +1,52 @@
-import { useEffect, useState } from 'react';
-import { BookHeart, Sun } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { BookHeart, MessageSquare, RefreshCw, Sun } from 'lucide-react';
 import { apiRequest } from '../lib/api';
+import { getCachedSundayPassage, saveCachedSundayPassage } from '../lib/offlineDb';
 import type { BiblePassage } from '../types/app';
 
 interface SundayReflectionViewProps {
   initialPassage?: BiblePassage | null;
+  onOpenGeneralClass?: () => void;
 }
 
-export function SundayReflectionView({ initialPassage = null }: SundayReflectionViewProps) {
+export function SundayReflectionView({
+  initialPassage = null,
+  onOpenGeneralClass,
+}: SundayReflectionViewProps) {
   const [passage, setPassage] = useState<BiblePassage | null>(initialPassage);
   const [dateKey, setDateKey] = useState<string>('');
   const [loading, setLoading] = useState(!initialPassage);
+  const [offlineFallback, setOfflineFallback] = useState(false);
+
+  const loadPassage = useCallback(async () => {
+    setLoading((prev) => prev && !passage);
+    const cached = await getCachedSundayPassage();
+    if (!passage && cached) {
+      setPassage(cached);
+      setLoading(false);
+    }
+
+    try {
+      const res = await apiRequest<{ dateKey: string; passage: BiblePassage | null }>(
+        '/api/sunday/passage',
+      );
+      setDateKey(res.dateKey);
+      if (res.passage) {
+        setPassage(res.passage);
+        setOfflineFallback(false);
+        await saveCachedSundayPassage(res.passage);
+      }
+    } catch {
+      if (cached || passage) {
+        setOfflineFallback(true);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [passage]);
 
   useEffect(() => {
-    let active = true;
-    apiRequest<{ dateKey: string; passage: BiblePassage | null }>('/api/sunday/passage')
-      .then((res) => {
-        if (!active) return;
-        setDateKey(res.dateKey);
-        if (res.passage) setPassage(res.passage);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
+    void loadPassage();
   }, []);
 
   if (loading) {
@@ -51,11 +71,18 @@ export function SundayReflectionView({ initialPassage = null }: SundayReflection
       </section>
 
       <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 space-y-5">
-        <div className="flex items-center gap-2.5 text-emerald-700">
-          <BookHeart className="w-5 h-5" />
-          <span className="text-xs font-semibold uppercase tracking-wider">
-            Sunday Bible Passage
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-emerald-700">
+            <BookHeart className="w-5 h-5" />
+            <span className="text-xs font-semibold uppercase tracking-wider">
+              Sunday Bible Passage (General Class)
+            </span>
+          </div>
+          {offlineFallback && (
+            <span className="rounded-lg bg-amber-50 border border-amber-200 px-2.5 py-1 text-[11px] font-semibold text-amber-900">
+              Saved Offline Copy
+            </span>
+          )}
         </div>
 
         {passage ? (
@@ -76,12 +103,33 @@ export function SundayReflectionView({ initialPassage = null }: SundayReflection
                 </p>
               </div>
             )}
+            {onOpenGeneralClass && (
+              <div className="pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={onOpenGeneralClass}
+                  className="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-2"
+                >
+                  <MessageSquare className="w-4 h-4" />
+                  <span>Discuss Reflection in General Class</span>
+                </button>
+              </div>
+            )}
           </>
         ) : (
-          <p className="text-sm text-slate-600">
-            No Sunday Bible passage has been published yet. Check back soon or enjoy a peaceful
-            Sunday rest.
-          </p>
+          <div className="space-y-3">
+            <p className="text-sm text-slate-600">
+              Unable to reach the server for today’s Sunday Bible passage right now.
+            </p>
+            <button
+              type="button"
+              onClick={() => void loadPassage()}
+              className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800 inline-flex items-center gap-2"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Retry Loading Passage</span>
+            </button>
+          </div>
         )}
       </section>
     </div>

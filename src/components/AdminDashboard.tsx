@@ -29,6 +29,7 @@ import type {
   AdminAnalyticsCohortSummary,
   AdminSystemHealth,
   Announcement,
+  AnnouncementCategory,
   BiblePassage,
   CooperativeTutorialSession,
   DailyAssignment,
@@ -245,10 +246,18 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
   const [notifTitle, setNotifTitle] = useState('');
   const [notifBody, setNotifBody] = useState('');
 
-  // Announcements
+  // Announcements & General Class Brainstorming
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [annTitle, setAnnTitle] = useState('');
   const [annBody, setAnnBody] = useState('');
+  const [annCategory, setAnnCategory] = useState<AnnouncementCategory>('jamb_news');
+  const [annSourceLabel, setAnnSourceLabel] = useState('JAMB Official / LiftOff Academy');
+  const [annEffectiveDate, setAnnEffectiveDate] = useState('');
+  const [annIsPinned, setAnnIsPinned] = useState(false);
+  const [annIsImportant, setAnnIsImportant] = useState(true);
+  const [bsSubjectId, setBsSubjectId] = useState('subj-english');
+  const [bsTitle, setBsTitle] = useState('');
+  const [bsPrompt, setBsPrompt] = useState('');
 
   // WhatsApp, Exam Date, AI & Mock Settings
   const [waGroupLink, setWaGroupLink] = useState('');
@@ -948,14 +957,43 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
     try {
       await apiRequest('/api/admin/announcements', {
         method: 'POST',
-        body: { title: annTitle, body: annBody },
+        body: {
+          title: annTitle,
+          body: annBody,
+          category: annCategory,
+          sourceLabel: annSourceLabel.trim() || undefined,
+          effectiveDate: annEffectiveDate.trim() || undefined,
+          isPinned: annIsPinned,
+          isImportant: annIsImportant,
+        },
       });
       setAnnTitle('');
       setAnnBody('');
+      setAnnEffectiveDate('');
+      setAnnIsPinned(false);
       await loadAll();
-      notify('Announcement posted to student dashboards.');
+      notify('UTME announcement published and sent to eligible student notifications.');
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Unable to post announcement.');
+    }
+  }
+
+  async function handlePublishBrainstormingSession(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      await apiRequest('/api/admin/community/brainstorming', {
+        method: 'POST',
+        body: {
+          subjectId: bsSubjectId,
+          title: bsTitle,
+          prompt: bsPrompt,
+        },
+      });
+      setBsTitle('');
+      setBsPrompt('');
+      notify('Brainstorming prompt published to General Class and student notifications.');
+    } catch (err) {
+      setErrorMsg(err instanceof ApiError ? err.message : 'Unable to publish brainstorming session.');
     }
   }
 
@@ -2360,6 +2398,61 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                     </div>
                   )}
                 </div>
+
+                <form
+                  onSubmit={handlePublishBrainstormingSession}
+                  className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-display text-base font-bold text-slate-900">
+                      Publish General Class Brainstorming
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={onOpenCommunity}
+                      className="text-xs font-semibold text-emerald-700 hover:underline"
+                    >
+                      Open Class →
+                    </button>
+                  </div>
+                  <p className="text-xs text-slate-600">
+                    Launch an academic discussion prompt in General Class (in addition to the
+                    12:00 PM WAT Mon–Sat schedule).
+                  </p>
+                  <select
+                    value={bsSubjectId}
+                    onChange={(e) => setBsSubjectId(e.target.value)}
+                    className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
+                  >
+                    {catalogSubjects.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    required
+                    value={bsTitle}
+                    onChange={(e) => setBsTitle(e.target.value)}
+                    placeholder="Brainstorming title (e.g. Projectile Angle Trap)"
+                    className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 text-sm"
+                  />
+                  <textarea
+                    required
+                    rows={3}
+                    value={bsPrompt}
+                    onChange={(e) => setBsPrompt(e.target.value)}
+                    placeholder="Write the problem or debate question for students..."
+                    className="w-full p-3 rounded-xl border border-slate-300 text-sm"
+                  />
+                  <button
+                    type="submit"
+                    className="w-full min-h-[42px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                  >
+                    Publish Brainstorming Prompt
+                  </button>
+                </form>
               </div>
 
               <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
@@ -3626,19 +3719,29 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
             </div>
           )}
 
-          {/* ANNOUNCEMENTS (PRESERVED) */}
+          {/* UTME ANNOUNCEMENTS & OFFICIAL UPDATES */}
           {tab === 'announcements' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
               <form
                 onSubmit={handlePostAnnouncement}
-                className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4"
+                className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-3.5"
               >
                 <div className="flex items-center gap-2">
                   <Megaphone className="w-5 h-5 text-emerald-600" />
                   <h2 className="font-display text-lg font-bold text-slate-900">
-                    Post Announcement
+                    Post UTME News / Announcement
                   </h2>
                 </div>
+                <select
+                  value={annCategory}
+                  onChange={(e) => setAnnCategory(e.target.value as AnnouncementCategory)}
+                  className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-sm"
+                >
+                  <option value="jamb_news">JAMB / UTME News</option>
+                  <option value="exam_update">Examination Update</option>
+                  <option value="deadline">Deadlines &amp; Prescribed Texts</option>
+                  <option value="academy">Academy Notice</option>
+                </select>
                 <input
                   type="text"
                   required
@@ -3646,6 +3749,20 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                   onChange={(e) => setAnnTitle(e.target.value)}
                   placeholder="Announcement headline"
                   className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 text-sm"
+                />
+                <input
+                  type="text"
+                  value={annSourceLabel}
+                  onChange={(e) => setAnnSourceLabel(e.target.value)}
+                  placeholder="Source label (e.g. JAMB Official IBASS)"
+                  className="w-full min-h-[42px] px-3.5 rounded-xl border border-slate-300 text-sm"
+                />
+                <input
+                  type="date"
+                  value={annEffectiveDate}
+                  onChange={(e) => setAnnEffectiveDate(e.target.value)}
+                  aria-label="Effective or deadline date"
+                  className="w-full min-h-[42px] px-3.5 rounded-xl border border-slate-300 text-sm"
                 />
                 <textarea
                   required
@@ -3655,6 +3772,26 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                   placeholder="Write update for all students..."
                   className="w-full p-3.5 rounded-xl border border-slate-300 text-sm"
                 />
+                <div className="flex flex-wrap gap-4 text-xs text-slate-700">
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={annIsPinned}
+                      onChange={(e) => setAnnIsPinned(e.target.checked)}
+                      className="rounded border-slate-300"
+                    />
+                    <span>Pin to top of UTME Updates</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={annIsImportant}
+                      onChange={(e) => setAnnIsImportant(e.target.checked)}
+                      className="rounded border-slate-300"
+                    />
+                    <span>Send push notification alert</span>
+                  </label>
+                </div>
                 <button
                   type="submit"
                   className="w-full min-h-[46px] rounded-xl bg-slate-900 text-white text-sm font-semibold"
@@ -3665,16 +3802,28 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
 
               <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
                 <h2 className="font-display text-lg font-bold text-slate-900">
-                  Active Announcements
+                  Active Announcements ({announcements.length})
                 </h2>
                 <div className="divide-y divide-slate-100">
                   {announcements.map((a) => (
                     <div key={a.id} className="py-3.5 flex items-start justify-between gap-4">
                       <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+                          <span className="rounded bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-emerald-800 uppercase">
+                            {(a.category ?? 'academy').replace('_', ' ')}
+                          </span>
+                          {a.isPinned && (
+                            <span className="rounded bg-amber-50 border border-amber-200 px-2 py-0.5 text-amber-800">
+                              Pinned
+                            </span>
+                          )}
+                          {a.sourceLabel && <span className="text-slate-500">{a.sourceLabel}</span>}
+                        </div>
                         <div className="font-medium text-sm text-slate-900">{a.title}</div>
                         <p className="text-xs sm:text-sm text-slate-600">{a.body}</p>
                         <div className="text-xs text-slate-400">
                           {new Date(a.createdAt).toLocaleString()}
+                          {a.effectiveDate ? ` · Effective: ${a.effectiveDate}` : ''}
                         </div>
                       </div>
                       <button

@@ -5,7 +5,7 @@ import type { UserProfile } from '../types/app';
 const NATIVE_SESSION_KEY = 'liftoff_native_session_token';
 const CACHED_USER_KEY = 'liftoff_cached_user_profile_v1';
 const API_CACHE_PREFIX = 'liftoff_api_cache_v1:';
-const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
+const DEFAULT_REQUEST_TIMEOUT_MS = 20_000;
 
 let memorySessionToken: string | null = null;
 let onSessionExpiredHandler: ((message: string) => void) | null = null;
@@ -254,57 +254,73 @@ export async function apiRequest<T>(
       headers.Authorization = `Bearer ${authToken}`;
     }
 
-    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
-    const timeoutId =
-      controller && timeoutMs > 0
-        ? setTimeout(() => {
-            controller.abort();
-          }, timeoutMs)
-        : null;
+    const executeOnce = async (): Promise<T> => {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+      const timeoutId =
+        controller && timeoutMs > 0
+          ? setTimeout(() => {
+              controller.abort();
+            }, timeoutMs)
+          : null;
 
-    let res: Response;
+      let res: Response;
+      try {
+        res = await fetch(resolveApiUrl(path), {
+          method,
+          headers,
+          credentials: Capacitor.isNativePlatform() ? 'omit' : 'include',
+          body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+          signal: controller?.signal,
+        });
+      } catch (err) {
+        const isAbort = err instanceof Error && err.name === 'AbortError';
+        throw new ApiError(
+          isAbort
+            ? 'The server is taking too long to respond. Please check your connection and try again.'
+            : 'You appear to be offline or unable to reach the LiftOff server.',
+          0,
+          true,
+        );
+      } finally {
+        if (timeoutId) clearTimeout(timeoutId);
+      }
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const message =
+          typeof data?.error === 'string' ? data.error : 'Request failed. Please try again.';
+        if (
+          res.status === 401 &&
+          !options.skipExpiredHandler &&
+          authToken &&
+          authToken === memorySessionToken
+        ) {
+          setSessionToken(null);
+          void saveCachedUserProfile(null);
+          onSessionExpiredHandler?.(message);
+        }
+        if (res.status === 403 && data?.code === 'ACCESS_EXPIRED' && !options.skipExpiredHandler) {
+          onAccessExpiredHandler?.(message);
+        }
+        throw new ApiError(message, res.status, false);
+      }
+      return data as T;
+    };
+
     try {
-      res = await fetch(resolveApiUrl(path), {
-        method,
-        headers,
-        credentials: Capacitor.isNativePlatform() ? 'omit' : 'include',
-        body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-        signal: controller?.signal,
-      });
+      return await executeOnce();
     } catch (err) {
-      const isAbort = err instanceof Error && err.name === 'AbortError';
-      throw new ApiError(
-        isAbort
-          ? 'The server is taking too long to respond. Please check your connection and try again.'
-          : 'You appear to be offline or unable to reach the LiftOff server.',
-        0,
-        true,
-      );
-    } finally {
-      if (timeoutId) clearTimeout(timeoutId);
+      const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+      const transientGet =
+        method === 'GET' &&
+        isOnline &&
+        err instanceof ApiError &&
+        (err.isOffline || err.status === 502 || err.status === 503 || err.status === 504);
+      if (!transientGet) throw err;
+      await new Promise((r) => setTimeout(r, 550));
+      return executeOnce();
     }
-
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      const message =
-        typeof data?.error === 'string' ? data.error : 'Request failed. Please try again.';
-      if (
-        res.status === 401 &&
-        !options.skipExpiredHandler &&
-        authToken &&
-        authToken === memorySessionToken
-      ) {
-        setSessionToken(null);
-        void saveCachedUserProfile(null);
-        onSessionExpiredHandler?.(message);
-      }
-      if (res.status === 403 && data?.code === 'ACCESS_EXPIRED' && !options.skipExpiredHandler) {
-        onAccessExpiredHandler?.(message);
-      }
-      throw new ApiError(message, res.status, false);
-    }
-    return data as T;
   };
 
   if (!dedupeKey) {

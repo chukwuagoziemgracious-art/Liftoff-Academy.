@@ -28,6 +28,12 @@ interface LiftoffNotificationsPlugin {
     channelId?: string;
   }): Promise<{ shown: boolean }>;
   syncSundayBibleReminder(options: { enabled: boolean }): Promise<{ enabled: boolean }>;
+  configureBackgroundSync(options: {
+    baseUrl: string;
+    token: string;
+    enabled: boolean;
+  }): Promise<{ configured: boolean }>;
+  clearBackgroundSync(): Promise<void>;
 }
 
 const LiftoffNotifications = registerPlugin<LiftoffNotificationsPlugin>('LiftoffNotifications');
@@ -126,7 +132,7 @@ export async function showAppLocalNotification(params: {
   id?: number;
   title: string;
   body: string;
-  channelId?: 'liftoff_general' | 'liftoff_sunday_bible';
+  channelId?: 'liftoff_general' | 'liftoff_announcements' | 'liftoff_sunday_bible';
 }): Promise<boolean> {
   if (isAndroidNativeNotifications()) {
     try {
@@ -157,6 +163,28 @@ export async function syncSundayReminderSchedule(enabled: boolean): Promise<void
   if (!isAndroidNativeNotifications()) return;
   try {
     await LiftoffNotifications.syncSundayBibleReminder({ enabled });
+  } catch {
+    // Non-blocking native sync
+  }
+}
+
+export async function syncBackgroundNotificationConfig(params: {
+  baseUrl: string;
+  token: string;
+  enabled: boolean;
+}): Promise<void> {
+  if (!isAndroidNativeNotifications()) return;
+  try {
+    await LiftoffNotifications.configureBackgroundSync(params);
+  } catch {
+    // Non-blocking native sync
+  }
+}
+
+export async function clearBackgroundNotificationConfig(): Promise<void> {
+  if (!isAndroidNativeNotifications()) return;
+  try {
+    await LiftoffNotifications.clearBackgroundSync();
   } catch {
     // Non-blocking native sync
   }
@@ -199,10 +227,15 @@ export async function dispatchUnreadNotificationsToDevice(
   for (const notif of notifications.slice(0, 5)) {
     if (notif.isRead || alreadyShown.has(notif.id)) continue;
     const isSundayBible = /Sunday Bible Passage/i.test(notif.title);
+    const channelId = isSundayBible
+      ? 'liftoff_sunday_bible'
+      : notif.type === 'announcement'
+        ? 'liftoff_announcements'
+        : 'liftoff_general';
     const shown = await showAppLocalNotification({
       title: notif.title,
       body: notif.body,
-      channelId: isSundayBible ? 'liftoff_sunday_bible' : 'liftoff_general',
+      channelId,
     });
     if (shown) {
       newlyShown.push(notif.id);

@@ -3,6 +3,7 @@ import { Award, CheckCircle2, Clock, CloudOff, Lock, PlayCircle, RefreshCw, Trop
 import { apiRequest, ApiError } from '../lib/api';
 import { clearMockDraft, getMockDraft, saveMockDraft } from '../lib/offlineDb';
 import { LeaderboardCardGenerator } from './LeaderboardCardGenerator';
+import { StepByStepExplanation } from './StepByStepExplanation';
 import type { MockExamStatus, WeeklyLeaderboard } from '../types/app';
 
 export function MockExamSection() {
@@ -561,7 +562,16 @@ export function MockExamSection() {
                               {String.fromCharCode(65 + rq.correctIndex)}. {rq.options[rq.correctIndex]}
                             </strong>
                           </div>
-                          <div className="text-slate-600">{rq.explanation}</div>
+                          <StepByStepExplanation
+                            subjectName={rq.subjectName}
+                            questionText={rq.questionText}
+                            options={rq.options}
+                            correctIndex={rq.correctIndex}
+                            selectedIndex={rq.selectedIndex}
+                            explanation={rq.explanation}
+                            initialSteps={rq.stepByStepSteps}
+                            initialConceptTip={rq.conceptTip}
+                          />
                         </div>
                       );
                     })}

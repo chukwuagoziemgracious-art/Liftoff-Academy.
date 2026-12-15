@@ -39,7 +39,16 @@ import {
   buildCompleteSyllabusLessons,
   upgradeMockQuestionExplanation,
 } from './syllabus-lessons.ts';
-import type { AppReleaseRecord, MockQuestionVerificationStatus } from '../src/types/app.ts';
+import {
+  createBrainstormingSessionForDate,
+  getDefaultRevisionItems,
+  getDefaultUtmeAnnouncements,
+} from './revision-seed.ts';
+import type {
+  AnnouncementCategory,
+  AppReleaseRecord,
+  MockQuestionVerificationStatus,
+} from '../src/types/app.ts';
 
 export class StoreError extends Error {
   status: number;
@@ -450,7 +459,42 @@ export class LiftOffStore {
         return existing;
       })(),
       notifications: raw.notifications ?? [],
-      announcements: raw.announcements ?? defaults.announcements,
+      announcements: (() => {
+        const existing = Array.isArray(raw.announcements) ? raw.announcements : [];
+        const utmeDefaults = getDefaultUtmeAnnouncements();
+        if (existing.length === 0) return utmeDefaults;
+        const normalizedExisting = existing.map((a) => ({
+          ...a,
+          category: a.category ?? 'academy',
+          isPinned: Boolean(a.isPinned),
+          isImportant: a.isImportant ?? true,
+          sourceLabel: a.sourceLabel || 'LiftOff Academy',
+          effectiveDate: a.effectiveDate ?? null,
+        }));
+        const existingIds = new Set(normalizedExisting.map((a) => a.id));
+        const missingUtme = utmeDefaults.filter(
+          (a) => a.id !== 'ann-1' && !existingIds.has(a.id),
+        );
+        return existing.length <= 1 ? [...normalizedExisting, ...missingUtme] : normalizedExisting;
+      })(),
+      revisionItems: (() => {
+        const seedRev = getDefaultRevisionItems();
+        const existing = Array.isArray(raw.revisionItems) ? raw.revisionItems : [];
+        if (existing.length === 0) return seedRev;
+        const existingIds = new Set(existing.map((r) => r.id));
+        return [...existing, ...seedRev.filter((r) => !existingIds.has(r.id))];
+      })(),
+      flashcardProgressByUser:
+        raw.flashcardProgressByUser && typeof raw.flashcardProgressByUser === 'object'
+          ? raw.flashcardProgressByUser
+          : {},
+      brainstormingSessions: (() => {
+        const existing = Array.isArray(raw.brainstormingSessions) ? raw.brainstormingSessions : [];
+        if (existing.length > 0) return existing;
+        const todayKey = new Date().toISOString().slice(0, 10);
+        return [createBrainstormingSessionForDate(todayKey, new Date().getDay())];
+      })(),
+      classQuestions: Array.isArray(raw.classQuestions) ? raw.classQuestions : [],
       revokedTokens: Array.isArray(raw.revokedTokens) ? raw.revokedTokens : [],
       prescribedNovel,
       novelProgressByUser:
@@ -1240,34 +1284,51 @@ export class LiftOffStore {
   }
 
   async listAnnouncements(): Promise<StoredAnnouncement[]> {
-    return [...(await this.loadState()).announcements].sort((a, b) =>
-      b.createdAt.localeCompare(a.createdAt),
-    );
+    return [...(await this.loadState()).announcements].sort((a, b) => {
+      const pinDiff = (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0);
+      if (pinDiff !== 0) return pinDiff;
+      return b.createdAt.localeCompare(a.createdAt);
+    });
   }
 
   async createAnnouncement(input: {
     title: string;
     body: string;
     authorName: string;
+    category?: AnnouncementCategory;
+    isPinned?: boolean;
+    isImportant?: boolean;
+    sourceLabel?: string;
+    effectiveDate?: string | null;
   }): Promise<StoredAnnouncement> {
     const ann: StoredAnnouncement = {
       id: crypto.randomUUID(),
       title: input.title.trim(),
       body: input.body.trim(),
       authorName: input.authorName,
+      category: input.category ?? 'academy',
+      isPinned: Boolean(input.isPinned),
+      isImportant: input.isImportant ?? true,
+      sourceLabel: input.sourceLabel?.trim() || 'LiftOff Academy',
+      effectiveDate: input.effectiveDate || null,
       createdAt: new Date().toISOString(),
     };
     return this.mutate((state) => {
       state.announcements.unshift(ann);
-      state.notifications.unshift({
-        id: crypto.randomUUID(),
-        userId: 'all',
-        type: 'announcement',
-        title: ann.title,
-        body: ann.body,
-        readByUserIds: [],
-        createdAt: ann.createdAt,
-      });
+      if (ann.isImportant !== false) {
+        state.notifications.unshift({
+          id: crypto.randomUUID(),
+          userId: 'all',
+          type: 'announcement',
+          title:
+            ann.category === 'jamb_news' || ann.category === 'exam_update'
+              ? `UTME Update: ${ann.title}`
+              : ann.title,
+          body: ann.body,
+          readByUserIds: [],
+          createdAt: ann.createdAt,
+        });
+      }
       return ann;
     });
   }

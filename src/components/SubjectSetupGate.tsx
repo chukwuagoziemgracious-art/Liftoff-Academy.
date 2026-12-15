@@ -37,6 +37,7 @@ export function SubjectSetupGate({ user, onCompleted, onLogout }: SubjectSetupGa
         return prev.filter((item) => item !== subj.id);
       }
       if (prev.length >= 4) {
+        setError('You have already selected 4 subjects. Tap an active subject to unselect it first.');
         return prev;
       }
       return [...prev, subj.id];
@@ -132,13 +133,12 @@ export function SubjectSetupGate({ user, onCompleted, onLogout }: SubjectSetupGa
                     <button
                       key={subj.id}
                       type="button"
-                      disabled={isDisabled}
                       onClick={() => toggleSubject(subj)}
                       className={`min-h-[76px] p-4 rounded-xl border text-left transition-colors flex items-start justify-between gap-3 ${
                         isSelected
                           ? 'bg-emerald-50/70 border-emerald-600 text-slate-900'
                           : isDisabled
-                            ? 'bg-slate-50 border-slate-200 text-slate-400 opacity-60 cursor-not-allowed'
+                            ? 'bg-slate-50 border-slate-200 text-slate-500 hover:border-slate-300'
                             : 'bg-white border-slate-200 hover:border-slate-300 text-slate-900'
                       }`}
                     >
@@ -235,8 +235,12 @@ export function SubjectSetupGate({ user, onCompleted, onLogout }: SubjectSetupGa
 
             <button
               type="submit"
-              disabled={saving || selectedIds.length !== 4}
-              className="min-h-[48px] px-6 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white text-sm font-semibold whitespace-nowrap shrink-0"
+              disabled={saving}
+              className={`min-h-[48px] px-6 py-2.5 rounded-xl text-white text-sm font-semibold whitespace-nowrap shrink-0 ${
+                selectedIds.length === 4
+                  ? 'bg-slate-900 hover:bg-slate-800'
+                  : 'bg-slate-500 hover:bg-slate-600'
+              } disabled:opacity-50`}
             >
               {saving ? 'Saving Setup...' : 'Confirm Subjects & Enter Dashboard'}
             </button>

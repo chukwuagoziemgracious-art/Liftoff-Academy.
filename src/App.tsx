@@ -19,10 +19,12 @@ import {
   ClipboardCheck,
   HardDrive,
   Home,
+  Layers,
   LayoutGrid,
   LogOut,
   Menu,
   MessageSquare,
+  Newspaper,
   ShieldCheck,
   Users,
   X,
@@ -41,6 +43,8 @@ import {
   apiRequest,
   ApiError,
   cachedApiRequest,
+  getApiBaseUrl,
+  getSessionToken,
   invalidateApiCache,
   loadCachedUserProfile,
   loadPersistedSessionToken,
@@ -56,17 +60,24 @@ import {
   type AvailableAppUpdateState,
 } from './lib/appUpdater';
 import {
+  clearBackgroundNotificationConfig,
   dispatchUnreadNotificationsToDevice,
   getAppNotificationStatus,
   hasSeenFirstLaunchNotificationPrompt,
   markFirstLaunchNotificationPromptSeen,
   requestAppNotificationPermission,
+  syncBackgroundNotificationConfig,
   syncSundayReminderSchedule,
 } from './lib/notifications';
-import { getPendingSyncCount, syncPendingOfflineActions } from './lib/offlineDb';
+import {
+  getPendingSyncCount,
+  saveCachedSundayPassage,
+  syncPendingOfflineActions,
+} from './lib/offlineDb';
 import type {
   AdaptivePracticeMode,
   AppNotification,
+  BiblePassage,
   PracticeLaunchTarget,
   PublicSettings,
   Subject,
@@ -111,6 +122,9 @@ const NotificationCenter = lazyWithRetry(() =>
 const NovelStudySection = lazyWithRetry(() =>
   import('./components/NovelStudySection').then((m) => ({ default: m.NovelStudySection })),
 );
+const QuickRevisionSection = lazyWithRetry(() =>
+  import('./components/QuickRevisionSection').then((m) => ({ default: m.QuickRevisionSection })),
+);
 const QuizzesSection = lazyWithRetry(() =>
   import('./components/QuizzesSection').then((m) => ({ default: m.QuizzesSection })),
 );
@@ -126,17 +140,24 @@ const SundayReflectionView = lazyWithRetry(() =>
 const TutorialsSection = lazyWithRetry(() =>
   import('./components/TutorialsSection').then((m) => ({ default: m.TutorialsSection })),
 );
+const UtmeAnnouncementsSection = lazyWithRetry(() =>
+  import('./components/UtmeAnnouncementsSection').then((m) => ({
+    default: m.UtmeAnnouncementsSection,
+  })),
+);
 
 export type AppTab =
   | 'home'
   | 'planner'
   | 'lessons'
+  | 'revision'
   | 'novel'
   | 'tutor'
   | 'tutorials'
   | 'quizzes'
   | 'mock'
   | 'community'
+  | 'announcements'
   | 'notifications'
   | 'admin';
 
@@ -273,14 +294,32 @@ export default function App() {
     }
   }
 
+  function resolveSyncBaseUrl(): string {
+    const configured = getApiBaseUrl();
+    if (configured) return configured;
+    if (typeof window !== 'undefined' && window.location.origin.startsWith('https://')) {
+      return window.location.origin;
+    }
+    return '';
+  }
+
   async function refreshStudentContext(targetUser?: UserProfile) {
     const currentUser = targetUser ?? user;
     if (!currentUser || isUserAccessExpired(currentUser)) return;
-    void syncSundayReminderSchedule(Boolean(currentUser.notificationsEnabled));
+    const enabled = Boolean(currentUser.notificationsEnabled);
+    void syncSundayReminderSchedule(enabled);
+    const activeToken = getSessionToken() ?? (await loadPersistedSessionToken());
+    const baseUrl = resolveSyncBaseUrl();
+    if (activeToken && baseUrl) {
+      void syncBackgroundNotificationConfig({ baseUrl, token: activeToken, enabled });
+    }
     try {
       const [catalog, sundayRes, notifRes] = await Promise.all([
         cachedApiRequest<{ subjects: Subject[] }>('/api/subjects/catalog', { ttlMs: 120_000 }),
-        cachedApiRequest<{ isSunday: boolean }>('/api/sunday/passage', { ttlMs: 60_000 }),
+        cachedApiRequest<{ isSunday: boolean; passage: BiblePassage | null }>(
+          '/api/sunday/passage',
+          { ttlMs: 60_000 },
+        ),
         cachedApiRequest<{ unreadCount: number; notifications?: AppNotification[] }>(
           '/api/notifications',
           { ttlMs: 25_000 },
@@ -288,6 +327,9 @@ export default function App() {
       ]);
       setSubjects(catalog.subjects);
       setIsSunday(sundayRes.isSunday);
+      if (sundayRes.passage) {
+        void saveCachedSundayPassage(sundayRes.passage);
+      }
       setUnreadNotifications(notifRes.unreadCount);
       if (Array.isArray(notifRes.notifications) && notifRes.notifications.length > 0) {
         void dispatchUnreadNotificationsToDevice(
@@ -321,6 +363,7 @@ export default function App() {
 
     setOnSessionExpiredHandler((message) => {
       setSessionToken(null);
+      void clearBackgroundNotificationConfig();
       void saveCachedUserProfile(null);
       invalidateApiCache();
       setUser(null);
@@ -540,6 +583,11 @@ export default function App() {
           updateUserState(prefRes.user);
           invalidateApiCache('/api/notifications');
           void syncSundayReminderSchedule(true);
+          const activeToken = getSessionToken() ?? (await loadPersistedSessionToken());
+          const baseUrl = resolveSyncBaseUrl();
+          if (activeToken && baseUrl) {
+            void syncBackgroundNotificationConfig({ baseUrl, token: activeToken, enabled: true });
+          }
           void refreshStudentContext(prefRes.user);
         } catch {
           void syncSundayReminderSchedule(true);
@@ -586,6 +634,7 @@ export default function App() {
       // Clear local session regardless
     }
     setSessionToken(null);
+    void clearBackgroundNotificationConfig();
     void saveCachedUserProfile(null);
     invalidateApiCache();
     setSessionNotice(null);
@@ -752,6 +801,13 @@ export default function App() {
       isAcademic: true,
     },
     {
+      id: 'announcements',
+      label: 'UTME News',
+      subtitle: 'JAMB exam updates, deadlines & news',
+      icon: Newspaper,
+      group: 'core',
+    },
+    {
       id: 'notifications',
       label: 'Notifications',
       subtitle: 'Reminders & study updates',
@@ -763,6 +819,14 @@ export default function App() {
       label: 'Lessons',
       subtitle: 'Step-by-step UTME study notes',
       icon: BookOpen,
+      group: 'learning',
+      isAcademic: true,
+    },
+    {
+      id: 'revision',
+      label: 'Quick Revision',
+      subtitle: 'Formula sheets, quick notes & flashcards',
+      icon: Layers,
       group: 'learning',
       isAcademic: true,
     },
@@ -809,7 +873,7 @@ export default function App() {
     {
       id: 'community',
       label: 'General Class',
-      subtitle: 'Class discussions & Sunday Bible scripture',
+      subtitle: 'Discussions, brainstorming, Q&A & Sunday Bible',
       icon: Users,
       group: 'practice',
     },
@@ -847,8 +911,8 @@ export default function App() {
       : [
           { id: 'home', label: 'Home', icon: Home },
           { id: 'lessons', label: 'Lessons', icon: BookOpen },
+          { id: 'revision', label: 'Revision', icon: Layers },
           { id: 'quizzes', label: 'CBT', icon: ClipboardCheck },
-          { id: 'tutor', label: 'AI Tutor', icon: Bot },
         ];
 
   return (
@@ -1017,7 +1081,7 @@ export default function App() {
           <ErrorBoundary onReset={() => navigateTo(user.role === 'admin' ? 'admin' : 'home')}>
             <Suspense fallback={<WorkspaceLoader />}>
               {academicLockedForSunday && isAcademicTab ? (
-                <SundayReflectionView />
+                <SundayReflectionView onOpenGeneralClass={() => navigateTo('community')} />
               ) : (
                 <>
                   {activeTab === 'home' && (
@@ -1084,6 +1148,13 @@ export default function App() {
                     />
                   )}
 
+                  {activeTab === 'revision' && (
+                    <QuickRevisionSection
+                      isSunday={isSunday}
+                      onNavigate={(tab) => navigateTo(tab)}
+                    />
+                  )}
+
                   {activeTab === 'novel' && (
                     <NovelStudySection
                       selectedSubjectIds={user.selectedSubjectIds}
@@ -1110,6 +1181,13 @@ export default function App() {
                   {activeTab === 'mock' && <MockExamSection />}
 
                   {activeTab === 'community' && <CommunitySection user={user} />}
+
+                  {activeTab === 'announcements' && (
+                    <UtmeAnnouncementsSection
+                      jambExamDate={settings.jambExamDate}
+                      jambExamLabel={settings.jambExamLabel}
+                    />
+                  )}
 
                   {activeTab === 'notifications' && (
                     <NotificationCenter

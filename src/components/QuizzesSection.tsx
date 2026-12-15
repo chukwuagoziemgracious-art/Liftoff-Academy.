@@ -23,6 +23,7 @@ import {
   saveQuizDraft,
   type OfflinePracticeItem,
 } from '../lib/offlineDb';
+import { StepByStepExplanation } from './StepByStepExplanation';
 import type {
   AdaptivePracticeMode,
   AdaptivePracticeQuestion,
@@ -624,10 +625,16 @@ export function QuizzesSection({
                 })}
               </div>
 
-              <div className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs sm:text-sm text-slate-700">
-                <span className="font-semibold text-slate-900">Explanation: </span>
-                {item.explanation}
-              </div>
+              <StepByStepExplanation
+                topic={item.topic}
+                questionText={item.questionText}
+                options={item.options}
+                correctIndex={item.correctIndex}
+                selectedIndex={item.selectedIndex}
+                explanation={item.explanation}
+                initialSteps={item.stepByStepSteps}
+                initialConceptTip={item.conceptTip}
+              />
             </div>
           ))}
         </section>
@@ -888,10 +895,15 @@ export function QuizzesSection({
                 })}
               </div>
 
-              <div className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs sm:text-sm text-slate-700">
-                <span className="font-semibold text-slate-900">Explanation: </span>
-                {item.explanation}
-              </div>
+              <StepByStepExplanation
+                questionText={item.questionText}
+                options={item.options}
+                correctIndex={item.correctIndex}
+                selectedIndex={item.selectedIndex}
+                explanation={item.explanation}
+                initialSteps={item.stepByStepSteps}
+                initialConceptTip={item.conceptTip}
+              />
             </div>
           ))}
         </section>
@@ -1333,12 +1345,19 @@ export function QuizzesSection({
                         {m.mastered ? 'Mastered ✓' : 'Mark Mastered'}
                       </button>
                     </div>
-                    <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-700">
+                    <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-700 space-y-2">
                       <p>
                         <strong className="text-emerald-800">Correct Answer:</strong>{' '}
                         {String.fromCharCode(65 + m.correctIndex)}. {m.options[m.correctIndex]}
                       </p>
-                      <p className="mt-1">{m.explanation}</p>
+                      <StepByStepExplanation
+                        subjectName={m.subjectName}
+                        topic={m.topic}
+                        questionText={m.questionText}
+                        options={m.options}
+                        correctIndex={m.correctIndex}
+                        explanation={m.explanation}
+                      />
                     </div>
                   </div>
                 ))}
@@ -1393,10 +1412,19 @@ export function QuizzesSection({
                       Remove
                     </button>
                   </div>
-                  <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-700">
-                    <strong className="text-emerald-800">Answer:</strong>{' '}
-                    {String.fromCharCode(65 + bq.correctIndex)}. {bq.options[bq.correctIndex]}
-                    <p className="mt-1">{bq.explanation}</p>
+                  <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-700 space-y-2">
+                    <div>
+                      <strong className="text-emerald-800">Answer:</strong>{' '}
+                      {String.fromCharCode(65 + bq.correctIndex)}. {bq.options[bq.correctIndex]}
+                    </div>
+                    <StepByStepExplanation
+                      subjectName={bq.subjectName}
+                      topic={bq.topic}
+                      questionText={bq.questionText}
+                      options={bq.options}
+                      correctIndex={bq.correctIndex}
+                      explanation={bq.explanation}
+                    />
                   </div>
                 </div>
               ))}

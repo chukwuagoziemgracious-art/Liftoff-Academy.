@@ -571,3 +571,118 @@ ${trimmedContent}`,
     };
   }
 }
+
+export async function generateStepByStepBreakdown(params: {
+  subjectName: string;
+  topic?: string;
+  questionText: string;
+  options?: string[];
+  correctIndex?: number;
+  selectedIndex?: number | null;
+  existingExplanation?: string;
+}): Promise<
+  | {
+      ok: true;
+      steps: string[];
+      keyConcept: string;
+      whyOtherOptionsFail?: string;
+      examTip: string;
+    }
+  | { ok: false; status: AiServiceStatus }
+> {
+  const ai = getGeminiClient();
+  if (!ai) {
+    return {
+      ok: false,
+      status: {
+        available: false,
+        reason: 'api_key_missing',
+        message: 'Server GEMINI_API_KEY is not configured.',
+      },
+    };
+  }
+
+  const optionsText =
+    Array.isArray(params.options) && params.options.length > 0
+      ? params.options
+          .map((opt, idx) => `${String.fromCharCode(65 + idx)}. ${opt}`)
+          .join('\n')
+      : '';
+  const correctLabel =
+    typeof params.correctIndex === 'number' && params.options?.[params.correctIndex]
+      ? `${String.fromCharCode(65 + params.correctIndex)}. ${params.options[params.correctIndex]}`
+      : 'Not specified';
+  const chosenLabel =
+    typeof params.selectedIndex === 'number' && params.options?.[params.selectedIndex]
+      ? `${String.fromCharCode(65 + params.selectedIndex)}. ${params.options[params.selectedIndex]}`
+      : 'None';
+
+  try {
+    const response = await generateWithFallback(ai, (model) => ({
+      model,
+      contents: `You are a master Nigerian JAMB/UTME tutor for ${params.subjectName}${params.topic ? ` (${params.topic})` : ''}.
+Break down this question into crystal-clear, beginner-friendly step-by-step working so an SS3 student understands every transition without skipping steps.
+Formatting Rule: Use ONLY clean Unicode textbook symbols (e.g. x², m s⁻¹, 30°, √3, ×, ÷, ±, ⇒, θ, π). NEVER use $ or $$ or LaTeX backslashes.
+
+Question: ${params.questionText}
+${optionsText ? `Options:\n${optionsText}` : ''}
+Correct Answer: ${correctLabel}
+Student Selected: ${chosenLabel}
+${params.existingExplanation ? `Short Note: ${params.existingExplanation}` : ''}
+
+Return valid JSON with:
+- steps: 3 to 5 clear sequential solution steps (each step self-contained and easy to follow)
+- keyConcept: 1-2 sentences explaining the underlying law, formula, or grammar rule
+- whyOtherOptionsFail: concise explanation of why the distractor or student's chosen option fails
+- examTip: 1 short UTME speed or trap-avoidance tip`,
+      config: {
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            steps: { type: Type.ARRAY, items: { type: Type.STRING } },
+            keyConcept: { type: Type.STRING },
+            whyOtherOptionsFail: { type: Type.STRING },
+            examTip: { type: Type.STRING },
+          },
+        },
+      },
+    }));
+
+    const parsed = JSON.parse((response.text ?? '{}').trim()) as {
+      steps?: string[];
+      keyConcept?: string;
+      whyOtherOptionsFail?: string;
+      examTip?: string;
+    };
+
+    const steps = (parsed.steps ?? [])
+      .map((s) => cleanAiMathText(String(s)).trim())
+      .filter(Boolean)
+      .slice(0, 6);
+
+    if (steps.length === 0) {
+      throw new Error('Empty AI breakdown');
+    }
+
+    return {
+      ok: true,
+      steps,
+      keyConcept: cleanAiMathText(parsed.keyConcept || 'Review the core syllabus principle above.').trim(),
+      whyOtherOptionsFail: parsed.whyOtherOptionsFail
+        ? cleanAiMathText(parsed.whyOtherOptionsFail).trim()
+        : undefined,
+      examTip: cleanAiMathText(parsed.examTip || 'Verify units and keywords before choosing an option.').trim(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      status: {
+        available: false,
+        reason: 'upstream_error',
+        message: `AI step-by-step explanation unavailable (${err instanceof Error ? err.message : 'error'}).`,
+      },
+    };
+  }
+}
+

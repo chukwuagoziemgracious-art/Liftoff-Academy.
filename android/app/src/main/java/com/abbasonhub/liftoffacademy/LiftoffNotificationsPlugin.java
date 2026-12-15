@@ -119,9 +119,12 @@ public class LiftoffNotificationsPlugin extends Plugin {
         }
         PendingIntent contentIntent = PendingIntent.getActivity(context, id, launchIntent, pendingFlags);
 
-        String resolvedChannel = SundayNotificationReceiver.CHANNEL_SUNDAY.equals(channelId)
-            ? SundayNotificationReceiver.CHANNEL_SUNDAY
-            : SundayNotificationReceiver.CHANNEL_GENERAL;
+        String resolvedChannel = SundayNotificationReceiver.CHANNEL_GENERAL;
+        if (SundayNotificationReceiver.CHANNEL_SUNDAY.equals(channelId)) {
+            resolvedChannel = SundayNotificationReceiver.CHANNEL_SUNDAY;
+        } else if (SundayNotificationReceiver.CHANNEL_ANNOUNCEMENTS.equals(channelId)) {
+            resolvedChannel = SundayNotificationReceiver.CHANNEL_ANNOUNCEMENTS;
+        }
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(context, resolvedChannel)
             .setSmallIcon(R.mipmap.ic_launcher)
@@ -152,13 +155,57 @@ public class LiftoffNotificationsPlugin extends Plugin {
         if (enabled) {
             SundayNotificationReceiver.ensureNotificationChannels(context);
             SundayNotificationReceiver.scheduleNextSundayAlarm(context);
+            SundayNotificationReceiver.scheduleBackgroundSyncJob(context);
         } else {
             SundayNotificationReceiver.cancelSundayAlarm(context);
+            SundayNotificationReceiver.cancelBackgroundSyncJob(context);
         }
 
         JSObject ret = new JSObject();
         ret.put("enabled", enabled);
         call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void configureBackgroundSync(PluginCall call) {
+        String baseUrl = call.getString("baseUrl", "");
+        String token = call.getString("token", "");
+        boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", true));
+        Context context = getContext();
+        SharedPreferences prefs = context.getSharedPreferences(
+            SundayNotificationReceiver.PREFS_NAME,
+            Context.MODE_PRIVATE
+        );
+        prefs.edit()
+            .putString(SundayNotificationReceiver.KEY_SYNC_BASE_URL, baseUrl != null ? baseUrl : "")
+            .putString(SundayNotificationReceiver.KEY_SYNC_TOKEN, token != null ? token : "")
+            .putBoolean(SundayNotificationReceiver.KEY_SUNDAY_ENABLED, enabled)
+            .apply();
+
+        if (enabled && baseUrl != null && !baseUrl.isEmpty() && token != null && !token.isEmpty()) {
+            SundayNotificationReceiver.ensureNotificationChannels(context);
+            SundayNotificationReceiver.scheduleBackgroundSyncJob(context);
+        } else {
+            SundayNotificationReceiver.cancelBackgroundSyncJob(context);
+        }
+
+        JSObject ret = new JSObject();
+        ret.put("configured", enabled && token != null && !token.isEmpty());
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void clearBackgroundSync(PluginCall call) {
+        Context context = getContext();
+        SharedPreferences prefs = context.getSharedPreferences(
+            SundayNotificationReceiver.PREFS_NAME,
+            Context.MODE_PRIVATE
+        );
+        prefs.edit()
+            .remove(SundayNotificationReceiver.KEY_SYNC_TOKEN)
+            .apply();
+        SundayNotificationReceiver.cancelBackgroundSyncJob(context);
+        call.resolve();
     }
 
     private JSObject buildStatusPayload() {

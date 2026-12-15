@@ -24,9 +24,12 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
           }
-          const distUploadedAttachments = path.resolve(distDir, 'assets/aistudio');
-          if (fs.existsSync(distUploadedAttachments)) {
-            fs.rmSync(distUploadedAttachments, { recursive: true, force: true });
+          const distPdfAttachment = path.resolve(
+            distDir,
+            'assets/aistudio/Wounds-to-Wings-PDF_8511ba93.pdf',
+          );
+          if (fs.existsSync(distPdfAttachment)) {
+            fs.rmSync(distPdfAttachment, { force: true });
           }
         },
       },

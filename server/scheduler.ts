@@ -17,6 +17,7 @@ import {
 } from './logic.ts';
 import type { LiftOffStore } from './store.ts';
 import type { StoredTutorialSession } from './seed.ts';
+import { createBrainstormingSessionForDate } from './revision-seed.ts';
 
 let schedulerTimer: ReturnType<typeof setInterval> | null = null;
 let isTickRunning = false;
@@ -85,6 +86,56 @@ export async function runScheduledTick(store: LiftOffStore) {
           }
         });
         tickActions.push('Sunday Bible passage & notifications');
+      }
+    }
+
+    // 1b. Mon–Sat Daily General Class Brainstorming Prompt (scheduled from 12:00 PM WAT, or auto-catchup if none for today)
+    if (!slot.isSunday && clock.hour >= 12) {
+      const hasSessionToday = (state.brainstormingSessions ?? []).some(
+        (b) => b.dateKey === clock.dateKey,
+      );
+      const brainstormDedupeKey = `brainstorm:${clock.dateKey}`;
+      if (!hasSessionToday) {
+        await store.mutate((draft) => {
+          if (!draft.brainstormingSessions) {
+            draft.brainstormingSessions = [];
+          }
+          if (draft.brainstormingSessions.some((b) => b.dateKey === clock.dateKey)) return;
+
+          const daySeed = Number(clock.dateKey.replace(/-/g, '')) || clock.dayOfWeekIndex;
+          const session = createBrainstormingSessionForDate(clock.dateKey, daySeed, clock.isoNow);
+          draft.brainstormingSessions.unshift(session);
+          draft.brainstormingSessions = draft.brainstormingSessions.slice(0, 30);
+
+          const generalChannel =
+            draft.channels.find((c) => c.isGeneral || c.id === 'chan-general') ?? draft.channels[0];
+          if (
+            generalChannel &&
+            !draft.messages.some((m) => m.dedupeKey === `brainstorm-msg:${clock.dateKey}`)
+          ) {
+            draft.messages.push({
+              id: crypto.randomUUID(),
+              channelId: generalChannel.id,
+              userId: 'system-brainstorm',
+              authorName: 'General Class Brainstorming',
+              authorRole: 'admin',
+              content: `Today's Brainstorming (${session.subjectName}): ${session.title}\n\n${session.prompt}\n\nOpen the Brainstorming tab above to submit your insight and vote on classmates' ideas!`,
+              isPinned: false,
+              messageType: 'system',
+              dedupeKey: `brainstorm-msg:${clock.dateKey}`,
+              createdAt: clock.isoNow,
+            });
+          }
+
+          pushNotification(draft, {
+            userId: 'all',
+            type: 'announcement',
+            title: `General Class Brainstorming: ${session.subjectName}`,
+            body: `${session.title} — Join the peer discussion in General Class now.`,
+            dedupeKey: brainstormDedupeKey,
+          });
+        });
+        tickActions.push('Daily brainstorming prompt');
       }
     }
 

@@ -238,6 +238,8 @@ export interface QuizAttemptResult {
     correctIndex: number;
     isCorrect: boolean;
     explanation: string;
+    stepByStepSteps?: string[];
+    conceptTip?: string;
   }>;
 }
 
@@ -436,6 +438,8 @@ export interface MockExamReviewItem {
   selectedIndex: number | null;
   correctIndex: number;
   explanation: string;
+  stepByStepSteps?: string[];
+  conceptTip?: string;
 }
 
 export interface MockExamStatus {
@@ -534,11 +538,18 @@ export interface AppNotification {
   createdAt: string;
 }
 
+export type AnnouncementCategory = 'jamb_news' | 'exam_update' | 'deadline' | 'academy';
+
 export interface Announcement {
   id: string;
   title: string;
   body: string;
   authorName: string;
+  category?: AnnouncementCategory;
+  isPinned?: boolean;
+  isImportant?: boolean;
+  sourceLabel?: string;
+  effectiveDate?: string | null;
   createdAt: string;
 }
 
@@ -759,6 +770,8 @@ export interface AdaptivePracticeResult {
     correctIndex: number;
     isCorrect: boolean;
     explanation: string;
+    stepByStepSteps?: string[];
+    conceptTip?: string;
   }>;
 }
 
@@ -1089,3 +1102,97 @@ export interface AppUpdateCheckResponse {
   currentVersionCode: number;
   latestRelease: Omit<AppReleaseRecord, 'storagePath' | 'publishedBy' | 'isActive'> | null;
 }
+
+// ==========================================
+// QUICK REVISION CENTRE (FORMULAS, NOTES, FLASHCARDS)
+// ==========================================
+
+export type RevisionItemType = 'formula' | 'note' | 'flashcard';
+export type FlashcardMasteryStatus = 'new' | 'learning' | 'mastered';
+
+export interface RevisionItem {
+  id: string;
+  subjectId: string;
+  subjectName?: string;
+  type: RevisionItemType;
+  topic: string;
+  title: string;
+  summary: string;
+  formulaExpression?: string;
+  variablesNote?: string;
+  examTrap?: string;
+  flashcardFront?: string;
+  flashcardBack?: string;
+  memoryHook?: string;
+  difficulty?: 'core' | 'high_yield' | 'tricky';
+  createdAt: string;
+}
+
+export interface FlashcardProgressRecord {
+  itemId: string;
+  status: FlashcardMasteryStatus;
+  reviewCount: number;
+  updatedAt: string;
+}
+
+export interface StepByStepExplanationResult {
+  steps: string[];
+  keyConcept: string;
+  whyOtherOptionsFail?: string;
+  examTip: string;
+  source: 'ai' | 'structured';
+}
+
+// ==========================================
+// GENERAL CLASS ENGAGEMENT (BRAINSTORMING & Q&A)
+// ==========================================
+
+export interface BrainstormingResponse {
+  id: string;
+  userId: string;
+  authorName: string;
+  authorRole: UserRole;
+  content: string;
+  upvotes: string[];
+  isHighlighted?: boolean;
+  createdAt: string;
+}
+
+export interface BrainstormingSession {
+  id: string;
+  dateKey: string;
+  subjectId: string;
+  subjectName: string;
+  title: string;
+  prompt: string;
+  guidancePoints: string[];
+  status: 'live' | 'closed';
+  responses: BrainstormingResponse[];
+  summaryNote?: string;
+  createdAt: string;
+}
+
+export interface ClassQuestionAnswer {
+  id: string;
+  userId: string;
+  authorName: string;
+  authorRole: UserRole;
+  body: string;
+  upvotes: string[];
+  isAccepted?: boolean;
+  createdAt: string;
+}
+
+export interface ClassQuestion {
+  id: string;
+  subjectId: string;
+  subjectName: string;
+  authorId: string;
+  authorName: string;
+  title: string;
+  body: string;
+  answers: ClassQuestionAnswer[];
+  isResolved: boolean;
+  createdAt: string;
+}
+

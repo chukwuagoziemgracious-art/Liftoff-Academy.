@@ -31,6 +31,8 @@ export function WelcomeGate({
 }: WelcomeGateProps) {
   const [view, setView] = useState<GateView>(sessionNotice ? 'login' : 'welcome');
   const privateTapRef = useRef<{ count: number; lastTapAt: number }>({ count: 0, lastTapAt: 0 });
+  const accessCodeSectionRef = useRef<HTMLDivElement | null>(null);
+  const accessCodeInputRef = useRef<HTMLInputElement | null>(null);
 
   // Access code verification state
   const [accessCode, setAccessCode] = useState('');
@@ -63,6 +65,22 @@ export function WelcomeGate({
   const [recError, setRecError] = useState<string | null>(null);
   const [recLoading, setRecLoading] = useState(false);
 
+  const openNewStudentRegistration = () => {
+    setCodeError(null);
+    setRegError(null);
+    setLoginError(null);
+    if (verificationToken) {
+      setView('register');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    setView('welcome');
+    setTimeout(() => {
+      accessCodeSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      accessCodeInputRef.current?.focus({ preventScroll: true });
+    }, 80);
+  };
+
   const adminWhatsappNumberStr =
     typeof settings?.adminWhatsappNumber === 'string'
       ? settings.adminWhatsappNumber
@@ -77,6 +95,12 @@ export function WelcomeGate({
 
   async function handleVerifyCode(e: React.FormEvent) {
     e.preventDefault();
+    const cleaned = accessCode.trim().toUpperCase().replace(/\s+/g, '');
+    if (!cleaned) {
+      setCodeError('Please enter your personal access code (e.g. LOA-XXXX-XXXX) before clicking Verify Code.');
+      accessCodeInputRef.current?.focus();
+      return;
+    }
     setCodeError(null);
     setVerifyingCode(true);
     try {
@@ -86,13 +110,15 @@ export function WelcomeGate({
         codeLabel: string;
       }>('/api/access/verify', {
         method: 'POST',
-        body: { code: accessCode },
+        body: { code: cleaned },
+        timeoutMs: 25_000,
       });
       setVerificationToken(res.verificationToken);
       setVerifiedLabel(res.codeLabel);
       setView('register');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
-      setCodeError(err instanceof ApiError ? err.message : 'Unable to verify code.');
+      setCodeError(err instanceof ApiError ? err.message : 'Unable to verify code. Please check your internet connection.');
     } finally {
       setVerifyingCode(false);
     }
@@ -101,7 +127,24 @@ export function WelcomeGate({
   async function handleRegister(e: React.FormEvent) {
     e.preventDefault();
     if (!verificationToken) {
+      setCodeError('Your access code verification session expired. Please re-verify your code.');
       setView('welcome');
+      return;
+    }
+    if (regName.trim().length < 2) {
+      setRegError('Please enter your full name (at least 2 characters).');
+      return;
+    }
+    if (!regEmail.includes('@')) {
+      setRegError('Please enter a valid email address.');
+      return;
+    }
+    if (regPhone.trim().length < 7) {
+      setRegError('Please enter a valid phone or WhatsApp number.');
+      return;
+    }
+    if (regPassword.length < 8) {
+      setRegError('Password must be at least 8 characters long.');
       return;
     }
     setRegError(null);
@@ -111,15 +154,16 @@ export function WelcomeGate({
         method: 'POST',
         body: {
           verificationToken,
-          fullName: regName,
-          email: regEmail,
-          phone: regPhone,
+          fullName: regName.trim(),
+          email: regEmail.trim(),
+          phone: regPhone.trim(),
           password: regPassword,
         },
+        timeoutMs: 25_000,
       });
       onAuthenticated(res.token, res.user);
     } catch (err) {
-      setRegError(err instanceof ApiError ? err.message : 'Registration failed.');
+      setRegError(err instanceof ApiError ? err.message : 'Registration failed. Please try again.');
     } finally {
       setRegLoading(false);
     }
@@ -193,9 +237,9 @@ export function WelcomeGate({
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
-      {/* Clean 3-zone header */}
-      <header className="w-full pt-safe border-b border-slate-200 bg-white/90 backdrop-blur-md sticky top-0 z-30">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-4">
+      {/* Clean 3-zone header (solid white for Android WebView tap reliability) */}
+      <header className="w-full pt-safe border-b border-slate-200 bg-white sticky top-0 z-30">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={() => setView('welcome')}
@@ -207,17 +251,31 @@ export function WelcomeGate({
             </span>
           </button>
 
-          <div className="flex items-center gap-2 sm:gap-4 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setView('login')}
-              className={`min-h-[40px] px-3.5 py-1.5 text-sm font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+              onClick={openNewStudentRegistration}
+              className={`min-h-[42px] px-3 sm:px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                view === 'welcome' || view === 'register'
+                  ? 'bg-emerald-700 text-white border-emerald-700'
+                  : 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+              }`}
+            >
+              New Student
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setLoginError(null);
+                setView('login');
+              }}
+              className={`min-h-[42px] px-3 sm:px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
                 view === 'login'
                   ? 'bg-slate-900 text-white border-slate-900'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
               }`}
             >
-              Student Sign In
+              Sign In
             </button>
           </div>
         </div>
@@ -259,17 +317,39 @@ export function WelcomeGate({
 
                 <div className="grid grid-cols-3 gap-4 pt-2 border-t border-slate-100">
                   <div>
-                    <div className="font-display text-xl font-bold text-slate-900 tabular-nums">5</div>
-                    <div className="text-xs text-slate-500">Core UTME Subjects</div>
+                    <div className="font-display text-xl font-bold text-slate-900 tabular-nums">13</div>
+                    <div className="text-xs text-slate-500">UTME Subjects</div>
                   </div>
                   <div>
                     <div className="font-display text-xl font-bold text-slate-900 tabular-nums">CBT</div>
                     <div className="text-xs text-slate-500">Timed Mock Drills</div>
                   </div>
                   <div>
-                    <div className="font-display text-xl font-bold text-slate-900 tabular-nums">6</div>
-                    <div className="text-xs text-slate-500">Study Community Rooms</div>
+                    <div className="font-display text-xl font-bold text-slate-900 tabular-nums">Offline</div>
+                    <div className="text-xs text-slate-500">Study &amp; Flashcards</div>
                   </div>
+                </div>
+
+                <div className="flex flex-wrap gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={openNewStudentRegistration}
+                    className="min-h-[46px] px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors"
+                  >
+                    <UserPlus className="w-4 h-4" />
+                    <span>New Student Registration</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLoginError(null);
+                      setView('login');
+                    }}
+                    className="min-h-[46px] px-5 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold inline-flex items-center gap-2 transition-colors"
+                  >
+                    <Lock className="w-4 h-4" />
+                    <span>Existing Student Sign In</span>
+                  </button>
                 </div>
               </div>
 
@@ -366,53 +446,59 @@ export function WelcomeGate({
                 </div>
 
                 {/* Step 3: Enter & Verify Access Code */}
-                <form onSubmit={handleVerifyCode} className="space-y-3 pt-1">
-                  <div className="flex items-center gap-2">
-                    <span className="w-7 h-7 rounded-lg bg-emerald-600 text-white text-xs font-bold flex items-center justify-center shrink-0 tabular-nums">
-                      3
-                    </span>
-                    <label
-                      htmlFor="access-code-input"
-                      className="font-display font-semibold text-sm sm:text-base text-slate-900"
-                    >
-                      Enter Access Code to Unlock Registration
-                    </label>
-                  </div>
-
-                  <div className="flex flex-col sm:flex-row gap-2.5">
-                    <div className="relative flex-1">
-                      <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        id="access-code-input"
-                        type="text"
-                        required
-                        value={accessCode}
-                        onChange={(e) => setAccessCode(e.target.value.toUpperCase())}
-                        placeholder="e.g. LOA-XXXX-XXXX"
-                        autoComplete="off"
-                        className="w-full min-h-[48px] pl-10 pr-4 rounded-xl border border-slate-300 bg-white font-mono text-sm tracking-wider text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
-                      />
+                <div ref={accessCodeSectionRef} id="access-code-step">
+                  <form onSubmit={handleVerifyCode} noValidate className="space-y-3 pt-1">
+                    <div className="flex items-center gap-2">
+                      <span className="w-7 h-7 rounded-lg bg-emerald-600 text-white text-xs font-bold flex items-center justify-center shrink-0 tabular-nums">
+                        3
+                      </span>
+                      <label
+                        htmlFor="access-code-input"
+                        className="font-display font-semibold text-sm sm:text-base text-slate-900"
+                      >
+                        Enter Access Code to Unlock Registration
+                      </label>
                     </div>
 
-                    <button
-                      type="submit"
-                      disabled={verifyingCode || !accessCode.trim()}
-                      className="min-h-[48px] px-6 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0"
-                    >
-                      <span>{verifyingCode ? 'Verifying...' : 'Verify Code'}</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
-                  </div>
+                    <div className="flex flex-col sm:flex-row gap-2.5">
+                      <div className="relative flex-1">
+                        <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          ref={accessCodeInputRef}
+                          id="access-code-input"
+                          type="text"
+                          value={accessCode}
+                          onChange={(e) => {
+                            setAccessCode(e.target.value.toUpperCase());
+                            if (codeError) setCodeError(null);
+                          }}
+                          placeholder="e.g. LOA-XXXX-XXXX"
+                          autoComplete="off"
+                          autoCapitalize="characters"
+                          className="w-full min-h-[48px] pl-10 pr-4 rounded-xl border border-slate-300 bg-white font-mono text-sm tracking-wider text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
+                        />
+                      </div>
 
-                  {codeError && (
-                    <div
-                      role="alert"
-                      className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5"
-                    >
-                      {codeError}
+                      <button
+                        type="submit"
+                        disabled={verifyingCode}
+                        className="min-h-[48px] px-6 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0"
+                      >
+                        <span>{verifyingCode ? 'Verifying...' : 'Verify & Register'}</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
                     </div>
-                  )}
-                </form>
+
+                    {codeError && (
+                      <div
+                        role="alert"
+                        className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5"
+                      >
+                        {codeError}
+                      </div>
+                    )}
+                  </form>
+                </div>
               </div>
 
               <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 text-sm">
@@ -624,14 +710,14 @@ export function WelcomeGate({
               </button>
             </form>
 
-            <div className="pt-4 border-t border-slate-200 flex items-center justify-between text-sm">
-              <span className="text-slate-600">New student?</span>
+            <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 text-sm">
+              <span className="text-slate-600">New student without an account?</span>
               <button
                 type="button"
-                onClick={() => setView('welcome')}
-                className="font-semibold text-emerald-700 hover:text-emerald-800"
+                onClick={openNewStudentRegistration}
+                className="min-h-[40px] px-3.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 font-semibold text-emerald-800 hover:bg-emerald-100 transition-colors"
               >
-                Verify Access Code
+                Register with Access Code
               </button>
             </div>
           </div>

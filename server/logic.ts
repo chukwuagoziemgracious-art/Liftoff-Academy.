@@ -1203,10 +1203,12 @@ export function selectSundayBiblePassage(
   state: Pick<DatabaseState, 'biblePassages'>,
   dateKey: string,
 ): StoredBiblePassage | null {
-  const pool =
+  const rawPool =
     state.biblePassages && state.biblePassages.length > 0
       ? state.biblePassages
       : getDefaultSundayBiblePassages();
+  const activePool = rawPool.filter((p) => p.isActive !== false);
+  const pool = activePool.length > 0 ? activePool : rawPool;
   if (pool.length === 0) return null;
 
   const scheduled = pool.find((p) => p.scheduledDate === dateKey);
@@ -1215,10 +1217,7 @@ export function selectSundayBiblePassage(
   // Deterministic weekly rotation in Africa/Lagos calendar so every Sunday gets a fresh scripture
   const epochDays = Math.floor(Date.parse(`${dateKey}T00:00:00Z`) / 86_400_000);
   const weekIndex = Math.max(0, Math.floor(epochDays / 7));
-  if (pool.length > 1) {
-    return pool[weekIndex % pool.length];
-  }
-  return pool.find((p) => p.isActive) ?? pool[0];
+  return pool[weekIndex % pool.length] ?? pool[0];
 }
 
 export function publishSundayBiblePassageToGeneralClass(
@@ -2613,5 +2612,58 @@ export function buildAdminStudentAnalyticsReport(
     students: studentReports,
   };
 }
+
+export function formatStepByStepExplanation(params: {
+  explanation: string;
+  questionText?: string;
+  topic?: string;
+  correctOptionLabel?: string;
+}): { steps: string[]; conceptTip: string } {
+  const clean = (params.explanation || '').trim();
+  const topicLabel = params.topic?.trim();
+  if (!clean) {
+    return {
+      steps: [
+        ...(params.correctOptionLabel
+          ? [`Verified Answer: ${params.correctOptionLabel}.`]
+          : ['Review the core UTME principle tested in the question stem.']),
+        'Compare each option carefully against the exact units, definitions, or qualifiers in the question.',
+      ],
+      conceptTip: topicLabel
+        ? `Revise ${topicLabel} inside Lessons or Quick Revision Centre to lock in this rule.`
+        : 'Re-check key definitions and units before choosing an option.',
+    };
+  }
+
+  // Split multi-part explanations into clean numbered working steps (preserve equations like "2.0" or "e.g.")
+  const rawSegments = clean
+    .split(/(?:\r?\n+|(?<=[;!?])\s+|(?<=[^0-9]\.)\s+(?=[A-Z0-9])|(?:\s+=>\s+|\s+→\s+))/)
+    .map((seg) => seg.trim())
+    .filter((seg) => seg.length > 2);
+
+  const steps: string[] = [];
+  for (const seg of rawSegments) {
+    if (steps.length >= 6) break;
+    steps.push(seg.replace(/^Step\s*\d+[:.\-]\s*/i, ''));
+  }
+
+  if (steps.length === 1 && clean.includes('=')) {
+    const eqParts = clean.split(/\s*=\s*/).map((s) => s.trim()).filter(Boolean);
+    if (eqParts.length >= 3) {
+      steps.splice(0, 1, `Formula / Relationship: ${eqParts[0]} = ${eqParts[1]}`, `Substitution & Result: ${eqParts.slice(1).join(' = ')}`);
+    }
+  }
+
+  if (params.correctOptionLabel && !steps.some((s) => s.includes(params.correctOptionLabel!))) {
+    steps.push(`Final Conclusion: Option ${params.correctOptionLabel} is correct.`);
+  }
+
+  const conceptTip = topicLabel
+    ? `UTME Focus (${topicLabel}): Watch signs, units, and qualifiers (NOT / EXCEPT) before selecting your final option.`
+    : 'UTME Focus: Double-check units, signs, and question qualifiers before confirming your answer.';
+
+  return { steps, conceptTip };
+}
+
 
 

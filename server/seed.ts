@@ -25,6 +25,18 @@ import {
   createWoundsToWingsPrescribedNovel,
   getWoundsToWingsMockQuestions,
 } from './novel-seed.ts';
+import {
+  createBrainstormingSessionForDate,
+  getDefaultRevisionItems,
+  getDefaultUtmeAnnouncements,
+} from './revision-seed.ts';
+import type {
+  AnnouncementCategory,
+  BrainstormingSession,
+  ClassQuestion,
+  FlashcardProgressRecord,
+  RevisionItem,
+} from '../src/types/app.ts';
 
 export const DEFAULT_MOCK_SCORING_CONFIG: MockScoringConfig = {
   englishQuestionCount: 60,
@@ -366,6 +378,11 @@ export interface StoredAnnouncement {
   title: string;
   body: string;
   authorName: string;
+  category?: AnnouncementCategory;
+  isPinned?: boolean;
+  isImportant?: boolean;
+  sourceLabel?: string;
+  effectiveDate?: string | null;
   createdAt: string;
 }
 
@@ -394,6 +411,10 @@ export interface DatabaseState {
   biblePassages: StoredBiblePassage[];
   notifications: StoredNotification[];
   announcements: StoredAnnouncement[];
+  revisionItems?: RevisionItem[];
+  flashcardProgressByUser?: Record<string, Record<string, FlashcardProgressRecord>>;
+  brainstormingSessions?: BrainstormingSession[];
+  classQuestions?: ClassQuestion[];
   revokedTokens: string[];
   prescribedNovel: PrescribedNovelMetadata;
   novelProgressByUser: Record<string, NovelReaderProgress>;
@@ -1371,15 +1392,7 @@ export function createInitialDatabaseState(): DatabaseState {
 
   const biblePassages: StoredBiblePassage[] = getDefaultSundayBiblePassages(now);
 
-  const announcements: StoredAnnouncement[] = [
-    {
-      id: 'ann-1',
-      title: 'Welcome to LiftOff Academy UTME Prep',
-      body: 'Complete your 4-subject JAMB registration, maintain at least 3 hours of daily reading, and join our 8 PM Monday–Saturday cooperative tutorial sessions.',
-      authorName: 'Administrator',
-      createdAt: now,
-    },
-  ];
+  const announcements: StoredAnnouncement[] = getDefaultUtmeAnnouncements(now);
 
   const initialSyllabus = getInitialSyllabusTopics();
   const initialMockQuestions = getInitialMockQuestions(initialSyllabus);
@@ -1391,6 +1404,8 @@ export function createInitialDatabaseState(): DatabaseState {
     now,
     subjectNameById,
   );
+
+  const todayKey = now.slice(0, 10);
 
   return {
     settings: {
@@ -1429,6 +1444,10 @@ export function createInitialDatabaseState(): DatabaseState {
     biblePassages,
     notifications: [],
     announcements,
+    revisionItems: getDefaultRevisionItems(now),
+    flashcardProgressByUser: {},
+    brainstormingSessions: [createBrainstormingSessionForDate(todayKey, new Date().getDay(), now)],
+    classQuestions: [],
     revokedTokens: [],
     prescribedNovel: createDefaultPrescribedNovel(now),
     novelProgressByUser: {},
