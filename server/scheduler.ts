@@ -391,17 +391,13 @@ export async function runScheduledTick(store: LiftOffStore) {
     const sixHoursMs = 6 * 60 * 60 * 1000;
     const lastBackupMs = state.lastBackupAt ? Date.parse(state.lastBackupAt) : 0;
     if (!lastBackupMs || Date.now() - lastBackupMs > sixHoursMs) {
+      // createBackupSnapshot already persists lastBackupAt. Do not immediately
+      // mutate schedulerRuns here: that would write the entire Supabase state
+      // document a second time for the same backup cycle.
       const snap = await store.createBackupSnapshot();
-      await store.mutate((draft) => {
-        draft.schedulerRuns.unshift({
-          id: crypto.randomUUID(),
-          taskName: 'auto_backup_snapshot',
-          status: 'ok',
-          message: `Created automatic backup snapshot (${Math.round(snap.sizeBytes / 1024)} KB)`,
-          ranAt: snap.backupAt,
-        });
-        draft.schedulerRuns = draft.schedulerRuns.slice(0, 40);
-      });
+      console.info(
+        `[LiftOff Scheduler] Automatic backup completed (${Math.round(snap.sizeBytes / 1024)} KB)`,
+      );
     }
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : String(err);
