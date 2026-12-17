@@ -6,6 +6,7 @@ import {
   KeyRound,
   Lock,
   MessageCircle,
+  ShieldCheck,
   UserPlus,
 } from 'lucide-react';
 import { apiRequest, ApiError } from '../lib/api';
@@ -252,6 +253,17 @@ export function WelcomeGate({
           </button>
 
           <div className="flex items-center gap-2 shrink-0">
+            {onOpenPrivateAdmin && (
+              <button
+                type="button"
+                onClick={onOpenPrivateAdmin}
+                className="min-h-[42px] px-3 sm:px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5"
+                title="Open Administrator Console"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span>Admin</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={openNewStudentRegistration}
@@ -631,13 +643,13 @@ export function WelcomeGate({
           </div>
         )}
 
-        {/* STUDENT SIGN IN VIEW */}
+        {/* SIGN IN VIEW */}
         {view === 'login' && (
           <div className="max-w-md mx-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-8 space-y-6">
             <div className="space-y-1.5">
-              <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">Student Sign In</h1>
+              <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">Sign In</h1>
               <p className="text-sm text-slate-600 dark:text-slate-300">
-                Sign in with the email and password you registered at LiftOff Academy.
+                Sign in with your email and password (student or administrator account).
               </p>
             </div>
 
@@ -658,7 +670,7 @@ export function WelcomeGate({
                   required
                   value={loginEmail}
                   onChange={(e) => setLoginEmail(e.target.value)}
-                  placeholder="student@example.com"
+                  placeholder="name@example.com"
                   className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
@@ -711,14 +723,23 @@ export function WelcomeGate({
             </form>
 
             <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-sm">
-              <span className="text-slate-600 dark:text-slate-400">New student without an account?</span>
               <button
                 type="button"
                 onClick={openNewStudentRegistration}
-                className="min-h-[40px] px-3.5 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 font-semibold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 transition-colors"
+                className="text-xs text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
               >
-                Register with Access Code
+                New student registration →
               </button>
+              {onOpenPrivateAdmin && (
+                <button
+                  type="button"
+                  onClick={onOpenPrivateAdmin}
+                  className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 flex items-center gap-1.5"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>Admin Console</span>
+                </button>
+              )}
             </div>
           </div>
         )}

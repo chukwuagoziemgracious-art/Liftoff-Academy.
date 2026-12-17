@@ -575,7 +575,7 @@ app.post('/api/auth/login', async (req, res) => {
   try {
     const state = await store.loadState();
     const user = state.users.find((u) => u.email === email);
-    if (!user || user.role !== 'student' || !verifyPassword(password, user.passwordHash)) {
+    if (!user || !verifyPassword(password, user.passwordHash)) {
       res.status(401).json({ error: 'Invalid email or password.' });
       return;
     }
@@ -583,13 +583,13 @@ app.post('/api/auth/login', async (req, res) => {
     const sessionToken = signToken(
       {
         sub: user.id,
-        role: 'student',
+        role: user.role,
         purpose: 'session',
       },
       7 * 24 * 60 * 60,
     );
 
-    const accessExpired = isStudentAccessExpired(user, state);
+    const accessExpired = user.role === 'student' ? isStudentAccessExpired(user, state) : false;
     setAuthCookie(res, req, sessionToken);
     res.json({
       token: sessionToken,
@@ -3091,7 +3091,10 @@ app.post('/api/admin/login', async (req, res) => {
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
 
   try {
-    const admin = await store.findAdminAccount();
+    const state = await store.loadState();
+    const admin =
+      state.users.find((u) => u.email === email && u.role === 'admin') ||
+      (await store.findAdminAccount());
 
     if (admin && email && password) {
       if (admin.email !== email) {
@@ -3164,6 +3167,69 @@ app.post('/api/admin/login', async (req, res) => {
     res.status(500).json({
       error: formatBackendStorageError(err, 'Administrator login failed.'),
     });
+  }
+});
+
+app.post('/api/admin/recover/reset', async (req, res) => {
+  const ip = getClientIp(req);
+  if (!checkRateLimit(`adminrec:${ip}`, 6, 60_000)) {
+    res.status(429).json({ error: 'Too many reset attempts. Please wait a minute.' });
+    return;
+  }
+
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
+  const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
+
+  if (!email || !phone || newPassword.length < 8) {
+    res.status(400).json({
+      error: 'Enter your registered administrator email, registered phone number, and a new password (8+ characters).',
+    });
+    return;
+  }
+
+  try {
+    const state = await store.loadState();
+    const cleanPhone = phone.replace(/\D/g, '');
+    const admin = state.users.find(
+      (u) =>
+        u.role === 'admin' &&
+        u.email === email &&
+        u.phone.replace(/\D/g, '') === cleanPhone,
+    );
+
+    if (!admin) {
+      res.status(401).json({
+        error: 'Administrator record matching that email and registered phone number was not found.',
+      });
+      return;
+    }
+
+    await store.mutate((draft) => {
+      const target = draft.users.find((u) => u.id === admin.id);
+      if (target) {
+        target.passwordHash = hashPassword(newPassword);
+      }
+    });
+
+    const token = signToken(
+      {
+        sub: admin.id,
+        role: 'admin',
+        purpose: 'session',
+      },
+      7 * 24 * 60 * 60,
+    );
+    setAuthCookie(res, req, token);
+    const updated = await store.findUserById(admin.id);
+    res.json({
+      token,
+      user: toPublicProfile(updated || admin),
+      message: 'Administrator password reset successfully.',
+    });
+  } catch (err) {
+    console.error('[LiftOff API] /api/admin/recover/reset failed:', err);
+    res.status(500).json({ error: 'Could not reset administrator password.' });
   }
 });
 

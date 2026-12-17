@@ -28,7 +28,7 @@ export function AdminAuthGate({
   const [statusError, setStatusError] = useState<string | null>(null);
 
   // 'auto' determines mode from server status; user can also explicitly toggle
-  const [viewMode, setViewMode] = useState<'auto' | 'setup' | 'signin'>('auto');
+  const [viewMode, setViewMode] = useState<'auto' | 'setup' | 'signin' | 'recover'>('auto');
   const [usePasscodeMode, setUsePasscodeMode] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
@@ -122,6 +122,32 @@ export function AdminAuthGate({
     }
   }
 
+  async function handleAdminReset(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+    try {
+      const res = await apiRequest<{ token: string; user: UserProfile; message: string }>(
+        '/api/admin/recover/reset',
+        {
+          method: 'POST',
+          token: null,
+          skipExpiredHandler: true,
+          body: {
+            email: adminEmail,
+            phone: adminPhone,
+            newPassword: adminPassword,
+          },
+        },
+      );
+      onAuthenticated(res.token, res.user);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Administrator password reset failed.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
   const isSetupMode =
     viewMode === 'setup' ||
     (viewMode === 'auto' &&
@@ -129,6 +155,8 @@ export function AdminAuthGate({
       adminStatus?.requiresInitialSetup === true &&
       adminStatus.adminClaimed === false &&
       adminStatus.envPasscodeConfigured === false);
+
+  const isRecoverMode = viewMode === 'recover';
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
@@ -180,12 +208,18 @@ export function AdminAuthGate({
                   <span>Restricted Administration Route</span>
                 </div>
                 <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
-                  {isSetupMode ? 'Claim Administrator Account' : 'Administrator Sign In'}
+                  {isSetupMode
+                    ? 'Claim Administrator Account'
+                    : isRecoverMode
+                      ? 'Reset Administrator Password'
+                      : 'Administrator Sign In'}
                 </h1>
                 <p className="text-sm text-slate-600 dark:text-slate-300">
                   {isSetupMode
                     ? 'Enter your details below to claim the primary administrator account. Once claimed, these credentials are saved permanently.'
-                    : 'Sign in with your administrator credentials to open the LiftOff Academy Admin Console.'}
+                    : isRecoverMode
+                      ? 'Enter your registered administrator email and phone number to set a new password.'
+                      : 'Sign in with your administrator credentials to open the LiftOff Academy Admin Console.'}
                 </p>
               </div>
 
@@ -305,6 +339,104 @@ export function AdminAuthGate({
                     </button>
                   </div>
                 </form>
+              ) : isRecoverMode ? (
+                <form onSubmit={handleAdminReset} className="space-y-4">
+                  <div>
+                    <label
+                      htmlFor="adm-rec-email"
+                      className="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1.5"
+                    >
+                      Registered Administrator Email
+                    </label>
+                    <input
+                      id="adm-rec-email"
+                      type="email"
+                      required
+                      value={adminEmail}
+                      onChange={(e) => setAdminEmail(e.target.value)}
+                      placeholder="admin@example.com"
+                      className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="adm-rec-phone"
+                      className="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1.5"
+                    >
+                      Registered Phone / WhatsApp Number
+                    </label>
+                    <input
+                      id="adm-rec-phone"
+                      type="tel"
+                      required
+                      value={adminPhone}
+                      onChange={(e) => setAdminPhone(e.target.value)}
+                      placeholder="e.g. 09022201727"
+                      className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="adm-rec-newpass"
+                      className="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1.5"
+                    >
+                      New Administrator Password (8+ characters)
+                    </label>
+                    <div className="relative">
+                      <input
+                        id="adm-rec-newpass"
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        minLength={8}
+                        value={adminPassword}
+                        onChange={(e) => setAdminPassword(e.target.value)}
+                        placeholder="Choose a new secure password"
+                        className="w-full min-h-[46px] pl-3.5 pr-11 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((v) => !v)}
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1"
+                      >
+                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  {error && (
+                    <div
+                      role="alert"
+                      className="text-sm text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 rounded-xl px-3.5 py-2.5"
+                    >
+                      {error}
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full min-h-[48px] px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-emerald-600 hover:bg-slate-800 dark:hover:bg-emerald-500 disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2"
+                  >
+                    <Lock className="w-4 h-4" />
+                    <span>{loading ? 'Resetting Password...' : 'Reset Password & Enter Console'}</span>
+                  </button>
+
+                  <div className="pt-2 text-center">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setError(null);
+                        setViewMode('signin');
+                      }}
+                      className="text-xs text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 underline font-medium"
+                    >
+                      Back to Administrator Sign In
+                    </button>
+                  </div>
+                </form>
               ) : (
                 <form onSubmit={handleAdminLogin} className="space-y-4">
                   {usePasscodeMode ? (
@@ -345,12 +477,24 @@ export function AdminAuthGate({
                         />
                       </div>
                       <div>
-                        <label
-                          htmlFor="adm-login-pass"
-                          className="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1.5"
-                        >
-                          Password
-                        </label>
+                        <div className="flex items-center justify-between mb-1.5">
+                          <label
+                            htmlFor="adm-login-pass"
+                            className="text-sm font-medium text-slate-700 dark:text-slate-200"
+                          >
+                            Password
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setError(null);
+                              setViewMode('recover');
+                            }}
+                            className="text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300"
+                          >
+                            Forgot password?
+                          </button>
+                        </div>
                         <div className="relative">
                           <input
                             id="adm-login-pass"
