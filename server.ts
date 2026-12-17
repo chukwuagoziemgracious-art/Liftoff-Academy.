@@ -573,8 +573,7 @@ app.post('/api/auth/login', async (req, res) => {
   }
 
   try {
-    const state = await store.loadState();
-    const user = state.users.find((u) => u.email === email);
+    const user = await store.findUserByEmail(email);
     if (!user || !verifyPassword(password, user.passwordHash)) {
       res.status(401).json({ error: 'Invalid email or password.' });
       return;
@@ -589,7 +588,9 @@ app.post('/api/auth/login', async (req, res) => {
       7 * 24 * 60 * 60,
     );
 
-    const accessExpired = user.role === 'student' ? isStudentAccessExpired(user, state) : false;
+    const expiryMs = user.accessExpiresAt ? Date.parse(user.accessExpiresAt) : NaN;
+    const accessExpired =
+      user.role === 'student' && Number.isFinite(expiryMs) && expiryMs <= Date.now();
     setAuthCookie(res, req, sessionToken);
     res.json({
       token: sessionToken,
@@ -3091,10 +3092,7 @@ app.post('/api/admin/login', async (req, res) => {
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
 
   try {
-    const state = await store.loadState();
-    const admin =
-      state.users.find((u) => u.email === email && u.role === 'admin') ||
-      (await store.findAdminAccount());
+    const admin = await store.findAdminAccount();
 
     if (admin && email && password) {
       if (admin.email !== email) {
