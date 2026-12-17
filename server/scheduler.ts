@@ -395,10 +395,11 @@ export async function runScheduledTick(store: LiftOffStore, dateOverride?: Date)
     // 6. Automatic backup snapshot every 6 hours (at most once per 6h)
     const sixHoursMs = 6 * 60 * 60 * 1000;
     const lastBackupMs = state.lastBackupAt ? Date.parse(state.lastBackupAt) : 0;
-    if (!lastBackupMs || Date.now() - lastBackupMs > sixHoursMs) {
-      // createBackupSnapshot already persists lastBackupAt. Do not immediately
-      // mutate schedulerRuns here: that would write the entire Supabase state
-      // document a second time for the same backup cycle.
+    if (!store.isSupabaseMode() && (!lastBackupMs || Date.now() - lastBackupMs > sixHoursMs)) {
+      // Supabase currently stores the whole academy state in one JSON row.
+      // Rewriting that multi-megabyte row solely to mark a backup causes
+      // statement timeouts. Keep automatic file snapshots for local storage;
+      // Supabase backups must use a dedicated snapshot mechanism.
       const snap = await store.createBackupSnapshot();
       console.info(
         `[LiftOff Scheduler] Automatic backup completed (${Math.round(snap.sizeBytes / 1024)} KB)`,
