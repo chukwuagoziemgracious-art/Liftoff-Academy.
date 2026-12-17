@@ -829,6 +829,18 @@ export class LiftOffStore {
   // --- Users ---
   async findUserByEmail(email: string): Promise<StoredUser | null> {
     const normalized = email.trim().toLowerCase();
+    if (this.supabase) {
+      // Authentication must not download and normalize the multi-megabyte academy state.
+      // Select only the users array from the existing JSON document.
+      const { data, error } = await this.supabase
+        .from('app_documents')
+        .select('users:payload->users')
+        .eq('key', 'liftoff_state')
+        .maybeSingle();
+      if (error) throw new StoreError(`Database user lookup failed: ${error.message}`, 500);
+      const users = Array.isArray(data?.users) ? (data.users as StoredUser[]) : [];
+      return users.find((u) => u.email?.trim().toLowerCase() === normalized) ?? null;
+    }
     return (await this.loadState()).users.find((u) => u.email === normalized) ?? null;
   }
 
@@ -837,6 +849,17 @@ export class LiftOffStore {
   }
 
   async findAdminAccount(): Promise<StoredUser | null> {
+    if (this.supabase) {
+      // Admin status and sign-in need only the users array, not the entire learning database.
+      const { data, error } = await this.supabase
+        .from('app_documents')
+        .select('users:payload->users')
+        .eq('key', 'liftoff_state')
+        .maybeSingle();
+      if (error) throw new StoreError(`Database administrator lookup failed: ${error.message}`, 500);
+      const users = Array.isArray(data?.users) ? (data.users as StoredUser[]) : [];
+      return users.find((u) => u.role === 'admin') ?? null;
+    }
     return (await this.loadState()).users.find((u) => u.role === 'admin') ?? null;
   }
 
