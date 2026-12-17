@@ -295,6 +295,94 @@ Respond interactively in the group: acknowledge ${params.studentName} by name, c
   }
 }
 
+export async function generateGeneralClassAiReply(params: {
+  aiTutorEnabled: boolean;
+  studentName: string;
+  studentMessage: string;
+  imageDataUrl?: string;
+  recentMessages: Array<{ authorName: string; content: string }>;
+  todaySubjectName?: string;
+}): Promise<{ ok: true; text: string } | { ok: false; status: AiServiceStatus }> {
+  const availability = getAiAvailability(params.aiTutorEnabled);
+  if (!availability.available) return { ok: false, status: availability };
+
+  const ai = getGeminiClient();
+  if (!ai) {
+    return {
+      ok: false,
+      status: {
+        available: false,
+        reason: 'api_key_missing',
+        message: 'Server GEMINI_API_KEY is not configured.',
+      },
+    };
+  }
+
+  try {
+    const thread = params.recentMessages
+      .slice(-8)
+      .map((m) => `${m.authorName}: ${m.content}`)
+      .join('\n');
+
+    const promptText = [
+      params.todaySubjectName ? `Today's Scheduled UTME Subject Focus: ${params.todaySubjectName}.` : '',
+      thread ? `Recent General Class messages:\n${thread}` : '',
+      `${params.studentName} asked in General Class:\n"${params.studentMessage || '(Sent an image question for explanation)'}"`,
+      `Give a helpful, clear, encouraging UTME-standard explanation directly addressing ${params.studentName} in General Class. Keep it focused and easy to read on mobile.`,
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    let contents: Parameters<GoogleGenAI['models']['generateContent']>[0]['contents'] = promptText;
+    if (params.imageDataUrl) {
+      const m = params.imageDataUrl.match(/^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,(.+)$/i);
+      if (m) {
+        contents = [
+          {
+            inlineData: {
+              mimeType: m[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : m[1].toLowerCase(),
+              data: m[2],
+            },
+          },
+          { text: promptText },
+        ];
+      }
+    }
+
+    const response = await generateWithFallback(ai, (model) => ({
+      model,
+      contents,
+      config: {
+        systemInstruction:
+          'You are @liftoff tutor, the official AI Study Tutor inside LiftOff Academy General Class. Answer tagged questions or general AI questions clearly with step-by-step reasoning and Unicode textbook math notation (x², √3, 30°, ×, ÷, ⇒) without LaTeX $ delimiters.',
+      },
+    }));
+
+    const rawText = response.text?.trim();
+    if (!rawText) {
+      return {
+        ok: false,
+        status: {
+          available: false,
+          reason: 'upstream_error',
+          message: 'AI tutor returned an empty response.',
+        },
+      };
+    }
+
+    return { ok: true, text: cleanAiMathText(rawText) };
+  } catch (err) {
+    return {
+      ok: false,
+      status: {
+        available: false,
+        reason: 'upstream_error',
+        message: `AI service unavailable (${err instanceof Error ? err.message : 'error'}).`,
+      },
+    };
+  }
+}
+
 export async function generateCooperativeAssignmentQuestions(params: {
   aiTutorEnabled: boolean;
   subjectName: string;

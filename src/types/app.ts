@@ -71,6 +71,16 @@ export interface LessonConceptCheck {
   reexplanation?: string;
 }
 
+export interface LessonVideoEmbed {
+  youtubeId: string;
+  title: string;
+  durationLabel: string;
+  durationSeconds?: number;
+  channelName: string;
+  keyTakeaway?: string;
+  summary?: string;
+}
+
 export interface Lesson {
   id: string;
   subjectId: string;
@@ -82,6 +92,7 @@ export interface Lesson {
   content: string;
   conceptChecks?: LessonConceptCheck[];
   conceptCheckCount?: number;
+  videoEmbed?: LessonVideoEmbed;
   materialTitle?: string;
   materialUrl?: string;
   durationMinutes: number;
@@ -261,8 +272,22 @@ export interface CommunityMessage {
   authorRole: UserRole;
   content: string;
   isPinned: boolean;
-  messageType?: 'chat' | 'system' | 'sunday_bible';
+  messageType?: 'chat' | 'system' | 'sunday_bible' | 'ai_tutor' | 'brainstorm_results';
+  attachmentType?: 'image';
+  attachmentDataUrl?: string;
+  replyToId?: string;
+  replyToAuthor?: string;
+  replyToExcerpt?: string;
+  mentions?: string[];
   createdAt: string;
+}
+
+export interface CommunityMemberTagOption {
+  id: string;
+  name: string;
+  handle: string;
+  role: UserRole | 'ai';
+  subtitle?: string;
 }
 
 export interface TutorialMessage {
@@ -1104,11 +1129,36 @@ export interface AppUpdateCheckResponse {
 }
 
 // ==========================================
-// QUICK REVISION CENTRE (FORMULAS, NOTES, FLASHCARDS)
+// VISUAL STICKY NOTES & FLASHCARDS
 // ==========================================
 
 export type RevisionItemType = 'formula' | 'note' | 'flashcard';
 export type FlashcardMasteryStatus = 'new' | 'learning' | 'mastered';
+export type StickyNoteColor = 'amber' | 'sky' | 'emerald' | 'rose' | 'violet' | 'teal';
+export type StickyDiagramKind =
+  | 'right_triangle'
+  | 'cube_3d'
+  | 'exp_curve'
+  | 'sine_wave'
+  | 'coord_box'
+  | 'circle_centre'
+  | 'projectile_arc'
+  | 'series_parallel'
+  | 'converging_lens'
+  | 'half_life_decay'
+  | 'ph_scale'
+  | 'electrolysis_cell'
+  | 'equilibrium_shift'
+  | 'periodic_arrows'
+  | 'osmosis_cell'
+  | 'punnett_square'
+  | 'nitrogen_cycle'
+  | 'heart_chambers'
+  | 'supply_demand'
+  | 'cost_curves_mc_ac'
+  | 'contours_valley'
+  | 'ruminant_stomach'
+  | 't_account';
 
 export interface RevisionItem {
   id: string;
@@ -1124,6 +1174,9 @@ export interface RevisionItem {
   flashcardFront?: string;
   flashcardBack?: string;
   memoryHook?: string;
+  stickyColor?: StickyNoteColor;
+  visualCue?: string;
+  diagramKind?: StickyDiagramKind;
   difficulty?: 'core' | 'high_yield' | 'tricky';
   createdAt: string;
 }
@@ -1158,6 +1211,37 @@ export interface BrainstormingResponse {
   createdAt: string;
 }
 
+export interface BrainstormingMcqQuestion {
+  id: string;
+  questionText: string;
+  options: [string, string, string, string];
+  correctIndex?: number;
+  explanation?: string;
+  topic?: string;
+}
+
+export interface BrainstormingAttempt {
+  userId: string;
+  studentName: string;
+  startedAt: string;
+  mustEndAt: string;
+  answers: Record<string, number>;
+  submittedAt: string | null;
+  score: number | null;
+  totalQuestions: number;
+  durationSeconds?: number;
+}
+
+export interface BrainstormingRankingEntry {
+  rank?: number;
+  userId: string;
+  studentName: string;
+  score: number;
+  totalQuestions: number;
+  percentage: number;
+  durationSeconds?: number;
+}
+
 export interface BrainstormingSession {
   id: string;
   dateKey: string;
@@ -1166,6 +1250,17 @@ export interface BrainstormingSession {
   title: string;
   prompt: string;
   guidancePoints: string[];
+  mode?: 'mcq_timed' | 'discussion';
+  durationMinutes?: number;
+  opensAt?: string;
+  closesAt?: string;
+  questions?: BrainstormingMcqQuestion[];
+  questionCount?: number;
+  attemptsByUser?: Record<string, BrainstormingAttempt>;
+  myAttempt?: BrainstormingAttempt | null;
+  rankings?: BrainstormingRankingEntry[];
+  gradedAt?: string | null;
+  resultsPostedToGroup?: boolean;
   status: 'live' | 'closed';
   responses: BrainstormingResponse[];
   summaryNote?: string;

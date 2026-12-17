@@ -276,7 +276,7 @@ export function NovelStudySection({
 
   if (loading) {
     return (
-      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center text-sm text-slate-500 dark:text-slate-400">
         Loading 2027 Prescribed Use of English Novel (<em>Wounds to Wings</em>)...
       </div>
     );
@@ -284,7 +284,7 @@ export function NovelStudySection({
 
   if (!novel) {
     return (
-      <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-sm text-rose-800">
+      <div className="rounded-2xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/50 p-6 text-sm text-rose-800 dark:text-rose-200">
         {statusNotice || 'Prescribed novel data is unavailable.'}
       </div>
     );
@@ -296,7 +296,7 @@ export function NovelStudySection({
   return (
     <div className="space-y-5">
       {/* Header Banner */}
-      <div className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-950 via-emerald-900 to-teal-900 p-5 text-white shadow-sm">
+      <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900 bg-gradient-to-br from-emerald-950 via-emerald-900 to-teal-900 p-5 text-white shadow-sm">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
@@ -331,8 +331,8 @@ export function NovelStudySection({
 
       {/* Honest Copyright & Text Import Notice */}
       {!novel.hasAuthorizedFullText && (
-        <div className="flex items-start gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950">
-          <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
+        <div className="flex items-start gap-3 rounded-2xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 p-4 text-xs text-amber-950 dark:text-amber-200">
+          <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700 dark:text-amber-400" />
           <div className="space-y-1">
             <p className="font-bold">Full Novel Text Awaiting Authorized Upload</p>
             <p className="leading-relaxed">
@@ -343,7 +343,7 @@ export function NovelStudySection({
       )}
 
       {statusNotice && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-900">
+        <div className="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 px-4 py-2.5 text-xs font-medium text-emerald-900 dark:text-emerald-200">
           {statusNotice}
         </div>
       )}
@@ -366,7 +366,7 @@ export function NovelStudySection({
               className={`inline-flex min-h-[42px] items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
                 active
                   ? 'bg-emerald-700 text-white shadow-xs'
-                  : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  : 'border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
               }`}
             >
               <Icon className="h-4 w-4" />
@@ -380,12 +380,12 @@ export function NovelStudySection({
       {activeTab === 'reader' && (
         <div className="grid gap-5 lg:grid-cols-[280px_1fr]">
           {/* Chapter List */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-4">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Chapters ({novel.chapters.length})
             </h2>
             {novel.chapters.length === 0 ? (
-              <p className="mt-3 text-xs leading-relaxed text-slate-500">
+              <p className="mt-3 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
                 No chapters imported yet. Once the administrator pastes or uploads an authorized copy of <em>Wounds to Wings</em>, chapters, summaries, audio read-aloud, and personal notes will appear here.
               </p>
             ) : (
@@ -400,8 +400,8 @@ export function NovelStudySection({
                       onClick={() => handleSelectChapter(ch.id)}
                       className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-xs transition ${
                         isActive
-                          ? 'bg-emerald-50 font-bold text-emerald-900 ring-1 ring-emerald-200'
-                          : 'text-slate-700 hover:bg-slate-50'
+                          ? 'bg-emerald-50 dark:bg-emerald-950/60 font-bold text-emerald-900 dark:text-emerald-300 ring-1 ring-emerald-200 dark:ring-emerald-800'
+                          : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
                       }`}
                     >
                       <span className="line-clamp-2">
@@ -422,13 +422,13 @@ export function NovelStudySection({
                 <div
                   className={`rounded-2xl border p-5 transition ${
                     sepiaMode
-                      ? 'border-amber-200 bg-[#fbf5e6] text-stone-900'
-                      : 'border-slate-200 bg-white text-slate-900'
+                      ? 'border-amber-200 dark:border-amber-900/60 bg-[#fbf5e6] dark:bg-[#231d14] text-stone-900 dark:text-amber-50'
+                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100'
                   }`}
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/70 pb-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/70 dark:border-slate-700/70 pb-3">
                     <div>
-                      <span className="font-mono text-[11px] font-semibold uppercase text-emerald-700">
+                      <span className="font-mono text-[11px] font-semibold uppercase text-emerald-700 dark:text-emerald-400">
                         Chapter {currentChapter.chapterNumber}
                         {currentChapter.estimatedMinutes
                           ? ` · ~${currentChapter.estimatedMinutes} min read`
@@ -447,7 +447,7 @@ export function NovelStudySection({
                         onClick={() =>
                           setFontSize((f) => (f === 'sm' ? 'md' : f === 'md' ? 'lg' : 'sm'))
                         }
-                        className="rounded-lg border border-slate-200 bg-white/80 px-2.5 py-1.5 text-xs font-bold text-slate-700"
+                        className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-800 px-2.5 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-200"
                         title="Cycle font size"
                       >
                         Aa ({fontSize.toUpperCase()})
@@ -455,14 +455,14 @@ export function NovelStudySection({
                       <button
                         type="button"
                         onClick={() => setSepiaMode((s) => !s)}
-                        className="rounded-lg border border-slate-200 bg-white/80 px-2.5 py-1.5 text-xs font-bold text-slate-700"
+                        className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-800 px-2.5 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-200"
                       >
-                        {sepiaMode ? 'Light' : 'Sepia'}
+                        {sepiaMode ? 'Standard' : 'Sepia'}
                       </button>
                       <button
                         type="button"
                         onClick={handleToggleBookmark}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white/80 px-2.5 py-1.5 text-xs font-bold text-slate-700"
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-800 px-2.5 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-200"
                       >
                         <Bookmark
                           className={`h-3.5 w-3.5 ${
@@ -485,14 +485,14 @@ export function NovelStudySection({
                   </div>
 
                   {currentChapter.audioUrl && (
-                    <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+                    <div className="mt-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-2.5">
                       <audio controls preload="none" src={currentChapter.audioUrl} className="w-full" />
                     </div>
                   )}
 
                   {currentChapter.summary && (
-                    <div className="mt-4 rounded-xl border border-emerald-200/70 bg-emerald-50/70 p-3.5 text-xs text-slate-800">
-                      <p className="font-bold text-emerald-900">Chapter Study Summary</p>
+                    <div className="mt-4 rounded-xl border border-emerald-200/70 dark:border-emerald-800/70 bg-emerald-50/70 dark:bg-emerald-950/40 p-3.5 text-xs text-slate-800 dark:text-slate-200">
+                      <p className="font-bold text-emerald-900 dark:text-emerald-300">Chapter Study Summary</p>
                       <p className="mt-1 leading-relaxed">{currentChapter.summary}</p>
                     </div>
                   )}
@@ -527,11 +527,11 @@ export function NovelStudySection({
                   </div>
 
                   {(currentChapter.keyEvents.length > 0 || currentChapter.examFocusNotes) && (
-                    <div className="mt-5 grid gap-3 border-t border-slate-200 pt-4 sm:grid-cols-2">
+                    <div className="mt-5 grid gap-3 border-t border-slate-200 dark:border-slate-700 pt-4 sm:grid-cols-2">
                       {currentChapter.keyEvents.length > 0 && (
-                        <div className="rounded-xl bg-slate-50 p-3 text-xs">
-                          <p className="font-bold text-slate-900">Key Plot Events</p>
-                          <ul className="mt-1.5 list-disc space-y-1 pl-4 text-slate-700">
+                        <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 p-3 text-xs">
+                          <p className="font-bold text-slate-900 dark:text-white">Key Plot Events</p>
+                          <ul className="mt-1.5 list-disc space-y-1 pl-4 text-slate-700 dark:text-slate-300">
                             {currentChapter.keyEvents.map((ev, idx) => (
                               <li key={idx}>{ev}</li>
                             ))}
@@ -539,9 +539,9 @@ export function NovelStudySection({
                         </div>
                       )}
                       {currentChapter.examFocusNotes && (
-                        <div className="rounded-xl bg-amber-50 p-3 text-xs">
-                          <p className="font-bold text-amber-900">UTME Exam Focus</p>
-                          <p className="mt-1.5 leading-relaxed text-slate-700">
+                        <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 p-3 text-xs">
+                          <p className="font-bold text-amber-900 dark:text-amber-300">UTME Exam Focus</p>
+                          <p className="mt-1.5 leading-relaxed text-slate-700 dark:text-slate-200">
                             {currentChapter.examFocusNotes}
                           </p>
                         </div>
@@ -549,12 +549,12 @@ export function NovelStudySection({
                     </div>
                   )}
                   {(prevChapter || nextChapter) && (
-                    <div className="mt-5 flex items-center justify-between gap-2 border-t border-slate-200 pt-4">
+                    <div className="mt-5 flex items-center justify-between gap-2 border-t border-slate-200 dark:border-slate-700 pt-4">
                       <button
                         type="button"
                         disabled={!prevChapter}
                         onClick={() => prevChapter && handleSelectChapter(prevChapter.id)}
-                        className="min-h-[40px] rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                        className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-40"
                       >
                         ← {prevChapter ? `Ch. ${prevChapter.chapterNumber}` : 'Start'}
                       </button>
@@ -562,7 +562,7 @@ export function NovelStudySection({
                         type="button"
                         disabled={!nextChapter}
                         onClick={() => nextChapter && handleSelectChapter(nextChapter.id)}
-                        className="min-h-[40px] rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-40"
+                        className="min-h-[40px] rounded-xl bg-slate-900 dark:bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800 dark:hover:bg-emerald-500 disabled:opacity-40"
                       >
                         {nextChapter ? `Next: Ch. ${nextChapter.chapterNumber} →` : 'Final Chapter'}
                       </button>
@@ -571,10 +571,10 @@ export function NovelStudySection({
                 </div>
 
                 {/* Personal Study Notes */}
-                <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
                   <div className="flex items-center justify-between">
-                    <p className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
-                      <StickyNote className="h-4 w-4 text-emerald-700" />
+                    <p className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
+                      <StickyNote className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
                       My Personal Notes — {currentChapter.title}
                     </p>
                     <button
@@ -591,14 +591,14 @@ export function NovelStudySection({
                     value={noteDraft}
                     onChange={(e) => setNoteDraft(e.target.value)}
                     placeholder="Write character motivations, key turning points, or memory cues for this chapter..."
-                    className="mt-2.5 w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-800 outline-none focus:border-emerald-500 focus:bg-white"
+                    className="mt-2.5 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-3 text-xs text-slate-800 dark:text-slate-100 outline-none focus:border-emerald-500 focus:bg-white dark:focus:bg-slate-800"
                   />
                 </div>
               </>
             ) : (
-              <div className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-600">
-                <div className="flex items-center gap-2 font-bold text-slate-900">
-                  <FileText className="h-5 w-5 text-emerald-700" />
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 text-sm text-slate-600 dark:text-slate-300">
+                <div className="flex items-center gap-2 font-bold text-slate-900 dark:text-white">
+                  <FileText className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
                   Official UTME Reading Text Overview
                 </div>
                 <p className="mt-2 text-xs leading-relaxed">
@@ -614,19 +614,19 @@ export function NovelStudySection({
       {activeTab === 'characters' && (
         <div className="grid gap-3 sm:grid-cols-2">
           {novel.characters.length === 0 ? (
-            <div className="sm:col-span-2 rounded-2xl border border-slate-200 bg-white p-6 text-xs text-slate-500">
+            <div className="sm:col-span-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 text-xs text-slate-500 dark:text-slate-400">
               Character profiles populate automatically as authorized chapters are imported or edited in Admin Console &rarr; Prescribed Novel.
             </div>
           ) : (
             novel.characters.map((c, idx) => (
-              <div key={c.id || idx} className="rounded-2xl border border-slate-200 bg-white p-4">
+              <div key={c.id || idx} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-bold text-slate-900">{c.name}</h3>
-                  <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">{c.name}</h3>
+                  <span className="rounded-md bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
                     {c.role}
                   </span>
                 </div>
-                <p className="mt-2 text-xs leading-relaxed text-slate-600">{c.traits}</p>
+                <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">{c.traits}</p>
               </div>
             ))
           )}
@@ -637,14 +637,14 @@ export function NovelStudySection({
       {activeTab === 'themes' && (
         <div className="grid gap-3 sm:grid-cols-2">
           {novel.coreThemes.length === 0 ? (
-            <div className="sm:col-span-2 rounded-2xl border border-slate-200 bg-white p-6 text-xs text-slate-500">
+            <div className="sm:col-span-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 text-xs text-slate-500 dark:text-slate-400">
               Core themes populate when authorized chapter guides or metadata are imported by the administrator.
             </div>
           ) : (
             novel.coreThemes.map((t, idx) => (
-              <div key={idx} className="rounded-2xl border border-slate-200 bg-white p-4">
-                <h3 className="text-sm font-bold text-emerald-900">{t.title}</h3>
-                <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
+              <div key={idx} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+                <h3 className="text-sm font-bold text-emerald-900 dark:text-emerald-300">{t.title}</h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
                   {t.explanation || t.description}
                 </p>
               </div>
@@ -656,9 +656,9 @@ export function NovelStudySection({
       {/* SETTINGS & EXAM BLUEPRINT TAB */}
       {activeTab === 'settings' && (
         <div className="space-y-4">
-          <div className="rounded-2xl border border-slate-200 bg-white p-5">
-            <h3 className="text-sm font-bold text-slate-900">UTME Use of English Question Split</h3>
-            <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">UTME Use of English Question Split</h3>
+            <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
               In LiftOff Academy Weekly Mock Exams, Use of English (60 questions) automatically reserves{' '}
               <strong>10 questions</strong> for <em>Wounds to Wings</em> once approved novel questions are present in the bank, alongside Comprehension/Cloze, Lexis &amp; Structure, and Oral Forms.
             </p>
@@ -668,9 +668,9 @@ export function NovelStudySection({
               const title = typeof s === 'string' ? s : s.place;
               const detail = typeof s === 'string' ? '' : s.significance;
               return (
-                <div key={idx} className="rounded-2xl border border-slate-200 bg-white p-4">
-                  <h3 className="text-sm font-bold text-slate-900">{title}</h3>
-                  {detail && <p className="mt-1 text-xs text-slate-600">{detail}</p>}
+                <div key={idx} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">{title}</h3>
+                  {detail && <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">{detail}</p>}
                 </div>
               );
             })}

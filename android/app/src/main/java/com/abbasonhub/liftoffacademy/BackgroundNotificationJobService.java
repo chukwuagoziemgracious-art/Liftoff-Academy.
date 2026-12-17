@@ -120,19 +120,27 @@ public class BackgroundNotificationJobService extends JobService {
             }
         }
 
-        JSONArray generalMessages = payload.optJSONArray("recentGeneralMessages");
-        if (generalMessages != null) {
-            for (int i = 0; i < generalMessages.length(); i++) {
-                JSONObject msg = generalMessages.optJSONObject(i);
+        JSONArray groupMessages = payload.optJSONArray("recentGroupMessages");
+        if (groupMessages == null || groupMessages.length() == 0) {
+            groupMessages = payload.optJSONArray("recentGeneralMessages");
+        }
+        if (groupMessages != null) {
+            for (int i = 0; i < groupMessages.length(); i++) {
+                JSONObject msg = groupMessages.optJSONObject(i);
                 if (msg == null) continue;
                 String id = msg.optString("id", "");
                 if (id.isEmpty() || seen.contains("gc:" + id)) continue;
+                String groupName = msg.optString("channelName", "General Class");
                 String author = msg.optString("authorName", "Classmate");
                 String content = msg.optString("content", "");
+                boolean hasAttachment = msg.optBoolean("hasAttachment", false);
+                if ((content == null || content.trim().isEmpty()) && hasAttachment) {
+                    content = "📷 Sent a photo";
+                }
                 String msgType = msg.optString("messageType", "chat");
                 String title = "sunday_bible".equals(msgType)
                     ? "Sunday Bible Passage in General Class"
-                    : "General Class · " + author;
+                    : groupName + " · " + author;
                 String channelId = "sunday_bible".equals(msgType)
                     ? SundayNotificationReceiver.CHANNEL_SUNDAY
                     : SundayNotificationReceiver.CHANNEL_GENERAL;

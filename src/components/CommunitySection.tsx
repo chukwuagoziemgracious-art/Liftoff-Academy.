@@ -1,23 +1,34 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
+  AtSign,
   BookHeart,
   CheckCircle2,
+  Clock,
   HelpCircle,
+  ImagePlus,
   MessageSquare,
   Pin,
   Plus,
+  Reply,
+  Search,
   Send,
   Sparkles,
   ThumbsUp,
+  Timer,
   Trash2,
+  Trophy,
   Users,
+  X,
 } from 'lucide-react';
 import { apiRequest, cachedApiRequest, getCachedApiData, setCachedApiData } from '../lib/api';
 import { getBrowserSupabase } from '../lib/supabase';
+import { AiMessageContent } from './AiMessageContent';
 import type {
   BrainstormingSession,
   ClassQuestion,
   CommunityChannel,
+  CommunityMemberTagOption,
   CommunityMessage,
   Subject,
   UserProfile,
@@ -25,39 +36,133 @@ import type {
 
 interface CommunitySectionProps {
   user: UserProfile;
+  initialChannelId?: string | null;
+  onConsumedInitialChannel?: () => void;
+  onActiveChannelChange?: (channelId: string | null) => void;
 }
 
 interface EngagementResponse {
   dateKey: string;
+  currentClock?: { dateKey: string; dayName: string; hour: number; minute: number };
   isSunday: boolean;
+  nextMorningSubject?: { subjectId: string; subjectName: string } | null;
   brainstormingSessions: BrainstormingSession[];
   classQuestions: ClassQuestion[];
   subjects: Subject[];
 }
 
-export function CommunitySection({ user }: CommunitySectionProps) {
+function compressImageToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read the selected image.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Invalid image file.'));
+      img.onload = () => {
+        const maxDim = 1024;
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const width = Math.max(1, Math.round(img.width * scale));
+        const height = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Image compression unavailable on this device.'));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        const compressed = canvas.toDataURL('image/jpeg', 0.78);
+        if (compressed.length > 1_100_000) {
+          resolve(canvas.toDataURL('image/jpeg', 0.6));
+        } else {
+          resolve(compressed);
+        }
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function formatCountdownSeconds(sec: number): string {
+  const safe = Math.max(0, Math.floor(sec));
+  const mins = Math.floor(safe / 60);
+  const rem = safe % 60;
+  return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}
+
+function renderMessageWithMentions(text: string): React.ReactNode {
+  const tokens = text.split(/(@liftoff\s+tutor|@[A-Za-z][A-Za-z0-9_.\- ]{0,26})/gi);
+  return tokens.map((part, idx) => {
+    if (part.startsWith('@') && part.length > 1) {
+      const isTutor = /^@liftoff\s+tutor$/i.test(part);
+      return (
+        <span
+          key={idx}
+          className={`font-semibold rounded px-1 py-0.5 ${
+            isTutor
+              ? 'bg-emerald-100 dark:bg-emerald-900/70 text-emerald-800 dark:text-emerald-200'
+              : 'bg-sky-100 dark:bg-sky-900/60 text-sky-800 dark:text-sky-200'
+          }`}
+        >
+          {part}
+        </span>
+      );
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
+}
+
+export function CommunitySection({
+  user,
+  initialChannelId,
+  onConsumedInitialChannel,
+  onActiveChannelChange,
+}: CommunitySectionProps) {
   const [communityTab, setCommunityTab] = useState<'chat' | 'brainstorm' | 'qa'>('chat');
 
   const [channels, setChannels] = useState<CommunityChannel[]>(
-    () => getCachedApiData<{ channels: CommunityChannel[] }>('/api/community/channels')?.channels ?? [],
-  );
-  const [activeChannelId, setActiveChannelId] = useState<string | null>(
     () =>
-      getCachedApiData<{ channels: CommunityChannel[] }>('/api/community/channels')?.channels[0]?.id ??
-      null,
+      getCachedApiData<{ channels: CommunityChannel[] }>('/api/community/channels')?.channels ?? [],
   );
-  const [messages, setMessages] = useState<CommunityMessage[]>([]);
+  // Full-screen WhatsApp-style open chat room ID (`null` shows Groups list)
+  const [openChannelId, setOpenChannelId] = useState<string | null>(initialChannelId ?? null);
+  const [messagesByChannel, setMessagesByChannel] = useState<Record<string, CommunityMessage[]>>({});
+  const [membersByChannel, setMembersByChannel] = useState<
+    Record<string, CommunityMemberTagOption[]>
+  >({});
+
   const [draft, setDraft] = useState('');
+  const [pendingImage, setPendingImage] = useState<string | null>(null);
+  const [replyTarget, setReplyTarget] = useState<CommunityMessage | null>(null);
+  const [selectedMentions, setSelectedMentions] = useState<string[]>([]);
+  const [mentionQuery, setMentionQuery] = useState<string | null>(null);
+  const [chatSearchOpen, setChatSearchOpen] = useState(false);
+  const [chatSearchQuery, setChatSearchQuery] = useState('');
+  const [lightboxImage, setLightboxImage] = useState<string | null>(null);
+
   const [sending, setSending] = useState(false);
+  const [awaitingAiReply, setAwaitingAiReply] = useState(false);
   const [loading, setLoading] = useState(() => channels.length === 0);
   const [error, setError] = useState<string | null>(null);
 
-  // Brainstorming & Q&A Board State
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+
+  // Brainstorming (8 AM – 6 PM 50-MCQ Timed Challenge) & Q&A Board State
   const [engagement, setEngagement] = useState<EngagementResponse | null>(
     () => getCachedApiData<EngagementResponse>('/api/community/engagement') ?? null,
   );
   const [engagementLoading, setEngagementLoading] = useState(false);
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
+  const [mcqAnswers, setMcqAnswers] = useState<Record<string, Record<string, number>>>({});
+  const [mcqQuestionPage, setMcqQuestionPage] = useState(0);
+  const [startingSessionId, setStartingSessionId] = useState<string | null>(null);
+  const [submittingSessionId, setSubmittingSessionId] = useState<string | null>(null);
+  const [gradingAdminId, setGradingAdminId] = useState<string | null>(null);
+  const [tickNow, setTickNow] = useState(() => Date.now());
   const [brainstormDraft, setBrainstormDraft] = useState('');
   const [postingBrainstorm, setPostingBrainstorm] = useState(false);
 
@@ -70,6 +175,12 @@ export function CommunitySection({ user }: CommunitySectionProps) {
   const [answerDrafts, setAnswerDrafts] = useState<Record<string, string>>({});
   const [postingAnswerId, setPostingAnswerId] = useState<string | null>(null);
 
+  // Live countdown ticker when an MCQ brainstorming challenge is running
+  useEffect(() => {
+    const id = window.setInterval(() => setTickNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
   useEffect(() => {
     let active = true;
     cachedApiRequest<{ channels: CommunityChannel[] }>('/api/community/channels', {
@@ -79,8 +190,14 @@ export function CommunitySection({ user }: CommunitySectionProps) {
       .then((res) => {
         if (!active) return;
         setChannels(res.channels);
-        if (!activeChannelId && res.channels.length > 0) {
-          setActiveChannelId(res.channels[0].id);
+        for (const ch of res.channels) {
+          const cached = getCachedApiData<{ messages: CommunityMessage[] }>(
+            `/api/community/channels/${ch.id}/messages`,
+            120_000,
+          );
+          if (cached) {
+            setMessagesByChannel((prev) => ({ ...prev, [ch.id]: cached.messages }));
+          }
         }
       })
       .catch((err) => {
@@ -110,9 +227,19 @@ export function CommunitySection({ user }: CommunitySectionProps) {
       if (res.subjects.length > 0 && !res.subjects.some((s) => s.id === qaSubjectId)) {
         setQaSubjectId(res.subjects[0].id);
       }
+      for (const s of res.brainstormingSessions) {
+        if (s.myAttempt?.answers) {
+          setMcqAnswers((prev) => ({
+            ...prev,
+            [s.id]: { ...s.myAttempt!.answers, ...(prev[s.id] ?? {}) },
+          }));
+        }
+      }
     } catch (err) {
       if (!engagement) {
-        setError(err instanceof Error ? err.message : 'Unable to load brainstorming & Q&A discussions.');
+        setError(
+          err instanceof Error ? err.message : 'Unable to load brainstorming & Q&A discussions.',
+        );
       }
     } finally {
       setEngagementLoading(false);
@@ -130,46 +257,69 @@ export function CommunitySection({ user }: CommunitySectionProps) {
         `/api/community/channels/${channelId}/messages`,
       );
       setCachedApiData(`/api/community/channels/${channelId}/messages`, res, false);
-      setMessages((prev) => {
+      setMessagesByChannel((prev) => {
+        const existing = prev[channelId] ?? [];
         if (
-          prev.length === res.messages.length &&
-          prev[prev.length - 1]?.id === res.messages[res.messages.length - 1]?.id &&
-          prev.filter((m) => m.isPinned).length === res.messages.filter((m) => m.isPinned).length
+          existing.length === res.messages.length &&
+          existing[existing.length - 1]?.id === res.messages[res.messages.length - 1]?.id &&
+          existing.filter((m) => m.isPinned).length ===
+            res.messages.filter((m) => m.isPinned).length
         ) {
           return prev;
         }
-        return res.messages;
+        return { ...prev, [channelId]: res.messages };
       });
     } catch {
-      // Handled gracefully or via global 401 handler
+      // Handled gracefully offline
+    }
+  }
+
+  async function fetchChannelMembers(channelId: string) {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    try {
+      const res = await cachedApiRequest<{ members: CommunityMemberTagOption[] }>(
+        `/api/community/channels/${channelId}/members`,
+        { ttlMs: 60_000 },
+      );
+      setMembersByChannel((prev) => ({ ...prev, [channelId]: res.members }));
+    } catch {
+      // Ignore member list error offline
     }
   }
 
   useEffect(() => {
-    if (!activeChannelId) return;
-    const cachedMsgs = getCachedApiData<{ messages: CommunityMessage[] }>(
-      `/api/community/channels/${activeChannelId}/messages`,
-      120_000,
-    );
-    if (cachedMsgs) {
-      setMessages(cachedMsgs.messages);
-    }
-    void fetchMessages(activeChannelId);
+    if (!initialChannelId) return;
+    setCommunityTab('chat');
+    setOpenChannelId(initialChannelId);
+    onConsumedInitialChannel?.();
+  }, [initialChannelId]);
+
+  useEffect(() => {
+    onActiveChannelChange?.(communityTab === 'chat' ? openChannelId : null);
+    return () => {
+      onActiveChannelChange?.(null);
+    };
+  }, [openChannelId, communityTab]);
+
+  useEffect(() => {
+    if (!openChannelId) return;
+    void fetchMessages(openChannelId);
+    void fetchChannelMembers(openChannelId);
 
     const supabase = getBrowserSupabase();
     if (supabase) {
       const sub = supabase
-        .channel(`room:${activeChannelId}`)
+        .channel(`room:${openChannelId}`)
         .on(
           'postgres_changes',
           {
             event: '*',
             schema: 'public',
             table: 'community_messages',
-            filter: `channel_id=eq.${activeChannelId}`,
+            filter: `channel_id=eq.${openChannelId}`,
           },
           () => {
-            void fetchMessages(activeChannelId);
+            void fetchMessages(openChannelId);
           },
         )
         .subscribe();
@@ -180,51 +330,309 @@ export function CommunitySection({ user }: CommunitySectionProps) {
 
     const interval = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      void fetchMessages(activeChannelId);
-    }, 6000);
+      void fetchMessages(openChannelId);
+    }, 5000);
     return () => clearInterval(interval);
-  }, [activeChannelId]);
+  }, [openChannelId]);
+
+  // Also prefetch General Class preview message on mount if not loaded
+  useEffect(() => {
+    const general = channels.find((c) => c.isGeneral) ?? channels[0];
+    if (general && !messagesByChannel[general.id]) {
+      void fetchMessages(general.id);
+    }
+  }, [channels.length]);
+
+  useEffect(() => {
+    if (!openChannelId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (lightboxImage) {
+          setLightboxImage(null);
+        } else if (mentionQuery !== null) {
+          setMentionQuery(null);
+        } else {
+          setOpenChannelId(null);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [openChannelId, lightboxImage, mentionQuery]);
+
+  const activeChannel = channels.find((c) => c.id === openChannelId) ?? null;
+  const activeMessages = openChannelId ? (messagesByChannel[openChannelId] ?? []) : [];
+  const visibleMessages = useMemo(() => {
+    const q = chatSearchQuery.trim().toLowerCase();
+    if (!q) return activeMessages;
+    return activeMessages.filter(
+      (m) =>
+        m.content.toLowerCase().includes(q) ||
+        m.authorName.toLowerCase().includes(q),
+    );
+  }, [activeMessages, chatSearchQuery]);
+
+  const pinnedMessages = useMemo(
+    () => activeMessages.filter((m) => m.isPinned),
+    [activeMessages],
+  );
+
+  const mentionCandidates = useMemo(() => {
+    if (mentionQuery === null || !openChannelId) return [];
+    const pool = membersByChannel[openChannelId] ?? [];
+    const q = mentionQuery.toLowerCase().trim();
+    if (!q) return pool.slice(0, 8);
+    return pool
+      .filter(
+        (m) =>
+          m.name.toLowerCase().includes(q) ||
+          m.handle.toLowerCase().includes(q),
+      )
+      .slice(0, 8);
+  }, [mentionQuery, openChannelId, membersByChannel]);
+
+  useEffect(() => {
+    if (openChannelId && activeMessages.length > 0 && !chatSearchQuery) {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
+  }, [openChannelId, activeMessages.length, awaitingAiReply]);
+
+  function handleDraftChange(nextValue: string, cursorPos?: number) {
+    setDraft(nextValue);
+    const pos = typeof cursorPos === 'number' ? cursorPos : nextValue.length;
+    const beforeCursor = nextValue.slice(0, pos);
+    const atMatch = beforeCursor.match(/(?:^|\s)@([A-Za-z0-9_.\- ]{0,24})$/);
+    if (atMatch) {
+      setMentionQuery(atMatch[1]);
+    } else {
+      setMentionQuery(null);
+    }
+  }
+
+  function insertMentionOption(opt: CommunityMemberTagOption) {
+    const tagText = opt.role === 'ai' ? '@liftoff tutor' : `@${opt.handle}`;
+    const el = inputRef.current;
+    const cursor = el?.selectionStart ?? draft.length;
+    const beforeCursor = draft.slice(0, cursor);
+    const afterCursor = draft.slice(cursor);
+    const replacedBefore = beforeCursor.replace(/@([A-Za-z0-9_.\- ]{0,24})$/, `${tagText} `);
+    const nextDraft = `${replacedBefore}${afterCursor}`;
+    setDraft(nextDraft);
+    setSelectedMentions((prev) => (prev.includes(opt.handle) ? prev : [...prev, opt.handle]));
+    setMentionQuery(null);
+    setTimeout(() => {
+      if (inputRef.current) {
+        inputRef.current.focus();
+        inputRef.current.setSelectionRange(replacedBefore.length, replacedBefore.length);
+      }
+    }, 10);
+  }
+
+  function triggerMentionPickerFromButton() {
+    const el = inputRef.current;
+    const needsSpace = draft.length > 0 && !draft.endsWith(' ');
+    const nextDraft = `${draft}${needsSpace ? ' ' : ''}@`;
+    setDraft(nextDraft);
+    setMentionQuery('');
+    setTimeout(() => {
+      el?.focus();
+    }, 10);
+  }
+
+  async function handleSelectImage(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setError('Please pick a valid photo (JPG, PNG, or WebP).');
+      return;
+    }
+    try {
+      const dataUrl = await compressImageToDataUrl(file);
+      setPendingImage(dataUrl);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to attach photo.');
+    }
+  }
 
   async function handleSend(e: React.FormEvent) {
     e.preventDefault();
-    if (!activeChannelId || !draft.trim() || sending) return;
+    if (!openChannelId || (!draft.trim() && !pendingImage) || sending) return;
+    const text = draft.trim();
+    const mentionsToSend = selectedMentions.filter((m) =>
+      text.toLowerCase().includes(`@${m.toLowerCase()}`),
+    );
+    const willCallAi =
+      Boolean(activeChannel?.isGeneral) &&
+      (/@liftoff\s*tutor\b/i.test(text) ||
+        mentionsToSend.some((m) => m.toLowerCase().includes('liftoff tutor')) ||
+        (!/@[A-Za-z0-9_.\-]+/.test(text) && /\bai\b/i.test(text)));
+
     setSending(true);
+    if (willCallAi) setAwaitingAiReply(true);
     setError(null);
+
     try {
-      const res = await apiRequest<{ message: CommunityMessage }>(
-        `/api/community/channels/${activeChannelId}/messages`,
-        {
-          method: 'POST',
-          body: { content: draft.trim() },
+      const res = await apiRequest<{
+        message: CommunityMessage;
+        aiReply?: CommunityMessage | null;
+      }>(`/api/community/channels/${openChannelId}/messages`, {
+        method: 'POST',
+        body: {
+          content: text,
+          attachmentDataUrl: pendingImage ?? undefined,
+          replyToId: replyTarget?.id ?? undefined,
+          mentions: mentionsToSend,
         },
-      );
-      setMessages((prev) => [...prev, res.message]);
+      });
+      setMessagesByChannel((prev) => {
+        const list = prev[openChannelId] ?? [];
+        const appended = res.aiReply ? [...list, res.message, res.aiReply] : [...list, res.message];
+        setCachedApiData(
+          `/api/community/channels/${openChannelId}/messages`,
+          { messages: appended },
+          false,
+        );
+        return { ...prev, [openChannelId]: appended };
+      });
       setDraft('');
+      setPendingImage(null);
+      setReplyTarget(null);
+      setSelectedMentions([]);
+      setMentionQuery(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to send message.');
     } finally {
       setSending(false);
+      setAwaitingAiReply(false);
     }
   }
 
   async function handleDeleteMessage(id: string) {
+    if (!openChannelId) return;
     try {
       await apiRequest(`/api/admin/community/messages/${id}`, { method: 'DELETE' });
-      setMessages((prev) => prev.filter((m) => m.id !== id));
+      setMessagesByChannel((prev) => ({
+        ...prev,
+        [openChannelId]: (prev[openChannelId] ?? []).filter((m) => m.id !== id),
+      }));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to delete message.');
     }
   }
 
   async function handlePinMessage(id: string) {
+    if (!openChannelId) return;
     try {
       const res = await apiRequest<{ message: CommunityMessage }>(
         `/api/admin/community/messages/${id}/pin`,
         { method: 'PATCH' },
       );
-      setMessages((prev) => prev.map((m) => (m.id === id ? res.message : m)));
+      setMessagesByChannel((prev) => ({
+        ...prev,
+        [openChannelId]: (prev[openChannelId] ?? []).map((m) => (m.id === id ? res.message : m)),
+      }));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to update pin state.');
+    }
+  }
+
+  // 8 AM - 6 PM 50-MCQ Brainstorming Actions
+  async function handleStartBrainstormSession(sessionId: string) {
+    setStartingSessionId(sessionId);
+    setError(null);
+    try {
+      const res = await apiRequest<{ session: BrainstormingSession }>(
+        `/api/community/brainstorming/${sessionId}/start`,
+        { method: 'POST' },
+      );
+      setEngagement((prev) =>
+        prev
+          ? {
+              ...prev,
+              brainstormingSessions: prev.brainstormingSessions.map((s) =>
+                s.id === sessionId ? res.session : s,
+              ),
+            }
+          : prev,
+      );
+      setMcqQuestionPage(0);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to start brainstorming challenge.');
+    } finally {
+      setStartingSessionId(null);
+    }
+  }
+
+  async function handlePickMcqOption(sessionId: string, questionId: string, optionIdx: number) {
+    setMcqAnswers((prev) => ({
+      ...prev,
+      [sessionId]: { ...(prev[sessionId] ?? {}), [questionId]: optionIdx },
+    }));
+    try {
+      await apiRequest(`/api/community/brainstorming/${sessionId}/answer`, {
+        method: 'POST',
+        body: { questionId, selectedIndex: optionIdx },
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not sync answer — tap Submit to retry.');
+    }
+  }
+
+  async function handleSubmitMcqSession(sessionId: string) {
+    setSubmittingSessionId(sessionId);
+    setError(null);
+    try {
+      const res = await apiRequest<{ session: BrainstormingSession }>(
+        `/api/community/brainstorming/${sessionId}/submit`,
+        {
+          method: 'POST',
+          body: { answers: mcqAnswers[sessionId] ?? {} },
+        },
+      );
+      setEngagement((prev) =>
+        prev
+          ? {
+              ...prev,
+              brainstormingSessions: prev.brainstormingSessions.map((s) =>
+                s.id === sessionId ? res.session : s,
+              ),
+            }
+          : prev,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to submit brainstorming answers.');
+    } finally {
+      setSubmittingSessionId(null);
+    }
+  }
+
+  async function handleAdminGradeSession(sessionId: string) {
+    setGradingAdminId(sessionId);
+    setError(null);
+    try {
+      const res = await apiRequest<{ session: BrainstormingSession }>(
+        `/api/admin/community/brainstorming/${sessionId}/grade`,
+        { method: 'POST' },
+      );
+      setEngagement((prev) =>
+        prev
+          ? {
+              ...prev,
+              brainstormingSessions: prev.brainstormingSessions.map((s) =>
+                s.id === sessionId ? res.session : s,
+              ),
+            }
+          : prev,
+      );
+      if (messagesByChannel['chan-general']) {
+        void fetchMessages('chan-general');
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to grade brainstorming challenge.');
+    } finally {
+      setGradingAdminId(null);
     }
   }
 
@@ -325,7 +733,6 @@ export function CommunitySection({ user }: CommunitySectionProps) {
     }
   }
 
-  const activeChannel = channels.find((c) => c.id === activeChannelId) ?? null;
   const sessions = engagement?.brainstormingSessions ?? [];
   const activeSession =
     sessions.find((s) => s.id === selectedSessionId) ?? sessions[0] ?? null;
@@ -333,9 +740,547 @@ export function CommunitySection({ user }: CommunitySectionProps) {
     (q) => qaSubjectFilter === 'all' || q.subjectId === qaSubjectFilter,
   );
 
+  // =====================================
+  // FULL-SCREEN WHATSAPP-STYLE GROUP CHAT
+  // =====================================
+  if (communityTab === 'chat' && openChannelId && activeChannel) {
+    const channelMembersCount = activeChannel.memberIds?.length ?? membersByChannel[openChannelId]?.length ?? 0;
+
+    return (
+      <div className="fixed inset-0 z-50 flex flex-col bg-[#efeae2] dark:bg-slate-950">
+        {/* WhatsApp Top Bar */}
+        <header className="bg-[#075e54] dark:bg-slate-900 border-b border-[#064e46] dark:border-slate-800 text-white px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => {
+                setOpenChannelId(null);
+                setChatSearchOpen(false);
+                setChatSearchQuery('');
+              }}
+              aria-label="Back to groups list"
+              className="w-10 h-10 rounded-full hover:bg-white/10 flex items-center justify-center shrink-0"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+
+            <div className="w-10 h-10 rounded-full bg-emerald-500 text-white font-display font-bold flex items-center justify-center text-sm shrink-0">
+              {activeChannel.name
+                .split(/\s+/)
+                .slice(0, 2)
+                .map((w) => w[0])
+                .join('')
+                .toUpperCase()}
+            </div>
+
+            <div className="min-w-0">
+              <h2 className="font-display text-sm sm:text-base font-bold truncate">
+                {activeChannel.name}
+              </h2>
+              <p className="text-[11px] text-emerald-100/90 dark:text-slate-400 truncate">
+                {activeChannel.isGeneral
+                  ? `${channelMembersCount} members · Tag @liftoff tutor anytime`
+                  : activeChannel.description}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setChatSearchOpen((v) => !v);
+                if (chatSearchOpen) setChatSearchQuery('');
+              }}
+              aria-label="Search chat messages"
+              className="w-10 h-10 rounded-full hover:bg-white/10 flex items-center justify-center"
+            >
+              <Search className="w-4 h-4" />
+            </button>
+
+            {sessions[0] && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenChannelId(null);
+                  setCommunityTab('brainstorm');
+                }}
+                className="min-h-[36px] px-3 rounded-xl bg-emerald-500/25 hover:bg-emerald-500/35 border border-emerald-300/30 text-xs font-semibold hidden sm:inline-flex items-center gap-1.5"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>8 AM Brainstorming</span>
+              </button>
+            )}
+          </div>
+        </header>
+
+        {/* Search Strip */}
+        {chatSearchOpen && (
+          <div className="px-4 py-2 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center gap-2 shrink-0">
+            <Search className="w-4 h-4 text-slate-400 shrink-0" />
+            <input
+              type="search"
+              autoFocus
+              value={chatSearchQuery}
+              onChange={(e) => setChatSearchQuery(e.target.value)}
+              placeholder="Search messages or classmates..."
+              className="flex-1 bg-transparent text-sm text-slate-900 dark:text-slate-100 focus:outline-none"
+            />
+            {chatSearchQuery && (
+              <button
+                type="button"
+                onClick={() => setChatSearchQuery('')}
+                className="text-xs font-semibold text-slate-500 hover:text-slate-900 dark:hover:text-white"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Pinned Message Banner */}
+        {pinnedMessages.length > 0 && (
+          <div className="px-4 py-2 bg-amber-50/95 dark:bg-amber-950/60 border-b border-amber-200 dark:border-amber-900/60 flex items-center justify-between gap-2 text-xs text-amber-950 dark:text-amber-200 shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <Pin className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span className="truncate font-medium">
+                <strong>Pinned ({pinnedMessages[pinnedMessages.length - 1].authorName}):</strong>{' '}
+                {pinnedMessages[pinnedMessages.length - 1].content}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {error && (
+          <div className="px-4 py-2 bg-red-600 text-white text-xs font-semibold flex items-center justify-between shrink-0">
+            <span>{error}</span>
+            <button type="button" onClick={() => setError(null)} aria-label="Dismiss error">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        {/* Scrollable Chat Wallpaper Messages Area */}
+        <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 space-y-2.5 bg-[#efeae2] dark:bg-slate-950">
+          {visibleMessages.length === 0 ? (
+            <div className="my-12 mx-auto max-w-md rounded-2xl bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 p-6 text-center text-sm text-slate-600 dark:text-slate-400">
+              {chatSearchQuery
+                ? 'No messages matched your search.'
+                : activeChannel.isGeneral
+                  ? 'Welcome to General Class! Share study questions, send photos of tricky equations, or type @liftoff tutor for instant AI explanations.'
+                  : `No messages in ${activeChannel.name} yet. Say hello to your classmates!`}
+            </div>
+          ) : (
+            visibleMessages.map((msg) => {
+              if (msg.messageType === 'system' || msg.userId === 'system') {
+                return (
+                  <div key={msg.id} className="flex justify-center py-1">
+                    <div className="inline-flex items-center gap-2 rounded-lg bg-[#d1f4cc]/80 dark:bg-slate-800 border border-emerald-200/70 dark:border-slate-700 px-3 py-1 text-xs text-slate-700 dark:text-slate-200 text-center shadow-xs">
+                      <span>{msg.content}</span>
+                    </div>
+                  </div>
+                );
+              }
+
+              if (msg.messageType === 'sunday_bible' || msg.userId === 'system-sunday-bible') {
+                return (
+                  <div
+                    key={msg.id}
+                    className="mx-auto max-w-xl p-4 rounded-2xl border border-amber-300 dark:border-amber-800 bg-amber-50/95 dark:bg-amber-950/50 space-y-2 shadow-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-xs font-semibold text-amber-900 dark:text-amber-300">
+                      <div className="flex items-center gap-2">
+                        <BookHeart className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
+                        <span>{msg.authorName || 'Sunday Bible Passage'}</span>
+                      </div>
+                      {user.role === 'admin' && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteMessage(msg.id)}
+                          aria-label="Delete message"
+                          className="p-1 rounded hover:bg-black/10 text-red-600 dark:text-red-400"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-sm text-slate-800 dark:text-slate-200 whitespace-pre-wrap leading-relaxed">
+                      {msg.content}
+                    </p>
+                  </div>
+                );
+              }
+
+              if (msg.messageType === 'brainstorm_results' || msg.userId === 'system-brainstorm') {
+                const isResults = msg.messageType === 'brainstorm_results';
+                return (
+                  <div
+                    key={msg.id}
+                    className={`mx-auto max-w-xl p-4 rounded-2xl border space-y-2 shadow-xs ${
+                      isResults
+                        ? 'border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900'
+                        : 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/95 dark:bg-emerald-950/50'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-bold text-emerald-900 dark:text-emerald-300">
+                        {isResults ? (
+                          <Trophy className="w-4 h-4 text-amber-600 shrink-0" />
+                        ) : (
+                          <Sparkles className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                        )}
+                        <span>{msg.authorName || 'Daily Brainstorming Challenge'}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenChannelId(null);
+                          setCommunityTab('brainstorm');
+                        }}
+                        className="text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:underline"
+                      >
+                        {isResults ? 'View Rankings & Key →' : 'Start 50 MCQs →'}
+                      </button>
+                    </div>
+                    <p className="text-xs sm:text-sm text-slate-800 dark:text-slate-200 whitespace-pre-wrap leading-relaxed">
+                      {msg.content}
+                    </p>
+                  </div>
+                );
+              }
+
+              const isAiTutor = msg.messageType === 'ai_tutor' || msg.userId === 'liftoff-tutor-ai';
+              const isMe = msg.userId === user.id;
+
+              return (
+                <div
+                  key={msg.id}
+                  className={`flex ${isMe ? 'justify-end' : 'justify-start'}`}
+                >
+                  <div
+                    className={`group relative max-w-[88%] sm:max-w-[72%] rounded-2xl px-3.5 py-2.5 shadow-xs border ${
+                      isMe
+                        ? 'bg-[#d9fdd3] dark:bg-emerald-900/75 border-emerald-200 dark:border-emerald-800 text-slate-900 dark:text-slate-100 rounded-tr-xs'
+                        : isAiTutor
+                          ? 'bg-emerald-50 dark:bg-slate-900 border-emerald-300 dark:border-emerald-700 text-slate-900 dark:text-slate-100 rounded-tl-xs'
+                          : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 text-slate-900 dark:text-slate-100 rounded-tl-xs'
+                    }`}
+                  >
+                    {/* Author + Role + Actions */}
+                    <div className="flex items-center justify-between gap-3 mb-1">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        {isAiTutor && (
+                          <Sparkles className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        )}
+                        <span
+                          className={`text-xs font-bold truncate ${
+                            isAiTutor
+                              ? 'text-emerald-800 dark:text-emerald-300'
+                              : isMe
+                                ? 'text-emerald-900 dark:text-emerald-200'
+                                : 'text-sky-800 dark:text-sky-300'
+                          }`}
+                        >
+                          {isMe ? 'You' : msg.authorName}
+                        </span>
+                        {msg.authorRole === 'admin' && !isAiTutor && (
+                          <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300">
+                            Admin
+                          </span>
+                        )}
+                        {isAiTutor && (
+                          <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded bg-emerald-600 text-white">
+                            AI Tutor
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReplyTarget(msg);
+                            inputRef.current?.focus();
+                          }}
+                          aria-label="Reply to message"
+                          className="p-1 rounded hover:bg-black/5 dark:hover:bg-white/10 text-slate-500 dark:text-slate-400"
+                        >
+                          <Reply className="w-3.5 h-3.5" />
+                        </button>
+                        {user.role === 'admin' && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handlePinMessage(msg.id)}
+                              aria-label="Pin message"
+                              className="p-1 rounded hover:bg-black/5 dark:hover:bg-white/10 text-slate-500 dark:text-slate-400"
+                            >
+                              <Pin className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteMessage(msg.id)}
+                              aria-label="Delete message"
+                              className="p-1 rounded hover:bg-black/5 dark:hover:bg-white/10 text-red-600 dark:text-red-400"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Quoted Reply Block */}
+                    {msg.replyToExcerpt && (
+                      <div className="mb-1.5 rounded-lg border-l-4 border-emerald-600 bg-black/5 dark:bg-white/5 px-2.5 py-1.5 text-xs">
+                        <div className="font-bold text-emerald-800 dark:text-emerald-300">
+                          {msg.replyToAuthor || 'Reply'}
+                        </div>
+                        <div className="text-slate-600 dark:text-slate-400 truncate">
+                          {msg.replyToExcerpt}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Attached Image */}
+                    {msg.attachmentDataUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setLightboxImage(msg.attachmentDataUrl!)}
+                        className="mb-1.5 block rounded-xl overflow-hidden border border-black/10 dark:border-white/10 max-w-xs"
+                      >
+                        <img
+                          src={msg.attachmentDataUrl}
+                          alt="Shared study attachment"
+                          className="max-h-64 w-full object-cover"
+                        />
+                      </button>
+                    )}
+
+                    {/* Content */}
+                    {isAiTutor ? (
+                      <div className="text-sm leading-relaxed">
+                        <AiMessageContent text={msg.content} />
+                      </div>
+                    ) : (
+                      <p className="text-sm whitespace-pre-wrap leading-relaxed break-words">
+                        {renderMessageWithMentions(msg.content)}
+                      </p>
+                    )}
+
+                    <div className="mt-1 flex items-center justify-end gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 tabular-nums">
+                      {msg.isPinned && <Pin className="w-2.5 h-2.5 text-amber-600" />}
+                      <span>
+                        {new Date(msg.createdAt).toLocaleTimeString([], {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+
+          {awaitingAiReply && (
+            <div className="flex justify-start">
+              <div className="rounded-2xl rounded-tl-xs bg-emerald-50 dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 px-4 py-2.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300 flex items-center gap-2">
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>LiftOff Tutor is writing an explanation...</span>
+              </div>
+            </div>
+          )}
+
+          <div ref={messagesEndRef} />
+        </div>
+
+        {/* Bottom Composer + Instant @ Mention Popover */}
+        <footer className="relative bg-[#f0f2f5] dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 px-3 sm:px-5 py-2.5 space-y-2 shrink-0">
+          {/* Instant Mention Picker when typing '@' or clicking '@' button */}
+          {mentionCandidates.length > 0 && (
+            <div className="absolute bottom-full left-3 right-3 sm:left-5 sm:right-auto sm:w-96 mb-2 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl overflow-hidden z-20">
+              <div className="px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-600 dark:text-slate-300 flex items-center justify-between">
+                <span>Tag someone or @liftoff tutor</span>
+                <button
+                  type="button"
+                  onClick={() => setMentionQuery(null)}
+                  className="text-slate-400 hover:text-slate-700 dark:hover:text-white"
+                >
+                  Close
+                </button>
+              </div>
+              <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                {mentionCandidates.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => insertMentionOption(opt)}
+                    className="w-full px-3.5 py-2.5 text-left hover:bg-emerald-50 dark:hover:bg-slate-800 flex items-center gap-2.5"
+                  >
+                    <div
+                      className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
+                        opt.role === 'ai'
+                          ? 'bg-emerald-600 text-white'
+                          : opt.role === 'admin'
+                            ? 'bg-amber-600 text-white'
+                            : 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100'
+                      }`}
+                    >
+                      {opt.role === 'ai' ? <Sparkles className="w-4 h-4" /> : opt.name[0]?.toUpperCase()}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                        {opt.role === 'ai' ? '@liftoff tutor' : opt.name}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        {opt.subtitle || (opt.role === 'admin' ? 'Administrator' : 'Candidate')}
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Reply Preview Strip */}
+          {replyTarget && (
+            <div className="rounded-xl bg-white dark:bg-slate-800 border-l-4 border-emerald-600 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+              <div className="min-w-0">
+                <div className="font-bold text-emerald-700 dark:text-emerald-400">
+                  Replying to {replyTarget.authorName}
+                </div>
+                <div className="text-slate-600 dark:text-slate-300 truncate">
+                  {replyTarget.content}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReplyTarget(null)}
+                aria-label="Cancel reply"
+                className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {/* Image Attachment Preview */}
+          {pendingImage && (
+            <div className="flex items-center gap-3 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-2">
+              <img
+                src={pendingImage}
+                alt="Attachment preview"
+                className="w-14 h-14 rounded-lg object-cover shrink-0"
+              />
+              <div className="flex-1 min-w-0">
+                <div className="text-xs font-semibold text-slate-900 dark:text-white">
+                  Photo ready to send
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {activeChannel.isGeneral
+                    ? 'Tip: Type @liftoff tutor so the AI reads this question image!'
+                    : 'Add an optional caption or send directly.'}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingImage(null)}
+                aria-label="Remove attached photo"
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          <form onSubmit={handleSend} className="flex items-end gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleSelectImage}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              aria-label="Attach photo"
+              className="w-11 h-11 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center justify-center shrink-0"
+            >
+              <ImagePlus className="w-5 h-5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={triggerMentionPickerFromButton}
+              aria-label="Tag @liftoff tutor or classmate"
+              className="w-11 h-11 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-emerald-700 dark:text-emerald-400 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center justify-center shrink-0"
+            >
+              <AtSign className="w-5 h-5" />
+            </button>
+
+            <textarea
+              ref={inputRef}
+              rows={1}
+              maxLength={1500}
+              value={draft}
+              onChange={(e) => handleDraftChange(e.target.value, e.target.selectionStart)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  void handleSend(e);
+                }
+              }}
+              placeholder={
+                activeChannel.isGeneral
+                  ? 'Message group, or type @liftoff tutor for AI help...'
+                  : `Message ${activeChannel.name}...`
+              }
+              className="flex-1 min-h-[44px] max-h-28 px-4 py-2.5 rounded-2xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            />
+
+            <button
+              type="submit"
+              disabled={sending || (!draft.trim() && !pendingImage)}
+              aria-label="Send message"
+              className="w-11 h-11 sm:w-auto sm:px-5 rounded-full sm:rounded-2xl bg-[#008069] hover:bg-[#016c58] disabled:opacity-40 text-white text-sm font-semibold flex items-center justify-center gap-1.5 shrink-0"
+            >
+              <Send className="w-4 h-4" />
+              <span className="hidden sm:inline">Send</span>
+            </button>
+          </form>
+        </footer>
+
+        {/* Image Zoom Lightbox */}
+        {lightboxImage && (
+          <div
+            className="fixed inset-0 z-[60] bg-black/90 flex items-center justify-center p-4"
+            onClick={() => setLightboxImage(null)}
+          >
+            <button
+              type="button"
+              onClick={() => setLightboxImage(null)}
+              aria-label="Close image preview"
+              className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/15 text-white flex items-center justify-center"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <img
+              src={lightboxImage}
+              alt="Full-size study photo"
+              className="max-w-full max-h-[88vh] rounded-xl object-contain"
+              onClick={(e) => e.stopPropagation()}
+            />
+          </div>
+        )}
+      </div>
+    );
+  }
+
   if (loading && communityTab === 'chat') {
     return (
-      <div className="bg-white border border-slate-200 rounded-2xl p-8 text-sm text-slate-500">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-sm text-slate-500 dark:text-slate-400">
         Loading General Class &amp; study groups...
       </div>
     );
@@ -345,22 +1290,21 @@ export function CommunitySection({ user }: CommunitySectionProps) {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div className="space-y-1">
-          <h1 className="font-display text-2xl font-bold text-slate-900">
+          <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
             General Class &amp; Learning Community
           </h1>
-          <p className="text-sm text-slate-600">
-            Live class discussions, daily UTME brainstorming prompts, peer Q&amp;A, and Sunday
-            reflections.
+          <p className="text-sm text-slate-600 dark:text-slate-400">
+            WhatsApp-style study groups with @liftoff tutor AI help, daily 8 AM 50-MCQ Brainstorming, and peer Q&amp;A.
           </p>
         </div>
 
         {/* Community Mode Switcher */}
         <div className="flex flex-wrap items-center gap-2">
           {[
-            { id: 'chat', label: 'Class Chat', icon: MessageSquare },
+            { id: 'chat', label: `Groups (${channels.length})`, icon: MessageSquare },
             {
               id: 'brainstorm',
-              label: `Brainstorming (${sessions.length})`,
+              label: `8 AM Brainstorming (${sessions.length})`,
               icon: Sparkles,
             },
             {
@@ -378,8 +1322,8 @@ export function CommunitySection({ user }: CommunitySectionProps) {
                 onClick={() => setCommunityTab(tabItem.id as typeof communityTab)}
                 className={`min-h-[42px] px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors ${
                   active
-                    ? 'bg-slate-900 text-white'
-                    : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+                    ? 'bg-slate-900 dark:bg-emerald-600 text-white'
+                    : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
                 }`}
               >
                 <Icon className="w-4 h-4" />
@@ -391,291 +1335,148 @@ export function CommunitySection({ user }: CommunitySectionProps) {
       </div>
 
       {error && (
-        <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-sm text-red-800">
+        <div className="bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 rounded-xl px-4 py-3 text-sm text-red-800 dark:text-red-200">
           {error}
         </div>
       )}
 
-      {/* TAB 1: CLASS CHAT */}
+      {/* TAB 1: WHATSAPP-STYLE GROUPS LIST (Click any group to open full-screen chat) */}
       {communityTab === 'chat' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-          <aside className="lg:col-span-4 bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 space-y-1.5">
-            <div className="px-2 pb-2 text-xs font-semibold text-slate-500">Discussion Groups</div>
-            <div className="flex lg:flex-col gap-1.5 overflow-x-auto lg:overflow-visible pb-1 lg:pb-0">
-              {channels.map((ch) => {
-                const selected = ch.id === activeChannelId;
-                return (
-                  <button
-                    key={ch.id}
-                    type="button"
-                    onClick={() => setActiveChannelId(ch.id)}
-                    className={`min-h-[44px] px-3.5 py-2.5 rounded-xl text-left transition-colors whitespace-nowrap lg:whitespace-normal shrink-0 ${
-                      selected
-                        ? 'bg-slate-900 text-white'
-                        : 'bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 lg:border-transparent'
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70 dark:bg-slate-950/50">
+            <div className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wide">
+              Your Study Groups — Tap Any Group to Open Full-Screen Chat
+            </div>
+            <div className="text-xs text-emerald-700 dark:text-emerald-400 font-semibold">
+              Tip: Tag @liftoff tutor in General Class
+            </div>
+          </div>
+
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {channels.map((ch) => {
+              const cachedList = messagesByChannel[ch.id] ?? [];
+              const lastMsg = cachedList[cachedList.length - 1];
+              return (
+                <button
+                  key={ch.id}
+                  type="button"
+                  onClick={() => setOpenChannelId(ch.id)}
+                  className="w-full px-4 sm:px-5 py-4 text-left hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-colors flex items-center gap-3.5"
+                >
+                  <div
+                    className={`w-12 h-12 rounded-full flex items-center justify-center font-display font-bold text-sm text-white shrink-0 ${
+                      ch.isGeneral ? 'bg-[#008069]' : 'bg-slate-800 dark:bg-indigo-600'
                     }`}
                   >
-                    <div className="font-display text-sm font-semibold flex items-center justify-between gap-2">
-                      <span>{ch.name}</span>
+                    {ch.name
+                      .split(/\s+/)
+                      .slice(0, 2)
+                      .map((w) => w[0])
+                      .join('')
+                      .toUpperCase()}
+                  </div>
+
+                  <div className="flex-1 min-w-0 space-y-0.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-display text-base font-bold text-slate-900 dark:text-white truncate">
+                        {ch.name}
+                      </span>
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                        {lastMsg
+                          ? new Date(lastMsg.createdAt).toLocaleTimeString([], {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })
+                          : 'Open'}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 truncate">
+                        {lastMsg
+                          ? `${lastMsg.authorName}: ${lastMsg.content}`
+                          : ch.description}
+                      </p>
                       {ch.isGeneral && ch.memberIds && ch.memberIds.length > 0 && (
-                        <span
-                          className={`text-[11px] font-medium tabular-nums inline-flex items-center gap-1 ${
-                            selected ? 'text-emerald-300' : 'text-slate-500'
-                          }`}
-                        >
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 shrink-0 tabular-nums">
                           <Users className="w-3 h-3" />
                           {ch.memberIds.length}
                         </span>
                       )}
                     </div>
-                    <div
-                      className={`hidden lg:block text-xs mt-0.5 line-clamp-1 ${
-                        selected ? 'text-slate-300' : 'text-slate-500'
-                      }`}
-                    >
-                      {ch.description}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </aside>
-
-          <section className="lg:col-span-8 bg-white border border-slate-200 rounded-2xl flex flex-col min-h-[460px] max-h-[640px]">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
-              <div>
-                <h2 className="font-display text-base font-bold text-slate-900">
-                  {activeChannel?.name}
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5">{activeChannel?.description}</p>
-              </div>
-              {activeChannel?.isGeneral &&
-                activeChannel.memberIds &&
-                activeChannel.memberIds.length > 0 && (
-                  <span className="text-xs font-medium text-slate-500 tabular-nums shrink-0">
-                    {activeChannel.memberIds.length} member
-                    {activeChannel.memberIds.length === 1 ? '' : 's'}
-                  </span>
-                )}
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3.5">
-              {messages.length === 0 ? (
-                <div className="py-12 text-center text-sm text-slate-500">
-                  No messages in this group yet. Start the discussion below!
-                </div>
-              ) : (
-                messages.map((msg) => {
-                  if (msg.userId === 'system-brainstorm') {
-                    return (
-                      <div
-                        key={msg.id}
-                        className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/70 space-y-2"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 text-xs font-semibold text-emerald-900">
-                            <Sparkles className="w-4 h-4 text-emerald-700 shrink-0" />
-                            <span>{msg.authorName || 'Brainstorming Prompt'}</span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => setCommunityTab('brainstorm')}
-                            className="text-xs font-bold text-emerald-800 hover:underline"
-                          >
-                            Open Session →
-                          </button>
-                        </div>
-                        <p className="text-sm text-slate-800 whitespace-pre-wrap leading-relaxed">
-                          {msg.content}
-                        </p>
-                      </div>
-                    );
-                  }
-
-                  if (msg.messageType === 'system' || msg.userId === 'system') {
-                    return (
-                      <div key={msg.id} className="flex justify-center py-0.5">
-                        <div className="inline-flex items-center gap-2 rounded-full bg-slate-100 border border-slate-200/80 px-3.5 py-1 text-xs text-slate-600 text-center">
-                          <span>{msg.content}</span>
-                          <span className="text-[10px] text-slate-400 tabular-nums">
-                            {new Date(msg.createdAt).toLocaleTimeString([], {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  }
-
-                  if (
-                    msg.messageType === 'sunday_bible' ||
-                    msg.userId === 'system-sunday-bible'
-                  ) {
-                    return (
-                      <div
-                        key={msg.id}
-                        className="p-4 rounded-xl border border-amber-200 bg-amber-50/75 space-y-2"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 text-xs font-semibold text-amber-900">
-                            <BookHeart className="w-4 h-4 text-amber-700 shrink-0" />
-                            <span>{msg.authorName || 'Sunday Bible Passage'}</span>
-                            <span className="text-amber-700/80 font-normal tabular-nums">
-                              ·{' '}
-                              {new Date(msg.createdAt).toLocaleDateString([], {
-                                month: 'short',
-                                day: 'numeric',
-                              })}
-                            </span>
-                          </div>
-                          {user.role === 'admin' && (
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteMessage(msg.id)}
-                              aria-label="Delete message"
-                              className="p-1.5 rounded-lg text-red-600 hover:bg-white"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                        <p className="text-sm text-slate-800 whitespace-pre-wrap leading-relaxed">
-                          {msg.content}
-                        </p>
-                      </div>
-                    );
-                  }
-
-                  const isMe = msg.userId === user.id;
-                  return (
-                    <div
-                      key={msg.id}
-                      className={`p-3.5 rounded-xl border ${
-                        msg.isPinned
-                          ? 'bg-amber-50/70 border-amber-200'
-                          : isMe
-                            ? 'bg-emerald-50/50 border-emerald-200'
-                            : 'bg-slate-50 border-slate-200'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2 mb-1.5">
-                        <div className="text-xs text-slate-600 flex items-center gap-1.5 flex-wrap">
-                          <span className="font-semibold text-slate-900">{msg.authorName}</span>
-                          <span aria-hidden="true">·</span>
-                          <span>{msg.authorRole === 'admin' ? 'Administrator' : 'Student'}</span>
-                          <span aria-hidden="true">·</span>
-                          <span className="tabular-nums text-slate-500">
-                            {new Date(msg.createdAt).toLocaleTimeString([], {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
-                          </span>
-                          {msg.isPinned && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span className="text-amber-700 font-medium">Pinned</span>
-                            </>
-                          )}
-                        </div>
-
-                        {user.role === 'admin' && (
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => handlePinMessage(msg.id)}
-                              aria-label="Pin or unpin message"
-                              className="p-1.5 rounded-lg text-slate-500 hover:bg-white hover:text-slate-900"
-                            >
-                              <Pin className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteMessage(msg.id)}
-                              aria-label="Delete message"
-                              className="p-1.5 rounded-lg text-red-600 hover:bg-white"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        )}
-                      </div>
-
-                      <p className="text-sm text-slate-800 whitespace-pre-wrap leading-relaxed">
-                        {msg.content}
-                      </p>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-
-            <form
-              onSubmit={handleSend}
-              className="p-3 sm:p-4 border-t border-slate-200 flex items-center gap-2.5 bg-slate-50/70 rounded-b-2xl"
-            >
-              <input
-                type="text"
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                placeholder={`Message ${activeChannel?.name ?? 'group'}...`}
-                maxLength={1000}
-                className="flex-1 min-h-[44px] px-4 rounded-xl border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
-              />
-              <button
-                type="submit"
-                disabled={sending || !draft.trim()}
-                className="min-h-[44px] px-4 sm:px-5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white text-sm font-semibold flex items-center gap-1.5 shrink-0"
-              >
-                <Send className="w-4 h-4" />
-                <span className="hidden sm:inline">Send</span>
-              </button>
-            </form>
-          </section>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
 
-      {/* TAB 2: SCHEDULED BRAINSTORMING SESSIONS */}
+      {/* TAB 2: DAILY 8:00 AM - 6:00 PM 50-MCQ BRAINSTORMING CHALLENGE */}
       {communityTab === 'brainstorm' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          <aside className="lg:col-span-4 bg-white border border-slate-200 rounded-2xl p-4 space-y-2">
-            <div className="text-xs font-semibold text-slate-500 px-1">
-              Scheduled Brainstorming Topics (Mon–Sat · 12:00 PM WAT)
+          <aside className="lg:col-span-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-2.5">
+            <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 px-1">
+              Daily 8:00 AM Brainstorming (50 MCQs · 1 Hour · Marked 6:00 PM WAT)
             </div>
             {engagementLoading && sessions.length === 0 ? (
-              <div className="py-6 text-xs text-slate-500">Loading sessions...</div>
+              <div className="py-6 text-xs text-slate-500 dark:text-slate-400">
+                Loading challenges...
+              </div>
             ) : sessions.length === 0 ? (
-              <div className="py-6 text-xs text-slate-500">
-                No brainstorming sessions yet. Mon–Sat prompts launch automatically.
+              <div className="py-6 text-xs text-slate-600 dark:text-slate-400">
+                {engagement?.isSunday
+                  ? 'Sunday is a rest day. Next 50-MCQ Brainstorming starts Monday at 8:00 AM WAT.'
+                  : 'Today’s 50-question Brainstorming Challenge opens at 8:00 AM WAT on last night’s tutorial subject.'}
               </div>
             ) : (
               <div className="space-y-1.5">
                 {sessions.map((s) => {
                   const selected = activeSession?.id === s.id;
+                  const count = s.questions?.length ?? s.questionCount ?? 50;
                   return (
                     <button
                       key={s.id}
                       type="button"
-                      onClick={() => setSelectedSessionId(s.id)}
+                      onClick={() => {
+                        setSelectedSessionId(s.id);
+                        setMcqQuestionPage(0);
+                      }}
                       className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-left transition-colors ${
                         selected
-                          ? 'bg-slate-900 text-white'
-                          : 'bg-slate-50 hover:bg-slate-100 text-slate-800 border border-slate-200'
+                          ? 'bg-slate-900 dark:bg-emerald-600 text-white'
+                          : 'bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2 text-[11px]">
-                        <span className={selected ? 'text-emerald-300 font-semibold' : 'text-emerald-700 font-semibold'}>
+                        <span
+                          className={
+                            selected
+                              ? 'text-emerald-300 dark:text-emerald-100 font-semibold'
+                              : 'text-emerald-700 dark:text-emerald-400 font-semibold'
+                          }
+                        >
                           {s.subjectName}
                         </span>
-                        <span className={`tabular-nums ${selected ? 'text-slate-300' : 'text-slate-500'}`}>
+                        <span
+                          className={`tabular-nums ${
+                            selected ? 'text-slate-300' : 'text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
                           {s.dateKey}
                         </span>
                       </div>
                       <div className="font-display text-sm font-bold mt-0.5 line-clamp-2">
                         {s.title}
                       </div>
-                      <div className={`text-[11px] mt-1 tabular-nums ${selected ? 'text-slate-300' : 'text-slate-500'}`}>
-                        {s.responses.length} contribution{s.responses.length === 1 ? '' : 's'}
+                      <div
+                        className={`text-[11px] mt-1 tabular-nums ${
+                          selected ? 'text-slate-300' : 'text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        {s.mode === 'mcq_timed'
+                          ? `${count} MCQs · ${s.status === 'closed' ? 'Marked 6 PM' : 'Open until 6 PM'}`
+                          : `${s.responses.length} contributions`}
                       </div>
                     </button>
                   );
@@ -684,37 +1485,307 @@ export function CommunitySection({ user }: CommunitySectionProps) {
             )}
           </aside>
 
-          <section className="lg:col-span-8 bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-5">
+          <section className="lg:col-span-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-5">
             {!activeSession ? (
-              <div className="py-10 text-center text-sm text-slate-500">
-                Select a brainstorming session on the left to contribute.
+              <div className="py-10 text-center text-sm text-slate-500 dark:text-slate-400">
+                Select a brainstorming challenge on the left.
               </div>
+            ) : activeSession.mode === 'mcq_timed' ? (
+              (() => {
+                const questions = activeSession.questions ?? [];
+                const myAttempt = activeSession.myAttempt;
+                const localPicked = {
+                  ...(myAttempt?.answers ?? {}),
+                  ...(mcqAnswers[activeSession.id] ?? {}),
+                };
+                const answeredCount = Object.keys(localPicked).length;
+                const remainingSecs = myAttempt?.mustEndAt
+                  ? Math.max(0, Math.floor((Date.parse(myAttempt.mustEndAt) - tickNow) / 1000))
+                  : (activeSession.durationMinutes ?? 60) * 60;
+                const PER_PAGE = 10;
+                const totalPages = Math.max(1, Math.ceil(questions.length / PER_PAGE));
+                const page = Math.min(mcqQuestionPage, totalPages - 1);
+                const pageQuestions = questions.slice(page * PER_PAGE, (page + 1) * PER_PAGE);
+
+                return (
+                  <div className="space-y-5">
+                    {/* Header */}
+                    <div className="space-y-2 border-b border-slate-100 dark:border-slate-800 pb-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wide">
+                          {activeSession.subjectName} · {activeSession.dateKey} · Replaces Assignments
+                        </span>
+                        <span
+                          className={`rounded-md px-2.5 py-0.5 text-[11px] font-bold uppercase ${
+                            activeSession.status === 'closed'
+                              ? 'bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200'
+                              : 'bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+                          }`}
+                        >
+                          {activeSession.status === 'closed'
+                            ? 'Marked at 6:00 PM'
+                            : 'Live Window (8 AM–6 PM WAT)'}
+                        </span>
+                      </div>
+
+                      <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">
+                        {activeSession.title}
+                      </h2>
+                      <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                        {activeSession.prompt}
+                      </p>
+
+                      {user.role === 'admin' && activeSession.status !== 'closed' && (
+                        <div className="pt-1">
+                          <button
+                            type="button"
+                            disabled={gradingAdminId === activeSession.id}
+                            onClick={() => handleAdminGradeSession(activeSession.id)}
+                            className="min-h-[36px] px-3.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold"
+                          >
+                            {gradingAdminId === activeSession.id
+                              ? 'Grading & Posting...'
+                              : 'Admin: Mark & Post Scoreboard Now'}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* State A: Closed / Marked at 6 PM */}
+                    {activeSession.status === 'closed' ? (
+                      <div className="space-y-5">
+                        {myAttempt && myAttempt.score !== null && (
+                          <div className="rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/40 p-4 flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                              <div className="text-xs font-bold text-emerald-800 dark:text-emerald-300 uppercase">
+                                Your Official 6:00 PM Score
+                              </div>
+                              <div className="font-display text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+                                {myAttempt.score} / {myAttempt.totalQuestions}
+                              </div>
+                            </div>
+                            <div className="text-xs text-slate-700 dark:text-slate-300">
+                              Full scoreboard posted to General Class at 6:00 PM WAT.
+                            </div>
+                          </div>
+                        )}
+
+                        {activeSession.rankings && activeSession.rankings.length > 0 && (
+                          <div className="rounded-xl border border-slate-200 dark:border-slate-700 p-4 space-y-2.5">
+                            <div className="flex items-center gap-2 font-display text-sm font-bold text-slate-900 dark:text-white">
+                              <Trophy className="w-4 h-4 text-amber-500" />
+                              <span>Official Group Scoreboard</span>
+                            </div>
+                            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                              {activeSession.rankings.map((r, idx) => {
+                                const displayRank = r.rank ?? idx + 1;
+                                return (
+                                <div
+                                  key={`${displayRank}-${r.userId ?? r.studentName}`}
+                                  className="py-2 flex items-center justify-between text-xs sm:text-sm tabular-nums"
+                                >
+                                  <span className="font-semibold text-slate-800 dark:text-slate-200">
+                                    #{displayRank} {r.studentName}
+                                  </span>
+                                  <span className="font-bold text-emerald-700 dark:text-emerald-400">
+                                    {r.score}/{r.totalQuestions} ({r.percentage}%)
+                                  </span>
+                                </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="space-y-3">
+                          <div className="text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                            Answer Key &amp; Step-by-Step Explanations ({questions.length} Questions)
+                          </div>
+                          {questions.map((q, idx) => {
+                            const picked = myAttempt?.answers[q.id];
+                            const hasKey = typeof q.correctIndex === 'number';
+                            return (
+                              <div
+                                key={q.id}
+                                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 p-4 space-y-2 text-xs sm:text-sm"
+                              >
+                                <div className="font-bold text-slate-900 dark:text-white">
+                                  Q{idx + 1}. {q.questionText}
+                                </div>
+                                <div className="flex flex-wrap gap-2 text-xs">
+                                  {typeof picked === 'number' && (
+                                    <span
+                                      className={`rounded px-2 py-0.5 font-semibold ${
+                                        hasKey && picked === q.correctIndex
+                                          ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300'
+                                          : 'bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-300'
+                                      }`}
+                                    >
+                                      Your pick: {String.fromCharCode(65 + picked)}
+                                    </span>
+                                  )}
+                                  {hasKey && (
+                                    <span className="rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 px-2 py-0.5 font-bold">
+                                      Correct: {String.fromCharCode(65 + q.correctIndex!)}.{' '}
+                                      {q.options[q.correctIndex!]}
+                                    </span>
+                                  )}
+                                </div>
+                                {q.explanation && (
+                                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                                    {q.explanation}
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ) : !myAttempt ? (
+                      /* State B: Ready to Start 1-Hour 50-MCQ Session */
+                      <div className="rounded-2xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/50 dark:bg-emerald-950/30 p-6 space-y-4 text-center">
+                        <Timer className="w-10 h-10 text-emerald-700 dark:text-emerald-400 mx-auto" />
+                        <div className="space-y-1">
+                          <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                            {questions.length} MCQs Ready · 1 Hour Timed Challenge
+                          </h3>
+                          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 max-w-lg mx-auto">
+                            Tap options freely within your 60-minute window anytime before 6:00 PM WAT. At 6:00 PM, all submissions are marked and scored in General Class.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={startingSessionId === activeSession.id}
+                          onClick={() => handleStartBrainstormSession(activeSession.id)}
+                          className="min-h-[46px] px-6 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold inline-flex items-center gap-2"
+                        >
+                          <Clock className="w-4 h-4" />
+                          <span>
+                            {startingSessionId === activeSession.id
+                              ? 'Starting Timer...'
+                              : 'Start 1-Hour Challenge Now'}
+                          </span>
+                        </button>
+                      </div>
+                    ) : myAttempt.submittedAt || remainingSecs <= 0 ? (
+                      /* State C: Submitted, Waiting for 6 PM Group Marking */
+                      <div className="rounded-2xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/50 dark:bg-emerald-950/30 p-6 space-y-3 text-center">
+                        <CheckCircle2 className="w-10 h-10 text-emerald-600 mx-auto" />
+                        <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                          Answers Submitted ({Object.keys(myAttempt.answers).length}/
+                          {questions.length})
+                        </h3>
+                        <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 max-w-md mx-auto">
+                          Your responses are locked in. Marking, group leaderboard rankings, and answer keys will be published in General Class at 6:00 PM WAT.
+                        </p>
+                      </div>
+                    ) : (
+                      /* State D: Active 1-Hour 50-MCQ Session */
+                      <div className="space-y-4">
+                        <div className="sticky top-16 z-10 rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-slate-800 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-center gap-3">
+                            <span className="inline-flex items-center gap-1.5 font-mono text-sm font-bold text-emerald-900 dark:text-emerald-300 tabular-nums">
+                              <Timer className="w-4 h-4" />
+                              {formatCountdownSeconds(remainingSecs)} left
+                            </span>
+                            <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
+                              Answered {answeredCount}/{questions.length}
+                            </span>
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={submittingSessionId === activeSession.id}
+                            onClick={() => handleSubmitMcqSession(activeSession.id)}
+                            className="min-h-[38px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                          >
+                            {submittingSessionId === activeSession.id
+                              ? 'Submitting...'
+                              : 'Submit Final Answers'}
+                          </button>
+                        </div>
+
+                        {/* Question Page Switcher */}
+                        <div className="flex flex-wrap gap-1.5">
+                          {Array.from({ length: totalPages }).map((_, pIdx) => (
+                            <button
+                              key={pIdx}
+                              type="button"
+                              onClick={() => setMcqQuestionPage(pIdx)}
+                              className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold border ${
+                                page === pIdx
+                                  ? 'bg-slate-900 dark:bg-emerald-600 text-white border-slate-900 dark:border-emerald-600'
+                                  : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                              }`}
+                            >
+                              Q{pIdx * PER_PAGE + 1}–{Math.min(questions.length, (pIdx + 1) * PER_PAGE)}
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="space-y-4">
+                          {pageQuestions.map((q, localIdx) => {
+                            const globalIdx = page * PER_PAGE + localIdx;
+                            const chosen = localPicked[q.id];
+                            return (
+                              <div
+                                key={q.id}
+                                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 p-4 space-y-2.5"
+                              >
+                                <div className="text-sm font-bold text-slate-900 dark:text-white leading-relaxed">
+                                  {globalIdx + 1}. {q.questionText}
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                  {q.options.map((opt, optIdx) => {
+                                    const active = chosen === optIdx;
+                                    return (
+                                      <button
+                                        key={optIdx}
+                                        type="button"
+                                        onClick={() =>
+                                          handlePickMcqOption(activeSession.id, q.id, optIdx)
+                                        }
+                                        className={`min-h-[42px] px-3 py-2 rounded-xl border text-left text-xs sm:text-sm transition ${
+                                          active
+                                            ? 'border-emerald-600 bg-emerald-600 text-white font-semibold'
+                                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                        }`}
+                                      >
+                                        <span className="font-bold mr-1.5">
+                                          {String.fromCharCode(65 + optIdx)}.
+                                        </span>
+                                        {opt}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()
             ) : (
+              /* Fallback Discussion Session */
               <>
-                <div className="space-y-2 border-b border-slate-100 pb-4">
+                <div className="space-y-2 border-b border-slate-100 dark:border-slate-800 pb-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-emerald-700 uppercase tracking-wide">
+                    <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wide">
                       {activeSession.subjectName} · {activeSession.dateKey}
                     </span>
-                    <span className="rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-bold text-emerald-800 uppercase">
+                    <span className="rounded-md bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 text-[11px] font-bold text-emerald-800 dark:text-emerald-300 uppercase">
                       {activeSession.status}
                     </span>
                   </div>
-                  <h2 className="font-display text-xl font-bold text-slate-900">
+                  <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">
                     {activeSession.title}
                   </h2>
-                  <p className="text-sm text-slate-700 leading-relaxed">{activeSession.prompt}</p>
-
-                  {activeSession.guidancePoints && activeSession.guidancePoints.length > 0 && (
-                    <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-1.5">
-                      <div className="text-xs font-bold text-slate-900">Discussion Angles:</div>
-                      <ul className="space-y-1 text-xs text-slate-700 list-disc pl-4">
-                        {activeSession.guidancePoints.map((pt, i) => (
-                          <li key={i}>{pt}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
+                  <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                    {activeSession.prompt}
+                  </p>
                 </div>
 
                 {activeSession.status !== 'closed' && (
@@ -727,8 +1798,8 @@ export function CommunitySection({ user }: CommunitySectionProps) {
                       maxLength={1500}
                       value={brainstormDraft}
                       onChange={(e) => setBrainstormDraft(e.target.value)}
-                      placeholder="Share your step-by-step reasoning, worked example, or memory tip with classmates..."
-                      className="w-full p-3.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      placeholder="Share your step-by-step reasoning or memory tip..."
+                      className="w-full p-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
                     />
                     <div className="flex justify-end">
                       <button
@@ -744,49 +1815,39 @@ export function CommunitySection({ user }: CommunitySectionProps) {
                 )}
 
                 <div className="space-y-3">
-                  <div className="text-xs font-semibold text-slate-500 uppercase tracking-wide">
-                    Student &amp; Tutor Contributions ({activeSession.responses.length})
-                  </div>
-                  {activeSession.responses.length === 0 ? (
-                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-500">
-                      No contributions yet. Be the first candidate to break down this topic!
-                    </div>
-                  ) : (
-                    activeSession.responses.map((resp) => {
-                      const upvoted = resp.upvotes.includes(user.id);
-                      return (
-                        <div
-                          key={resp.id}
-                          className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2"
-                        >
-                          <div className="flex items-center justify-between gap-2 text-xs">
-                            <div className="text-slate-600">
-                              <strong className="text-slate-900">{resp.authorName}</strong> ·{' '}
-                              {resp.authorRole === 'admin' ? 'Administrator' : 'Candidate'} ·{' '}
-                              <span className="tabular-nums">
-                                {new Date(resp.createdAt).toLocaleString()}
-                              </span>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => handleUpvoteBrainstorm(activeSession.id, resp.id)}
-                              className={`min-h-[32px] px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 ${
-                                upvoted
-                                  ? 'bg-emerald-600 text-white border-emerald-600'
-                                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                              }`}
-                            >
-                              <ThumbsUp className="w-3 h-3" />
-                              <span className="tabular-nums">{resp.upvotes.length}</span>
-                            </button>
+                  {activeSession.responses.map((resp) => {
+                    const upvoted = resp.upvotes.includes(user.id);
+                    return (
+                      <div
+                        key={resp.id}
+                        className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 p-4 space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <div className="text-slate-600 dark:text-slate-400">
+                            <strong className="text-slate-900 dark:text-white">
+                              {resp.authorName}
+                            </strong>{' '}
+                            · {new Date(resp.createdAt).toLocaleString()}
                           </div>
-                          <p className="text-sm text-slate-800 whitespace-pre-wrap leading-relaxed">
-                            {resp.content}
-                          </p>
+                          <button
+                            type="button"
+                            onClick={() => handleUpvoteBrainstorm(activeSession.id, resp.id)}
+                            className={`min-h-[32px] px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 ${
+                              upvoted
+                                ? 'bg-emerald-600 text-white border-emerald-600'
+                                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                            }`}
+                          >
+                            <ThumbsUp className="w-3 h-3" />
+                            <span className="tabular-nums">{resp.upvotes.length}</span>
+                          </button>
                         </div>
-                      );
-                    })
-                  )}
+                        <p className="text-sm text-slate-800 dark:text-slate-200 whitespace-pre-wrap leading-relaxed">
+                          {resp.content}
+                        </p>
+                      </div>
+                    );
+                  })}
                 </div>
               </>
             )}
@@ -797,15 +1858,15 @@ export function CommunitySection({ user }: CommunitySectionProps) {
       {/* TAB 3: QUESTIONS & ANSWERS BOARD */}
       {communityTab === 'qa' && (
         <div className="space-y-5">
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => setQaSubjectFilter('all')}
                 className={`min-h-[38px] px-3 rounded-lg text-xs font-semibold border ${
                   qaSubjectFilter === 'all'
-                    ? 'bg-slate-900 text-white border-slate-900'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    ? 'bg-slate-900 dark:bg-emerald-600 text-white border-slate-900 dark:border-emerald-600'
+                    : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
                 }`}
               >
                 All Subjects
@@ -817,8 +1878,8 @@ export function CommunitySection({ user }: CommunitySectionProps) {
                   onClick={() => setQaSubjectFilter(subj.id)}
                   className={`min-h-[38px] px-3 rounded-lg text-xs font-semibold border ${
                     qaSubjectFilter === subj.id
-                      ? 'bg-slate-900 text-white border-slate-900'
-                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      ? 'bg-slate-900 dark:bg-emerald-600 text-white border-slate-900 dark:border-emerald-600'
+                      : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
                   }`}
                 >
                   {subj.name}
@@ -839,18 +1900,20 @@ export function CommunitySection({ user }: CommunitySectionProps) {
           {showAskQuestion && (
             <form
               onSubmit={handleCreateQuestion}
-              className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4"
+              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4"
             >
-              <h2 className="font-display text-lg font-bold text-slate-900">
+              <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
                 Post Academic Question to General Class Q&amp;A
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Subject</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Subject
+                  </label>
                   <select
                     value={qaSubjectId}
                     onChange={(e) => setQaSubjectId(e.target.value)}
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-sm"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm"
                   >
                     {(engagement?.subjects ?? []).map((s) => (
                       <option key={s.id} value={s.id}>
@@ -860,7 +1923,7 @@ export function CommunitySection({ user }: CommunitySectionProps) {
                   </select>
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Question Title
                   </label>
                   <input
@@ -870,12 +1933,12 @@ export function CommunitySection({ user }: CommunitySectionProps) {
                     value={qaTitle}
                     onChange={(e) => setQaTitle(e.target.value)}
                     placeholder="e.g. Why do we invert the inequality sign when dividing by -2?"
-                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 text-sm"
+                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm"
                   />
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Full Question / What You Tried
                 </label>
                 <textarea
@@ -885,14 +1948,14 @@ export function CommunitySection({ user }: CommunitySectionProps) {
                   value={qaBody}
                   onChange={(e) => setQaBody(e.target.value)}
                   placeholder="Write the exact question or step where you got stuck..."
-                  className="w-full p-3.5 rounded-xl border border-slate-300 text-sm"
+                  className="w-full p-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm"
                 />
               </div>
               <div className="flex justify-end">
                 <button
                   type="submit"
                   disabled={postingQuestion}
-                  className="min-h-[44px] px-5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold"
+                  className="min-h-[44px] px-5 rounded-xl bg-slate-900 dark:bg-emerald-600 hover:bg-slate-800 text-white text-sm font-semibold"
                 >
                   {postingQuestion ? 'Posting...' : 'Publish Question'}
                 </button>
@@ -901,7 +1964,7 @@ export function CommunitySection({ user }: CommunitySectionProps) {
           )}
 
           {questionsList.length === 0 ? (
-            <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-sm text-slate-500">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center text-sm text-slate-500 dark:text-slate-400">
               No questions posted under this filter yet. Click <strong>Ask a Question</strong> to start a study thread.
             </div>
           ) : (
@@ -912,20 +1975,24 @@ export function CommunitySection({ user }: CommunitySectionProps) {
                 return (
                   <article
                     key={q.id}
-                    className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4"
+                    className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="space-y-1">
                         <div className="flex flex-wrap items-center gap-2 text-xs">
-                          <span className="font-bold text-emerald-700">{q.subjectName}</span>
+                          <span className="font-bold text-emerald-700 dark:text-emerald-400">
+                            {q.subjectName}
+                          </span>
                           <span className="text-slate-400">·</span>
-                          <span className="text-slate-500">Asked by {q.authorName}</span>
+                          <span className="text-slate-500 dark:text-slate-400">
+                            Asked by {q.authorName}
+                          </span>
                           <span className="text-slate-400">·</span>
-                          <span className="text-slate-500 tabular-nums">
+                          <span className="text-slate-500 dark:text-slate-400 tabular-nums">
                             {new Date(q.createdAt).toLocaleDateString()}
                           </span>
                         </div>
-                        <h3 className="font-display text-base sm:text-lg font-bold text-slate-900">
+                        <h3 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white">
                           {q.title}
                         </h3>
                       </div>
@@ -933,21 +2000,21 @@ export function CommunitySection({ user }: CommunitySectionProps) {
                       <span
                         className={`rounded-md px-2.5 py-1 text-[11px] font-bold uppercase ${
                           q.isResolved
-                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                            : 'bg-amber-50 text-amber-800 border border-amber-200'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                            : 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800'
                         }`}
                       >
                         {q.isResolved ? 'Solved' : 'Open'}
                       </span>
                     </div>
 
-                    <p className="text-sm text-slate-700 whitespace-pre-wrap leading-relaxed">
+                    <p className="text-sm text-slate-700 dark:text-slate-300 whitespace-pre-wrap leading-relaxed">
                       {q.body}
                     </p>
 
                     {q.answers.length > 0 && (
-                      <div className="space-y-2.5 pt-2 border-t border-slate-100">
-                        <div className="text-xs font-semibold text-slate-500 uppercase tracking-wide">
+                      <div className="space-y-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                        <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide">
                           Answers ({q.answers.length})
                         </div>
                         {q.answers.map((ans) => {
@@ -957,16 +2024,20 @@ export function CommunitySection({ user }: CommunitySectionProps) {
                               key={ans.id}
                               className={`rounded-xl border p-3.5 space-y-2 ${
                                 ans.isAccepted
-                                  ? 'border-emerald-300 bg-emerald-50/60'
-                                  : 'border-slate-200 bg-slate-50/60'
+                                  ? 'border-emerald-300 dark:border-emerald-700 bg-emerald-50/60 dark:bg-emerald-950/40'
+                                  : 'border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/60'
                               }`}
                             >
                               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                                <div className="flex items-center gap-2 text-slate-600">
-                                  <strong className="text-slate-900">{ans.authorName}</strong>
-                                  <span>· {ans.authorRole === 'admin' ? 'Administrator' : 'Candidate'}</span>
+                                <div className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
+                                  <strong className="text-slate-900 dark:text-white">
+                                    {ans.authorName}
+                                  </strong>
+                                  <span>
+                                    · {ans.authorRole === 'admin' ? 'Administrator' : 'Candidate'}
+                                  </span>
                                   {ans.isAccepted && (
-                                    <span className="inline-flex items-center gap-1 font-bold text-emerald-700">
+                                    <span className="inline-flex items-center gap-1 font-bold text-emerald-700 dark:text-emerald-400">
                                       <CheckCircle2 className="w-3.5 h-3.5" />
                                       Accepted Solution
                                     </span>
@@ -978,7 +2049,7 @@ export function CommunitySection({ user }: CommunitySectionProps) {
                                     <button
                                       type="button"
                                       onClick={() => handleAcceptAnswer(q.id, ans.id)}
-                                      className="min-h-[30px] px-2.5 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                                      className="min-h-[30px] px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                                     >
                                       {ans.isAccepted ? 'Unmark Accepted' : 'Accept Answer'}
                                     </button>
@@ -989,7 +2060,7 @@ export function CommunitySection({ user }: CommunitySectionProps) {
                                     className={`min-h-[30px] px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 ${
                                       upvoted
                                         ? 'bg-emerald-600 text-white border-emerald-600'
-                                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
                                     }`}
                                   >
                                     <ThumbsUp className="w-3 h-3" />
@@ -997,7 +2068,7 @@ export function CommunitySection({ user }: CommunitySectionProps) {
                                   </button>
                                 </div>
                               </div>
-                              <p className="text-sm text-slate-800 whitespace-pre-wrap leading-relaxed">
+                              <p className="text-sm text-slate-800 dark:text-slate-200 whitespace-pre-wrap leading-relaxed">
                                 {ans.body}
                               </p>
                             </div>
@@ -1008,7 +2079,7 @@ export function CommunitySection({ user }: CommunitySectionProps) {
 
                     <form
                       onSubmit={(e) => handleSubmitAnswer(q.id, e)}
-                      className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-slate-100"
+                      className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-slate-100 dark:border-slate-800"
                     >
                       <input
                         type="text"
@@ -1018,12 +2089,12 @@ export function CommunitySection({ user }: CommunitySectionProps) {
                         }
                         maxLength={2000}
                         placeholder="Write a clear explanation or answer..."
-                        className="flex-1 min-h-[42px] px-3.5 rounded-xl border border-slate-300 text-sm"
+                        className="flex-1 min-h-[42px] px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm"
                       />
                       <button
                         type="submit"
                         disabled={postingAnswerId === q.id || !draftAns.trim()}
-                        className="min-h-[42px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white text-xs font-semibold shrink-0"
+                        className="min-h-[42px] px-4 rounded-xl bg-slate-900 dark:bg-emerald-600 hover:bg-slate-800 disabled:opacity-40 text-white text-xs font-semibold shrink-0"
                       >
                         {postingAnswerId === q.id ? 'Posting...' : 'Post Answer'}
                       </button>

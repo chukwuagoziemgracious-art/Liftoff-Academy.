@@ -44,6 +44,7 @@ import {
   getDefaultRevisionItems,
   getDefaultUtmeAnnouncements,
 } from './revision-seed.ts';
+import { attachLessonVideoEmbeds } from './lesson-videos.ts';
 import type {
   AnnouncementCategory,
   AppReleaseRecord,
@@ -348,12 +349,14 @@ export class LiftOffStore {
       ...defaults.lessons.filter((l) => !existingLessonIds.has(l.id)),
     ];
     const subjectNameById = new Map(mergedSubjects.map((s) => [s.id, s.name]));
-    const mergedLessons = buildCompleteSyllabusLessons(
-      normalizedSyllabusTopics,
-      baseMergedLessons,
-      mergedMockQuestions,
-      new Date().toISOString(),
-      subjectNameById,
+    const mergedLessons = attachLessonVideoEmbeds(
+      buildCompleteSyllabusLessons(
+        normalizedSyllabusTopics,
+        baseMergedLessons,
+        mergedMockQuestions,
+        new Date().toISOString(),
+        subjectNameById,
+      ),
     );
 
     const existingQuizzes = Array.isArray(raw.quizzes) ? raw.quizzes : [];
@@ -479,10 +482,30 @@ export class LiftOffStore {
       })(),
       revisionItems: (() => {
         const seedRev = getDefaultRevisionItems();
+        const seedRevById = new Map(seedRev.map((r) => [r.id, r]));
         const existing = Array.isArray(raw.revisionItems) ? raw.revisionItems : [];
         if (existing.length === 0) return seedRev;
-        const existingIds = new Set(existing.map((r) => r.id));
-        return [...existing, ...seedRev.filter((r) => !existingIds.has(r.id))];
+        const enrichedExisting = existing
+          .filter((item) => {
+            // Retire legacy formula/verbose seed entries replaced by clean 25+ visual sticky notes
+            if (
+              (item.id.startsWith('rev-') && item.type !== 'flashcard') ||
+              (item.id.startsWith('sticky-') && !seedRevById.has(item.id))
+            ) {
+              return false;
+            }
+            return true;
+          })
+          .map((item) => {
+            const seedMatch = seedRevById.get(item.id);
+            if (!seedMatch) return item;
+            return {
+              ...seedMatch,
+              createdAt: item.createdAt || seedMatch.createdAt,
+            };
+          });
+        const existingIds = new Set(enrichedExisting.map((r) => r.id));
+        return [...enrichedExisting, ...seedRev.filter((r) => !existingIds.has(r.id))];
       })(),
       flashcardProgressByUser:
         raw.flashcardProgressByUser && typeof raw.flashcardProgressByUser === 'object'
@@ -1247,7 +1270,13 @@ export class LiftOffStore {
     authorName: string;
     authorRole: 'student' | 'admin';
     content: string;
-    messageType?: 'chat' | 'system' | 'sunday_bible';
+    messageType?: 'chat' | 'system' | 'sunday_bible' | 'ai_tutor' | 'brainstorm_results';
+    attachmentType?: 'image';
+    attachmentDataUrl?: string;
+    replyToId?: string;
+    replyToAuthor?: string;
+    replyToExcerpt?: string;
+    mentions?: string[];
   }): Promise<StoredMessage> {
     const msg: StoredMessage = {
       id: crypto.randomUUID(),
@@ -1258,6 +1287,14 @@ export class LiftOffStore {
       content: input.content.trim(),
       isPinned: false,
       messageType: input.messageType ?? 'chat',
+      ...(input.attachmentType ? { attachmentType: input.attachmentType } : {}),
+      ...(input.attachmentDataUrl ? { attachmentDataUrl: input.attachmentDataUrl } : {}),
+      ...(input.replyToId ? { replyToId: input.replyToId } : {}),
+      ...(input.replyToAuthor ? { replyToAuthor: input.replyToAuthor } : {}),
+      ...(input.replyToExcerpt ? { replyToExcerpt: input.replyToExcerpt } : {}),
+      ...(Array.isArray(input.mentions) && input.mentions.length > 0
+        ? { mentions: input.mentions }
+        : {}),
       createdAt: new Date().toISOString(),
     };
     return this.mutate((state) => {

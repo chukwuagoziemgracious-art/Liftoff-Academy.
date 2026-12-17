@@ -7,13 +7,13 @@ import {
   CloudOff,
   MessageSquare,
   Send,
+  Sparkles,
   Trophy,
 } from 'lucide-react';
 import { apiRequest, ApiError } from '../lib/api';
 import type {
   AiServiceStatus,
   CooperativeTutorialSession,
-  DailyAssignment,
   UserProfile,
 } from '../types/app';
 import { AiMessageContent } from './AiMessageContent';
@@ -29,6 +29,15 @@ interface TimetableEntry {
   isRestDay: boolean;
 }
 
+interface BrainstormingSummary {
+  id: string | null;
+  title: string;
+  subjectName: string;
+  questionCount: number;
+  status: string;
+  durationMinutes: number;
+}
+
 interface TutorialsResponse {
   isSunday: boolean;
   currentClock: { dateKey: string; dayName: string; hour: number; minute: number };
@@ -36,29 +45,24 @@ interface TutorialsResponse {
   timetable: TimetableEntry[];
   aiStatus: AiServiceStatus;
   sessions: CooperativeTutorialSession[];
-  assignments: DailyAssignment[];
+  brainstormingSummary?: BrainstormingSummary | null;
 }
 
 interface TutorialsSectionProps {
   user: UserProfile;
+  onOpenBrainstorming?: () => void;
 }
 
-export function TutorialsSection({ user }: TutorialsSectionProps) {
+export function TutorialsSection({ user, onOpenBrainstorming }: TutorialsSectionProps) {
   const [data, setData] = useState<TutorialsResponse | null>(null);
   const hasDataRef = useRef(false);
   const [selectedSessionId, setSelectedSessionId] = useState<string>('');
   const [replyText, setReplyText] = useState('');
   const [sendingReply, setSendingReply] = useState(false);
 
-  const [assignmentAnswers, setAssignmentAnswers] = useState<Record<string, Record<number, number>>>(
-    {},
-  );
-  const [submittingAssignmentId, setSubmittingAssignmentId] = useState<string | null>(null);
-
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [connectionNotice, setConnectionNotice] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<string | null>(null);
 
   async function loadTutorials(silent = false) {
     if (!silent) setLoading(true);
@@ -84,8 +88,8 @@ export function TutorialsSection({ user }: TutorialsSectionProps) {
   }
 
   useEffect(() => {
-    loadTutorials();
-    const timer = window.setInterval(() => loadTutorials(true), 12000);
+    void loadTutorials();
+    const timer = window.setInterval(() => void loadTutorials(true), 12000);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -118,37 +122,15 @@ export function TutorialsSection({ user }: TutorialsSectionProps) {
     }
   }
 
-  async function handleSubmitAssignment(assignment: DailyAssignment) {
-    const picked = assignmentAnswers[assignment.id] ?? {};
-    const answersArray = assignment.questions.map((_, idx) =>
-      typeof picked[idx] === 'number' ? picked[idx] : -1,
-    );
-    setSubmittingAssignmentId(assignment.id);
-    setError(null);
-    setFeedback(null);
-    try {
-      await apiRequest(`/api/assignments/${assignment.id}/submit`, {
-        method: 'POST',
-        body: { answers: answersArray },
-      });
-      setFeedback(
-        'Assignment submitted! Detailed explanations and rankings appear once the administrator approves and publishes results.',
-      );
-      await loadTutorials(true);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Unable to submit assignment.');
-    } finally {
-      setSubmittingAssignmentId(null);
-    }
-  }
-
   if (loading) {
-    return <div className="bg-white border border-slate-200 rounded-2xl p-6 h-72 animate-pulse" />;
+    return (
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 h-72 animate-pulse" />
+    );
   }
 
   if (!data) {
     return (
-      <div className="bg-white border border-red-200 rounded-2xl p-6 text-sm text-red-700">
+      <div className="bg-white dark:bg-slate-900 border border-red-200 dark:border-red-900 rounded-2xl p-6 text-sm text-red-700 dark:text-red-300">
         {error ?? 'Cooperative tutorials unavailable.'}
       </div>
     );
@@ -156,27 +138,28 @@ export function TutorialsSection({ user }: TutorialsSectionProps) {
 
   const activeSession =
     data.sessions.find((s) => s.id === selectedSessionId) ?? data.sessions[0] ?? null;
+  const summary = data.brainstormingSummary;
 
   return (
     <div className="space-y-6">
       {/* Header & Today's Schedule Slot */}
-      <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="space-y-1">
-          <div className="text-xs font-medium text-emerald-700">
+          <div className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
             Cooperative Learning Community · WAT (Africa/Lagos)
           </div>
-          <h1 className="font-display text-xl sm:text-2xl font-bold text-slate-900">
-            8:00 PM General Tutorials & Daily Assignments
+          <h1 className="font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
+            8:00 PM General Tutorials &amp; Morning Brainstorming
           </h1>
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-slate-600 dark:text-slate-300">
             Today ({data.todaySlot.dayName}):{' '}
-            <strong className="text-slate-900">{data.todaySlot.subjectName}</strong> ·{' '}
-            {data.todaySlot.timeLabel}
+            <strong className="text-slate-900 dark:text-white">{data.todaySlot.subjectName}</strong>{' '}
+            · {data.todaySlot.timeLabel}
           </p>
         </div>
-        <div className="text-xs text-slate-600 tabular-nums bg-slate-50 border border-slate-200 rounded-xl px-4 py-3">
+        <div className="text-xs text-slate-600 dark:text-slate-300 tabular-nums bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-3">
           Current Lagos Time:{' '}
-          <strong className="font-mono text-slate-900">
+          <strong className="font-mono text-slate-900 dark:text-white">
             {String(data.currentClock.hour).padStart(2, '0')}:
             {String(data.currentClock.minute).padStart(2, '0')} WAT
           </strong>
@@ -184,10 +167,10 @@ export function TutorialsSection({ user }: TutorialsSectionProps) {
       </section>
 
       {/* Fixed Weekly Timetable */}
-      <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
         <div className="flex items-center gap-2">
-          <CalendarDays className="w-5 h-5 text-emerald-600" />
-          <h2 className="font-display text-lg font-bold text-slate-900">
+          <CalendarDays className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+          <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
             Fixed Weekly General Timetable
           </h2>
         </div>
@@ -202,49 +185,46 @@ export function TutorialsSection({ user }: TutorialsSectionProps) {
                 key={`${slot.dayName}-${slotDay}`}
                 className={`rounded-xl p-4 border ${
                   isToday
-                    ? 'border-emerald-500 bg-emerald-50/40'
+                    ? 'border-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/35'
                     : slot.isRestDay
-                      ? 'border-amber-200 bg-amber-50/40'
-                      : 'border-slate-200 bg-white'
+                      ? 'border-amber-200 dark:border-amber-800 bg-amber-50/40 dark:bg-amber-950/30'
+                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
-                  <span className="font-semibold text-slate-800">{slot.dayName}</span>
+                <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                  <span className="font-semibold text-slate-800 dark:text-slate-200">
+                    {slot.dayName}
+                  </span>
                   <span>{slot.timeLabel}</span>
                 </div>
-                <div className="font-display text-sm font-bold text-slate-900 mt-1">
+                <div className="font-display text-sm font-bold text-slate-900 dark:text-white mt-1">
                   {slot.subjectName}
                 </div>
-                <p className="text-xs text-slate-600 mt-1 leading-relaxed">{slot.description}</p>
+                <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
+                  {slot.description}
+                </p>
               </div>
             );
           })}
         </div>
       </section>
 
-      {feedback && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3 text-sm text-emerald-900 flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>{feedback}</span>
-        </div>
-      )}
-
       {connectionNotice && (
-        <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-2.5 text-xs sm:text-sm text-amber-950 flex items-center gap-2">
-          <CloudOff className="w-4 h-4 text-amber-700 shrink-0" />
+        <div className="bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-xl px-4 py-2.5 text-xs sm:text-sm text-amber-950 dark:text-amber-200 flex items-center gap-2">
+          <CloudOff className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
           <span>{connectionNotice}</span>
         </div>
       )}
 
       {error && (
-        <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-sm text-red-800">
+        <div className="bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 rounded-xl px-4 py-3 text-sm text-red-800 dark:text-red-200">
           {error}
         </div>
       )}
 
       {!data.aiStatus.available && (
-        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-start gap-3 text-sm text-amber-900">
-          <AlertCircle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+        <div className="bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-2xl p-4 flex items-start gap-3 text-sm text-amber-900 dark:text-amber-200">
+          <AlertCircle className="w-5 h-5 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
           <div>
             <span className="font-semibold">AI Tutorial Moderator Unavailable:</span>{' '}
             {data.aiStatus.message} Peer discussion in tutorial threads remains visible.
@@ -254,15 +234,15 @@ export function TutorialsSection({ user }: TutorialsSectionProps) {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Live / Recent 8:00 PM Tutorial Session */}
-        <section className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl overflow-hidden flex flex-col">
-          <div className="p-4 sm:p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <section className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden flex flex-col">
+          <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <MessageSquare className="w-5 h-5 text-emerald-600" />
+              <MessageSquare className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
               <div>
-                <h2 className="font-display text-base font-bold text-slate-900">
+                <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
                   Interactive Group Tutorial Thread
                 </h2>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   Runs daily Monday–Saturday at 8:00 PM WAT
                 </p>
               </div>
@@ -272,7 +252,7 @@ export function TutorialsSection({ user }: TutorialsSectionProps) {
               <select
                 value={activeSession?.id ?? ''}
                 onChange={(e) => setSelectedSessionId(e.target.value)}
-                className="min-h-[40px] px-3 rounded-xl border border-slate-300 text-xs font-medium bg-white"
+                className="min-h-[40px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-medium bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
               >
                 {data.sessions.map((s) => (
                   <option key={s.id} value={s.id}>
@@ -284,8 +264,10 @@ export function TutorialsSection({ user }: TutorialsSectionProps) {
           </div>
 
           {!activeSession ? (
-            <div className="p-6 text-sm text-slate-600 space-y-2">
-              <p className="font-medium text-slate-900">No 8:00 PM session has started yet today.</p>
+            <div className="p-6 text-sm text-slate-600 dark:text-slate-400 space-y-2">
+              <p className="font-medium text-slate-900 dark:text-white">
+                No 8:00 PM session has started yet today.
+              </p>
               <p>
                 Join back at 8:00 PM WAT for today’s {data.todaySlot.subjectName} cooperative
                 tutorial and discussion, or ask your administrator to trigger an early preview.
@@ -293,12 +275,16 @@ export function TutorialsSection({ user }: TutorialsSectionProps) {
             </div>
           ) : (
             <>
-              <div className="px-4 sm:px-5 py-3 bg-slate-50 border-b border-slate-200 text-xs text-slate-600 flex flex-wrap items-center justify-between gap-2">
+              <div className="px-4 sm:px-5 py-3 bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300 flex flex-wrap items-center justify-between gap-2">
                 <span>
-                  <strong className="text-slate-900">{activeSession.subjectName}</strong> ·{' '}
-                  {activeSession.topicTitle}
+                  <strong className="text-slate-900 dark:text-white">
+                    {activeSession.subjectName}
+                  </strong>{' '}
+                  · {activeSession.topicTitle}
                 </span>
-                <span className="font-medium text-slate-700">{activeSession.statusNote}</span>
+                <span className="font-medium text-slate-700 dark:text-slate-300">
+                  {activeSession.statusNote}
+                </span>
               </div>
 
               <div className="p-4 sm:p-5 space-y-3 max-h-[420px] overflow-y-auto">
@@ -307,14 +293,14 @@ export function TutorialsSection({ user }: TutorialsSectionProps) {
                     key={msg.id || `${activeSession.id}-msg-${mIdx}`}
                     className={`rounded-xl p-3.5 text-sm leading-relaxed ${
                       msg.authorRole === 'ai'
-                        ? 'bg-emerald-50/70 border border-emerald-200 text-slate-900'
+                        ? 'bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-slate-900 dark:text-slate-100'
                         : msg.authorRole === 'admin'
-                          ? 'bg-amber-50 border border-amber-200 text-amber-950'
-                          : 'bg-slate-50 border border-slate-200 text-slate-800'
+                          ? 'bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-950 dark:text-amber-100'
+                          : 'bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2 text-xs text-slate-500 mb-1">
-                      <span className="font-semibold text-slate-900">
+                    <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 mb-1">
+                      <span className="font-semibold text-slate-900 dark:text-white">
                         {msg.authorName}
                         {msg.stageTag ? ` · ${msg.stageTag}` : ''}
                       </span>
@@ -335,7 +321,7 @@ export function TutorialsSection({ user }: TutorialsSectionProps) {
 
               <form
                 onSubmit={handleSendReply}
-                className="p-3.5 border-t border-slate-200 flex items-center gap-2"
+                className="p-3.5 border-t border-slate-200 dark:border-slate-800 flex items-center gap-2"
               >
                 <input
                   type="text"
@@ -343,12 +329,12 @@ export function TutorialsSection({ user }: TutorialsSectionProps) {
                   onChange={(e) => setReplyText(e.target.value)}
                   disabled={sendingReply}
                   placeholder={`Reply in ${activeSession.subjectName} tutorial as ${user.fullName.split(' ')[0]}...`}
-                  className="flex-1 min-h-[44px] px-3.5 rounded-xl border border-slate-300 text-sm"
+                  className="flex-1 min-h-[44px] px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm"
                 />
                 <button
                   type="submit"
                   disabled={sendingReply || !replyText.trim()}
-                  className="min-h-[44px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-sm font-semibold flex items-center gap-1.5"
+                  className="min-h-[44px] px-4 rounded-xl bg-slate-900 dark:bg-emerald-600 hover:bg-slate-800 dark:hover:bg-emerald-500 disabled:opacity-50 text-white text-sm font-semibold flex items-center gap-1.5"
                 >
                   <Send className="w-4 h-4" />
                   <span>Post</span>
@@ -358,189 +344,88 @@ export function TutorialsSection({ user }: TutorialsSectionProps) {
           )}
         </section>
 
-        {/* Daily Assignments */}
-        <section className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+        {/* Morning 8:00 AM Brainstorming Challenge (Replaces Assignments) */}
+        <section className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-4">
           <div className="flex items-center gap-2">
-            <Clock className="w-5 h-5 text-emerald-600" />
+            <Sparkles className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
             <div>
-              <h2 className="font-display text-base font-bold text-slate-900">
-                Daily Follow-Up Assignments
+              <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                8:00 AM Daily Brainstorming (50 MCQs)
               </h2>
-              <p className="text-xs text-slate-500">
-                Due by 12:00 PM the next study day · Results published after admin verification
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Replaces assignments · Based on last night’s 8:00 PM subject · Marked at 6:00 PM WAT
               </p>
             </div>
           </div>
 
-          {data.assignments.length === 0 ? (
-            <p className="text-sm text-slate-600">
-              No daily assignments published yet. Check back after the 8:00 PM cooperative tutorial.
-            </p>
-          ) : (
-            <div className="space-y-5">
-              {data.assignments.map((assignment) => {
-                const isDeadlinePassed = Date.now() > Date.parse(assignment.dueAt);
-                const picks = assignmentAnswers[assignment.id] ?? {};
-                const submitted = assignment.mySubmission;
-
-                return (
-                  <div
-                    key={assignment.id}
-                    className="border border-slate-200 rounded-xl p-4 space-y-4"
-                  >
-                    <div className="space-y-1">
-                      <div className="text-xs text-slate-500">
-                        {assignment.subjectName} · Due{' '}
-                        {new Date(assignment.dueAt).toLocaleString([], {
-                          month: 'short',
-                          day: 'numeric',
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                      </div>
-                      <h3 className="font-display text-sm font-bold text-slate-900">
-                        {assignment.title}
-                      </h3>
-                      <div className="text-xs font-medium text-emerald-700">
-                        {assignment.reviewStatus === 'approved_published'
-                          ? 'Admin Verified & Published'
-                          : 'Awaiting Admin Key Verification'}
-                      </div>
-                    </div>
-
-                    {submitted ? (
-                      <div className="space-y-3">
-                        <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1">
-                          <div className="font-semibold text-slate-900">
-                            Submitted on{' '}
-                            {new Date(submitted.submittedAt).toLocaleString([], {
-                              month: 'short',
-                              day: 'numeric',
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
-                          </div>
-                          {assignment.reviewStatus === 'approved_published' ? (
-                            <div className="text-sm font-bold text-emerald-700 tabular-nums">
-                              Verified Score: {submitted.score}/{submitted.totalQuestions}
-                            </div>
-                          ) : (
-                            <div>
-                              Your answers are recorded. Verified score and explanations will
-                              appear once the administrator publishes the review.
-                            </div>
-                          )}
-                        </div>
-
-                        {assignment.reviewStatus === 'approved_published' &&
-                          assignment.questions.map((q, idx) => (
-                            <div
-                              key={q.id || `${assignment.id}-rev-${idx}`}
-                              className="p-3 rounded-xl border border-slate-200 text-xs space-y-1"
-                            >
-                              <div className="font-semibold text-slate-900">
-                                Q{idx + 1}. {q.questionText}
-                              </div>
-                              <div className="text-slate-600">
-                                Your pick:{' '}
-                                {submitted.answers[idx] >= 0
-                                  ? q.options[submitted.answers[idx]]
-                                  : 'Unanswered'}{' '}
-                                · Correct:{' '}
-                                {typeof q.correctIndex === 'number'
-                                  ? q.options[q.correctIndex]
-                                  : '—'}
-                              </div>
-                              {q.explanation && (
-                                <p className="text-slate-600 pt-1">{q.explanation}</p>
-                              )}
-                            </div>
-                          ))}
-
-                        {assignment.reviewStatus === 'approved_published' &&
-                          assignment.rankings &&
-                          assignment.rankings.length > 0 && (
-                            <div className="pt-2 border-t border-slate-100 space-y-1.5">
-                              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
-                                <Trophy className="w-3.5 h-3.5 text-amber-600" />
-                                <span>Supportive Assignment Rankings</span>
-                              </div>
-                              <div className="space-y-1">
-                                {assignment.rankings.slice(0, 5).map((r, i) => (
-                                  <div
-                                    key={`${r.studentName}-${i}`}
-                                    className="flex items-center justify-between text-xs text-slate-700 tabular-nums"
-                                  >
-                                    <span>
-                                      #{i + 1} {r.studentName}
-                                    </span>
-                                    <span className="font-semibold">
-                                      {r.score}/{r.totalQuestions}
-                                    </span>
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                          )}
-                      </div>
-                    ) : isDeadlinePassed ? (
-                      <div className="text-xs text-slate-500">
-                        Submission deadline (12:00 PM) has closed for this assignment.
-                      </div>
-                    ) : (
-                      <div className="space-y-4">
-                        {assignment.questions.map((q, qIdx) => (
-                          <div key={q.id || `${assignment.id}-q-${qIdx}`} className="space-y-2">
-                            <div className="text-xs font-semibold text-slate-900">
-                              {qIdx + 1}. {q.questionText}
-                            </div>
-                            <div className="space-y-1.5">
-                              {q.options.map((opt, optIdx) => {
-                                const checked = picks[qIdx] === optIdx;
-                                return (
-                                  <button
-                                    key={optIdx}
-                                    type="button"
-                                    onClick={() =>
-                                      setAssignmentAnswers((prev) => ({
-                                        ...prev,
-                                        [assignment.id]: {
-                                          ...(prev[assignment.id] ?? {}),
-                                          [qIdx]: optIdx,
-                                        },
-                                      }))
-                                    }
-                                    className={`w-full min-h-[40px] px-3 py-2 rounded-lg border text-left text-xs transition-colors ${
-                                      checked
-                                        ? 'border-emerald-600 bg-emerald-50 text-emerald-950 font-semibold'
-                                        : 'border-slate-200 hover:bg-slate-50 text-slate-700'
-                                    }`}
-                                  >
-                                    {String.fromCharCode(65 + optIdx)}. {opt}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        ))}
-
-                        <button
-                          type="button"
-                          disabled={submittingAssignmentId === assignment.id}
-                          onClick={() => handleSubmitAssignment(assignment)}
-                          className="w-full min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold"
-                        >
-                          {submittingAssignmentId === assignment.id
-                            ? 'Submitting...'
-                            : 'Submit Daily Assignment'}
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
+          {data.isSunday ? (
+            <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/60 dark:bg-amber-950/35 p-4 text-xs sm:text-sm text-amber-950 dark:text-amber-200 space-y-1.5">
+              <div className="font-bold">Sunday Rest Day</div>
+              <p>
+                No brainstorming drill runs on Sunday. Join General Class for Sunday Bible Reflection, and return Monday 8:00 AM WAT for the next 50-question session!
+              </p>
             </div>
-          )}
+          ) : summary ? (
+            <div className="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/50 dark:bg-emerald-950/30 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-emerald-800 dark:text-emerald-300 uppercase">
+                  {summary.subjectName}
+                </span>
+                <span className="rounded px-2 py-0.5 bg-white dark:bg-slate-800 border border-emerald-200 dark:border-emerald-800 text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
+                  {summary.status === 'closed'
+                    ? 'Marked at 6 PM'
+                    : summary.status === 'scheduled_8am'
+                      ? 'Opens 8:00 AM WAT'
+                      : 'Open Now (1 Hour)'}
+                </span>
+              </div>
+
+              <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                {summary.title}
+              </h3>
+
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2">
+                  <div className="text-slate-500 dark:text-slate-400">Questions</div>
+                  <div className="font-bold text-slate-900 dark:text-white tabular-nums">
+                    {summary.questionCount} MCQs
+                  </div>
+                </div>
+                <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2">
+                  <div className="text-slate-500 dark:text-slate-400">Duration</div>
+                  <div className="font-bold text-slate-900 dark:text-white tabular-nums">
+                    {summary.durationMinutes} Minutes
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-1.5 text-xs text-slate-600 dark:text-slate-300">
+                <div className="flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  <span>Posted daily at 8:00 AM WAT — take your 1-hour attempt anytime before 6 PM.</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Trophy className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                  <span>Auto-marked at 6:00 PM WAT with official scores &amp; rankings in General Class.</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  <span>Full worked explanations unlock right after the 6:00 PM marking bell.</span>
+                </div>
+              </div>
+
+              {onOpenBrainstorming && (
+                <button
+                  type="button"
+                  onClick={onOpenBrainstorming}
+                  className="w-full min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  <span>Open Brainstorming Challenge</span>
+                </button>
+              )}
+            </div>
+          ) : null}
         </section>
       </div>
     </div>

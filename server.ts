@@ -11,6 +11,7 @@ import {
   extractNovelStudyGuideFromText,
   generateCooperativeAssignmentQuestions,
   generateCooperativeTutorialReply,
+  generateGeneralClassAiReply,
   generatePersonalTutorReply,
   generateStepByStepBreakdown,
   getAiAvailability,
@@ -19,6 +20,7 @@ import {
   addDaysToDateKey,
   buildAdminStudentAnalyticsReport,
   buildCombinationKey,
+  buildDailyBrainstormingMcqSession,
   buildLearningAnalytics,
   buildMockCoverageReport,
   buildStudentLearningActivities,
@@ -32,6 +34,7 @@ import {
   getPaperSubjectCounts,
   getSaturdayWeekKey,
   getTimetableForDay,
+  gradeAndPublishBrainstormingSession,
   gradeMockAttempt,
   isStudentAccessExpired,
   MOCK_SCORING_NOTICE,
@@ -40,12 +43,13 @@ import {
   pushNotification,
   rebuildMockPaperQuestions,
   recordQuestionOutcomesForUser,
+  sanitizeBrainstormingSessionForUser,
   selectAdaptivePracticeQuestions,
   selectSundayBiblePassage,
   validateUtmeCombination,
   WEEKLY_GENERAL_TIMETABLE,
 } from './server/logic.ts';
-import { createBrainstormingSessionForDate } from './server/revision-seed.ts';
+import { getPreviousStudySubjectSlot } from './server/revision-seed.ts';
 import { startBackendScheduler, triggerTutorialNow } from './server/scheduler.ts';
 import {
   buildClearSessionCookieHeader,
@@ -149,7 +153,7 @@ app.use((req, res, next) => {
   next();
 });
 
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '2mb' }));
 
 // Built-in gzip/deflate compression for API JSON & static text responses (>= 1 KB)
 app.use((req, res, next) => {
@@ -1163,6 +1167,7 @@ app.get('/api/subjects', requireAuth, async (req: AuthenticatedRequest, res) => 
                 conceptCheckCount: Array.isArray(l.conceptChecks) ? l.conceptChecks.length : 0,
                 materialTitle: l.materialTitle,
                 materialUrl: l.materialUrl,
+                videoEmbed: l.videoEmbed,
                 durationMinutes: l.durationMinutes,
                 sortOrder: l.sortOrder,
                 createdAt: l.createdAt,
@@ -1876,11 +1881,78 @@ app.get('/api/community/channels/:channelId/messages', requireAuth, async (req: 
   }
 });
 
+app.get('/api/community/channels/:channelId/members', requireAuth, async (req: AuthenticatedRequest, res) => {
+  try {
+    const state = await store.loadState();
+    const channel = state.channels.find((c) => c.id === req.params.channelId);
+    if (!channel) {
+      res.status(404).json({ error: 'Study group channel not found.' });
+      return;
+    }
+
+    const members: Array<{
+      id: string;
+      name: string;
+      handle: string;
+      role: 'ai' | 'admin' | 'student';
+      subtitle?: string;
+    }> = [];
+
+    if (channel.isGeneral) {
+      members.push({
+        id: 'liftoff-tutor',
+        name: 'LiftOff Tutor',
+        handle: 'liftoff tutor',
+        role: 'ai',
+        subtitle: 'AI Study Assistant — answers questions & images',
+      });
+    }
+
+    for (const u of state.users) {
+      if (u.role === 'student' && u.selectedSubjectIds.length === 4 && !channel.isGeneral && channel.subjectId) {
+        if (!u.selectedSubjectIds.includes(channel.subjectId)) continue;
+      }
+      const displayName =
+        u.role === 'student' && u.communityDisplayMode === 'first_name_only' && u.id !== req.authUser!.id
+          ? u.fullName.split(/\s+/)[0]
+          : u.fullName;
+      members.push({
+        id: u.id,
+        name: displayName,
+        handle: displayName,
+        role: u.role,
+        subtitle: u.role === 'admin' ? 'Administrator' : 'Candidate',
+      });
+    }
+
+    res.json({ members });
+  } catch {
+    res.status(500).json({ error: 'Unable to load group members.' });
+  }
+});
+
 app.post('/api/community/channels/:channelId/messages', requireAuth, async (req: AuthenticatedRequest, res) => {
-  const content = typeof req.body?.content === 'string' ? req.body.content.trim() : '';
-  if (!content || content.length > 1000) {
-    res.status(400).json({ error: 'Message must be between 1 and 1000 characters.' });
+  const rawContent = typeof req.body?.content === 'string' ? req.body.content.trim() : '';
+  const rawImage = typeof req.body?.attachmentDataUrl === 'string' ? req.body.attachmentDataUrl.trim() : '';
+  const replyToId = typeof req.body?.replyToId === 'string' ? req.body.replyToId.trim() : '';
+  const rawMentions: string[] = Array.isArray(req.body?.mentions)
+    ? req.body.mentions.map((m: unknown) => String(m).trim()).filter(Boolean).slice(0, 12)
+    : [];
+
+  if (!rawContent && !rawImage) {
+    res.status(400).json({ error: 'Enter a message or attach an image.' });
     return;
+  }
+  if (rawContent.length > 1500) {
+    res.status(400).json({ error: 'Message cannot exceed 1500 characters.' });
+    return;
+  }
+  if (rawImage) {
+    const validImg = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(rawImage);
+    if (!validImg || rawImage.length > 1_200_000) {
+      res.status(400).json({ error: 'Attached image must be JPG/PNG/WebP under ~850 KB.' });
+      return;
+    }
   }
 
   try {
@@ -1915,15 +1987,77 @@ app.post('/api/community/channels/:channelId/messages', requireAuth, async (req:
           : profile.fullName;
     }
 
+    const replyTarget = replyToId
+      ? state.messages.find((m) => m.id === replyToId && m.channelId === channel.id)
+      : undefined;
+
     const message = await store.createMessage({
       channelId: req.params.channelId,
       userId: authUser.id,
       authorName,
       authorRole: authUser.role,
-      content,
+      content: rawContent || 'Shared a study photo',
+      attachmentType: rawImage ? 'image' : undefined,
+      attachmentDataUrl: rawImage || undefined,
+      replyToId: replyTarget?.id,
+      replyToAuthor: replyTarget?.authorName,
+      replyToExcerpt: replyTarget ? replyTarget.content.slice(0, 90) : undefined,
+      mentions: rawMentions,
     });
 
-    res.status(201).json({ message });
+    // General Class AI Tutor: respond when tagged @liftoff tutor, OR when no other tag is present and "ai" is mentioned
+    let aiReply = null;
+    if (channel.isGeneral && rawContent) {
+      const taggedAiTutor =
+        /@liftoff\s*tutor\b/i.test(rawContent) ||
+        rawMentions.some((m) => m.toLowerCase().includes('liftoff tutor'));
+
+      const otherAtMatches = (rawContent.match(/@[A-Za-z0-9_.\-]+/g) ?? []).filter(
+        (tok: string) => !/^@liftoff\b/i.test(tok),
+      );
+      const otherMentions = rawMentions.filter(
+        (m) => !m.toLowerCase().includes('liftoff tutor'),
+      );
+      const hasOtherTag = otherAtMatches.length > 0 || otherMentions.length > 0;
+      const mentionsAiWord = /\bai\b/i.test(rawContent);
+
+      if (taggedAiTutor || (!hasOtherTag && mentionsAiWord)) {
+        const recentHistory = (await store.listMessages(channel.id)).slice(-12).map((m) => ({
+          authorName: m.authorName,
+          authorRole: m.authorRole,
+          content: m.content,
+        }));
+        const clock = getLagosClock();
+        const todaySlot = getTimetableForDay(clock.dayOfWeekIndex);
+        const aiRes = await generateGeneralClassAiReply({
+          aiTutorEnabled: state.settings.aiTutorEnabled,
+          studentName: authorName,
+          studentMessage: rawContent,
+          imageDataUrl: rawImage || undefined,
+          recentMessages: recentHistory,
+          todaySubjectName: todaySlot.subjectName,
+        });
+
+        const replyContent = aiRes.ok
+          ? aiRes.text
+          : `LiftOff Tutor note: ${aiRes.status.message}`;
+
+        aiReply = await store.createMessage({
+          channelId: channel.id,
+          userId: 'liftoff-tutor-ai',
+          authorName: 'LiftOff Tutor',
+          authorRole: 'admin',
+          messageType: 'ai_tutor',
+          content: replyContent,
+          replyToId: message.id,
+          replyToAuthor: authorName,
+          replyToExcerpt: message.content.slice(0, 90),
+          mentions: [authorName],
+        });
+      }
+    }
+
+    res.status(201).json({ message, aiReply });
   } catch {
     res.status(500).json({ error: 'Unable to post message.' });
   }
@@ -1986,6 +2120,10 @@ app.get('/api/tutorials', requireAuth, async (req: AuthenticatedRequest, res) =>
       };
     });
 
+    const todayMcq = (state.brainstormingSessions ?? []).find(
+      (b) => b.dateKey === clock.dateKey && b.mode === 'mcq_timed',
+    );
+
     res.json({
       isSunday,
       currentClock: clock,
@@ -1994,6 +2132,25 @@ app.get('/api/tutorials', requireAuth, async (req: AuthenticatedRequest, res) =>
       aiStatus: getAiAvailability(state.settings.aiTutorEnabled),
       sessions: isSunday && !isAdmin ? [] : state.tutorialSessions.slice(0, 10),
       assignments: isSunday && !isAdmin ? [] : assignments.slice(0, 10),
+      brainstormingSummary: todayMcq
+        ? {
+            id: todayMcq.id,
+            title: todayMcq.title,
+            subjectName: todayMcq.subjectName,
+            questionCount: todayMcq.questions?.length ?? todayMcq.questionCount ?? 50,
+            status: todayMcq.status,
+            durationMinutes: todayMcq.durationMinutes ?? 60,
+          }
+        : !isSunday
+          ? {
+              id: null,
+              title: `${getPreviousStudySubjectSlot(clock.dayOfWeekIndex).subjectName} — Morning Brainstorming`,
+              subjectName: getPreviousStudySubjectSlot(clock.dayOfWeekIndex).subjectName,
+              questionCount: 50,
+              status: 'scheduled_8am',
+              durationMinutes: 60,
+            }
+          : null,
     });
   } catch {
     res.status(500).json({ error: 'Unable to load cooperative tutorials.' });
@@ -2722,25 +2879,46 @@ app.get('/api/notifications/background-feed', requireAuth, async (req: Authentic
         createdAt: n.createdAt,
       }));
 
+    const authUser = req.authUser!;
+    const userRecord = latest.users.find((u) => u.id === userId);
+    const userSubjectIds = userRecord?.selectedSubjectIds ?? [];
+    const accessibleChannels = latest.channels.filter(
+      (c) =>
+        c.isGeneral ||
+        c.id === 'chan-general' ||
+        authUser.role === 'admin' ||
+        (c.subjectId ? userSubjectIds.includes(c.subjectId) : false) ||
+        Boolean(c.memberIds?.includes(userId)),
+    );
+    const channelMap = new Map(accessibleChannels.map((c) => [c.id, c]));
+    const lookbackCutoff = Math.max(sinceMs, Date.now() - 24 * 60 * 60 * 1000);
+
+    const recentGroupMessages = latest.messages
+      .filter((m) => {
+        if (!channelMap.has(m.channelId)) return false;
+        if (m.userId === userId) return false;
+        if (m.messageType === 'system') return false;
+        return Date.parse(m.createdAt) >= lookbackCutoff;
+      })
+      .slice(-15)
+      .map((m) => {
+        const ch = channelMap.get(m.channelId);
+        return {
+          id: m.id,
+          channelId: m.channelId,
+          channelName: ch?.name ?? 'General Class',
+          authorName: m.authorName,
+          messageType: m.messageType ?? 'chat',
+          content: m.content.slice(0, 200),
+          hasAttachment: Boolean(m.attachmentDataUrl),
+          createdAt: m.createdAt,
+        };
+      });
+
     const generalChannel =
       latest.channels.find((c) => c.isGeneral || c.id === 'chan-general') ?? latest.channels[0];
     const recentGeneralMessages = generalChannel
-      ? latest.messages
-          .filter(
-            (m) =>
-              m.channelId === generalChannel.id &&
-              m.userId !== userId &&
-              m.messageType !== 'system' &&
-              Date.parse(m.createdAt) >= Math.max(sinceMs, Date.now() - 24 * 60 * 60 * 1000),
-          )
-          .slice(-10)
-          .map((m) => ({
-            id: m.id,
-            authorName: m.authorName,
-            messageType: m.messageType ?? 'chat',
-            content: m.content.slice(0, 200),
-            createdAt: m.createdAt,
-          }))
+      ? recentGroupMessages.filter((m) => m.channelId === generalChannel.id).slice(-10)
       : [];
 
     const sundayPassage =
@@ -2751,6 +2929,7 @@ app.get('/api/notifications/background-feed', requireAuth, async (req: Authentic
       isSunday: clock.dayOfWeekIndex === 0,
       unreadNotifications,
       recentGeneralMessages,
+      recentGroupMessages,
       sundayPassage: sundayPassage
         ? {
             id: sundayPassage.id,
@@ -5181,17 +5360,19 @@ app.get('/api/community/engagement', requireAuth, async (req: AuthenticatedReque
     const clock = getLagosClock();
     let state = await store.loadState();
 
-    // Ensure today's Mon-Sat General Class brainstorming session exists
-    if (clock.dayOfWeekIndex !== 0) {
-      const hasToday = (state.brainstormingSessions ?? []).some((b) => b.dateKey === clock.dateKey);
-      if (!hasToday) {
+    // Ensure today's Mon–Sat 8:00 AM 50-MCQ Brainstorming challenge exists once >= 8:00 AM WAT (and auto-grade >= 6:00 PM WAT)
+    if (clock.dayOfWeekIndex !== 0 && clock.hour >= 8) {
+      const hasMcqToday = (state.brainstormingSessions ?? []).some(
+        (b) => b.dateKey === clock.dateKey && b.mode === 'mcq_timed',
+      );
+      if (!hasMcqToday) {
         await store.mutate((draft) => {
           if (!draft.brainstormingSessions) draft.brainstormingSessions = [];
-          if (!draft.brainstormingSessions.some((b) => b.dateKey === clock.dateKey)) {
-            const daySeed = Number(clock.dateKey.replace(/-/g, '')) || clock.dayOfWeekIndex;
-            draft.brainstormingSessions.unshift(
-              createBrainstormingSessionForDate(clock.dateKey, daySeed, clock.isoNow),
+          if (!draft.brainstormingSessions.some((b) => b.dateKey === clock.dateKey && b.mode === 'mcq_timed')) {
+            draft.brainstormingSessions = draft.brainstormingSessions.filter(
+              (b) => !(b.dateKey === clock.dateKey && b.mode !== 'mcq_timed'),
             );
+            draft.brainstormingSessions.unshift(buildDailyBrainstormingMcqSession(draft, clock));
             draft.brainstormingSessions = draft.brainstormingSessions.slice(0, 30);
           }
         });
@@ -5199,16 +5380,40 @@ app.get('/api/community/engagement', requireAuth, async (req: AuthenticatedReque
       }
     }
 
+    const unclosedPastOrEvening = (state.brainstormingSessions ?? []).filter(
+      (b) =>
+        b.mode === 'mcq_timed' &&
+        b.status === 'live' &&
+        (b.dateKey < clock.dateKey ||
+          (b.dateKey === clock.dateKey && clock.dayOfWeekIndex !== 0 && clock.hour >= 18)),
+    );
+    if (unclosedPastOrEvening.length > 0) {
+      await store.mutate((draft) => {
+        for (const item of unclosedPastOrEvening) {
+          gradeAndPublishBrainstormingSession(draft, item.id, clock, item.dateKey < clock.dateKey);
+        }
+      });
+      state = await store.loadState();
+    }
+
     const user = state.users.find((u) => u.id === req.authUser!.id);
+    const isAdmin = req.authUser!.role === 'admin';
     const allowedSubjects =
       user && user.role === 'student' && user.selectedSubjectIds.length === 4
         ? state.subjects.filter((s) => user.selectedSubjectIds.includes(s.id))
         : state.subjects.filter((s) => s.isEligibleUtme);
 
+    const sanitizedSessions = (state.brainstormingSessions ?? [])
+      .slice(0, 12)
+      .map((s) => sanitizeBrainstormingSessionForUser(s, req.authUser!.id, isAdmin));
+
     res.json({
       dateKey: clock.dateKey,
+      currentClock: clock,
       isSunday: clock.dayOfWeekIndex === 0,
-      brainstormingSessions: (state.brainstormingSessions ?? []).slice(0, 12),
+      nextMorningSubject:
+        clock.dayOfWeekIndex !== 0 ? getPreviousStudySubjectSlot(clock.dayOfWeekIndex) : null,
+      brainstormingSessions: sanitizedSessions,
       classQuestions: [...(state.classQuestions ?? [])].sort((a, b) =>
         b.createdAt.localeCompare(a.createdAt),
       ),
@@ -5216,6 +5421,152 @@ app.get('/api/community/engagement', requireAuth, async (req: AuthenticatedReque
     });
   } catch {
     res.status(500).json({ error: 'Unable to load General Class discussions.' });
+  }
+});
+
+app.post('/api/community/brainstorming/:id/start', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const clock = getLagosClock();
+  if (clock.dayOfWeekIndex === 0 && req.authUser!.role === 'student') {
+    res.status(403).json({ error: 'Sunday is a rest day. Brainstorming runs Monday–Saturday.' });
+    return;
+  }
+  try {
+    const isAdmin = req.authUser!.role === 'admin';
+    const updated = await store.mutate((state) => {
+      const session = (state.brainstormingSessions ?? []).find((b) => b.id === req.params.id);
+      if (!session) throw new StoreError('Brainstorming session not found.', 404);
+      if (session.mode !== 'mcq_timed') {
+        throw new StoreError('This brainstorming session does not use a timed MCQ format.', 400);
+      }
+      if (session.status === 'closed') {
+        throw new StoreError('This brainstorming challenge closed at 6:00 PM WAT.', 403);
+      }
+      if (!session.attemptsByUser) session.attemptsByUser = {};
+      const uid = req.authUser!.id;
+      if (!session.attemptsByUser[uid]) {
+        const user = state.users.find((u) => u.id === uid);
+        const studentName = user?.fullName ?? 'LiftOff Administrator';
+        const nowMs = Date.now();
+        const durationMs = (session.durationMinutes ?? 60) * 60 * 1000;
+        const closeMs = session.closesAt ? Date.parse(session.closesAt) : Number.POSITIVE_INFINITY;
+        const mustEndMs = Number.isFinite(closeMs) ? Math.min(nowMs + durationMs, closeMs) : nowMs + durationMs;
+        session.attemptsByUser[uid] = {
+          userId: uid,
+          studentName,
+          startedAt: new Date(nowMs).toISOString(),
+          mustEndAt: new Date(mustEndMs).toISOString(),
+          answers: {},
+          submittedAt: null,
+          score: null,
+          totalQuestions: session.questions?.length ?? 50,
+        };
+      }
+      return sanitizeBrainstormingSessionForUser(session, uid, isAdmin);
+    });
+    res.json({ session: updated });
+  } catch (err) {
+    if (err instanceof StoreError) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
+    res.status(500).json({ error: 'Unable to start brainstorming challenge.' });
+  }
+});
+
+app.post('/api/community/brainstorming/:id/answer', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const questionId = typeof req.body?.questionId === 'string' ? req.body.questionId.trim() : '';
+  const selectedIndex = Number(req.body?.selectedIndex);
+  if (!questionId || !Number.isInteger(selectedIndex) || selectedIndex < 0 || selectedIndex > 3) {
+    res.status(400).json({ error: 'Provide a valid questionId and option index (0–3).' });
+    return;
+  }
+  try {
+    const result = await store.mutate((state) => {
+      const session = (state.brainstormingSessions ?? []).find((b) => b.id === req.params.id);
+      if (!session) throw new StoreError('Brainstorming session not found.', 404);
+      if (session.status === 'closed') {
+        throw new StoreError('This brainstorming session closed at 6:00 PM WAT.', 403);
+      }
+      const attempt = session.attemptsByUser?.[req.authUser!.id];
+      if (!attempt) throw new StoreError('Start the challenge before saving answers.', 400);
+      if (attempt.submittedAt) throw new StoreError('Your answers have already been submitted.', 403);
+      if (Date.now() > Date.parse(attempt.mustEndAt) + 5000) {
+        attempt.submittedAt = new Date().toISOString();
+        throw new StoreError('Your 1-hour brainstorming timer has expired.', 403);
+      }
+      attempt.answers[questionId] = selectedIndex;
+      return attempt.answers;
+    });
+    res.json({ answers: result });
+  } catch (err) {
+    if (err instanceof StoreError) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
+    res.status(500).json({ error: 'Unable to save brainstorming option.' });
+  }
+});
+
+app.post('/api/community/brainstorming/:id/submit', requireAuth, async (req: AuthenticatedRequest, res) => {
+  try {
+    const isAdmin = req.authUser!.role === 'admin';
+    const submittedAnswers =
+      req.body?.answers && typeof req.body.answers === 'object' ? (req.body.answers as Record<string, unknown>) : null;
+    const updated = await store.mutate((state) => {
+      const session = (state.brainstormingSessions ?? []).find((b) => b.id === req.params.id);
+      if (!session) throw new StoreError('Brainstorming session not found.', 404);
+      const attempt = session.attemptsByUser?.[req.authUser!.id];
+      if (!attempt) throw new StoreError('Start the challenge before submitting.', 400);
+
+      if (submittedAnswers && !attempt.submittedAt) {
+        for (const [qId, val] of Object.entries(submittedAnswers)) {
+          const idx = Number(val);
+          if (Number.isInteger(idx) && idx >= 0 && idx <= 3) {
+            attempt.answers[qId] = idx;
+          }
+        }
+      }
+
+      if (!attempt.submittedAt) {
+        const nowIso = new Date().toISOString();
+        attempt.submittedAt = nowIso;
+        const startMs = Date.parse(attempt.startedAt);
+        attempt.durationSeconds = Number.isFinite(startMs)
+          ? Math.max(1, Math.min(3600, Math.round((Date.now() - startMs) / 1000)))
+          : undefined;
+      }
+
+      return sanitizeBrainstormingSessionForUser(session, req.authUser!.id, isAdmin);
+    });
+    res.json({ session: updated });
+  } catch (err) {
+    if (err instanceof StoreError) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
+    res.status(500).json({ error: 'Unable to submit brainstorming challenge.' });
+  }
+});
+
+app.post('/api/admin/community/brainstorming/:id/grade', requireAuth, requireAdmin, async (req: AuthenticatedRequest, res) => {
+  try {
+    const clock = getLagosClock();
+    const result = await store.mutate((draft) => {
+      const resGrade = gradeAndPublishBrainstormingSession(draft, req.params.id, clock, false);
+      const session = (draft.brainstormingSessions ?? []).find((b) => b.id === req.params.id);
+      if (!session) throw new StoreError('Brainstorming session not found.', 404);
+      return {
+        ...resGrade,
+        session: sanitizeBrainstormingSessionForUser(session, req.authUser!.id, true),
+      };
+    });
+    res.json(result);
+  } catch (err) {
+    if (err instanceof StoreError) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
+    res.status(500).json({ error: 'Unable to grade brainstorming session.' });
   }
 });
 

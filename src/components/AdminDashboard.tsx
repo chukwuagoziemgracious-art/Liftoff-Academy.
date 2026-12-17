@@ -1222,10 +1222,10 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl font-bold text-slate-900">
+          <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
             Administrator Console
           </h1>
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-slate-600 dark:text-slate-400">
             Manage JAMB exam date, student combinations, syllabus, AI approvals, tutorials, and
             mock exams.
           </p>
@@ -1234,7 +1234,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
         <button
           type="button"
           onClick={loadAll}
-          className="min-h-[42px] px-4 py-2 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50 flex items-center gap-2 self-start sm:self-auto"
+          className="min-h-[42px] px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2 self-start sm:self-auto"
         >
           <RefreshCw className="w-4 h-4" />
           <span>Refresh</span>
@@ -1254,8 +1254,8 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
             }}
             className={`min-h-[42px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors border ${
               tab === t.id
-                ? 'bg-slate-900 text-white border-slate-900'
-                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                ? 'bg-slate-900 text-white border-slate-900 dark:bg-emerald-600 dark:border-emerald-600'
+                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800'
             }`}
           >
             {t.label}
@@ -1264,20 +1264,20 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
       </div>
 
       {feedback && (
-        <div className="bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl px-4 py-3 text-sm flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+        <div className="bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200 rounded-xl px-4 py-3 text-sm flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
           <span>{feedback}</span>
         </div>
       )}
 
       {errorMsg && (
-        <div className="bg-red-50 border border-red-200 text-red-800 rounded-xl px-4 py-3 text-sm">
+        <div className="bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 text-red-800 dark:text-red-200 rounded-xl px-4 py-3 text-sm">
           {errorMsg}
         </div>
       )}
 
       {loading ? (
-        <div className="bg-white border border-slate-200 rounded-2xl p-8 text-sm text-slate-500">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-sm text-slate-500 dark:text-slate-400">
           Loading administrator controls...
         </div>
       ) : (
@@ -1286,40 +1286,40 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
           {tab === 'overview' && (
             <div className="space-y-6">
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="bg-white border border-slate-200 rounded-2xl p-5">
-                  <div className="text-xs text-slate-500">Registered Students</div>
-                  <div className="font-display text-2xl font-bold text-slate-900 tabular-nums mt-1">
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">Registered Students</div>
+                  <div className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100 tabular-nums mt-1">
                     {stats.totalStudents}
                   </div>
                 </div>
-                <div className="bg-white border border-slate-200 rounded-2xl p-5">
-                  <div className="text-xs text-slate-500">Active Access Codes</div>
-                  <div className="font-display text-2xl font-bold text-emerald-700 tabular-nums mt-1">
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">Active Access Codes</div>
+                  <div className="font-display text-2xl font-bold text-emerald-700 dark:text-emerald-400 tabular-nums mt-1">
                     {stats.activeAccessCodes}
                   </div>
                 </div>
-                <div className="bg-white border border-slate-200 rounded-2xl p-5">
-                  <div className="text-xs text-slate-500">Syllabus & Lessons</div>
-                  <div className="font-display text-2xl font-bold text-slate-900 tabular-nums mt-1">
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">Syllabus & Lessons</div>
+                  <div className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100 tabular-nums mt-1">
                     {stats.totalSyllabusTopics} / {stats.totalLessons}
                   </div>
                 </div>
-                <div className="bg-white border border-slate-200 rounded-2xl p-5">
-                  <div className="text-xs text-slate-500">Mock Bank & CBT</div>
-                  <div className="font-display text-2xl font-bold text-slate-900 tabular-nums mt-1">
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">Mock Bank & CBT</div>
+                  <div className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100 tabular-nums mt-1">
                     {stats.totalMockQuestions} / {stats.totalQuizzes}
                   </div>
                 </div>
               </div>
 
               {cohortAnalytics && (
-                <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+                <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h2 className="font-display text-lg font-bold text-slate-900">
+                      <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
                         Real-Time Student Cohort Snapshot
                       </h2>
-                      <p className="text-xs sm:text-sm text-slate-600">
+                      <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400">
                         Live activity, performance segments, study hours, and test averages across{' '}
                         {cohortAnalytics.totalStudents} student(s)
                       </p>
@@ -1327,46 +1327,46 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                     <button
                       type="button"
                       onClick={() => setTab('students')}
-                      className="min-h-[40px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold whitespace-nowrap shrink-0"
+                      className="min-h-[40px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap shrink-0"
                     >
                       Open Full Student Analytics →
                     </button>
                   </div>
 
                   <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 tabular-nums">
-                    <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
-                      <div className="text-[11px] text-slate-500">Active Today</div>
-                      <div className="font-display text-xl font-bold text-slate-900">
+                    <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 p-3">
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">Active Today</div>
+                      <div className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">
                         {cohortAnalytics.activeTodayCount}/{cohortAnalytics.totalStudents}
                       </div>
                     </div>
-                    <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3">
-                      <div className="text-[11px] text-emerald-800">High Performing</div>
-                      <div className="font-display text-xl font-bold text-emerald-800">
+                    <div className="rounded-xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 p-3">
+                      <div className="text-[11px] text-emerald-800 dark:text-emerald-300">High Performing</div>
+                      <div className="font-display text-xl font-bold text-emerald-800 dark:text-emerald-200">
                         {cohortAnalytics.highPerformingCount}
                       </div>
                     </div>
-                    <div className="rounded-xl bg-rose-50/70 border border-rose-200 p-3">
-                      <div className="text-[11px] text-rose-800">Struggling / Behind</div>
-                      <div className="font-display text-xl font-bold text-rose-800">
+                    <div className="rounded-xl bg-rose-50/70 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 p-3">
+                      <div className="text-[11px] text-rose-800 dark:text-rose-300">Struggling / Behind</div>
+                      <div className="font-display text-xl font-bold text-rose-800 dark:text-rose-200">
                         {cohortAnalytics.strugglingCount + cohortAnalytics.fallingBehindCount}
                       </div>
                     </div>
-                    <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
-                      <div className="text-[11px] text-slate-500">Inactive</div>
-                      <div className="font-display text-xl font-bold text-slate-900">
+                    <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 p-3">
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">Inactive</div>
+                      <div className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">
                         {cohortAnalytics.inactiveCount}
                       </div>
                     </div>
-                    <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
-                      <div className="text-[11px] text-slate-500">Avg Study Hours</div>
-                      <div className="font-display text-xl font-bold text-slate-900">
+                    <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 p-3">
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">Avg Study Hours</div>
+                      <div className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">
                         {cohortAnalytics.avgStudyHours}h
                       </div>
                     </div>
-                    <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
-                      <div className="text-[11px] text-slate-500">Avg CBT Score</div>
-                      <div className="font-display text-xl font-bold text-slate-900">
+                    <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 p-3">
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">Avg CBT Score</div>
+                      <div className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">
                         {cohortAnalytics.avgTestScorePct !== null
                           ? `${cohortAnalytics.avgTestScorePct}%`
                           : '—'}
@@ -1377,13 +1377,13 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
               )}
 
               {integrations && (
-                <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+                <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h2 className="font-display text-lg font-bold text-slate-900">
+                      <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
                         Integration & Platform Readiness Status
                       </h2>
-                      <p className="text-sm text-slate-600">
+                      <p className="text-sm text-slate-600 dark:text-slate-400">
                         Keep LiftOff Academy portable across hosts. API keys stay strictly on the
                         server via environment variables.
                       </p>
@@ -1391,17 +1391,17 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                     <button
                       type="button"
                       onClick={onOpenCommunity}
-                      className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                     >
                       Moderate Community Chat
                     </button>
                   </div>
 
-                  <div className="divide-y divide-slate-100 text-sm">
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
                     <div className="py-3 flex items-center justify-between gap-4">
                       <div>
-                        <div className="font-medium text-slate-900">Official JAMB Exam Date</div>
-                        <div className="text-xs text-slate-500">
+                        <div className="font-medium text-slate-900 dark:text-slate-100">Official JAMB Exam Date</div>
+                        <div className="text-xs text-slate-500 dark:text-slate-400">
                           {integrations.jambExamDateConfigured
                             ? `Configured (${jambExamDate}). All student countdowns & study targets sync to this date.`
                             : 'Not configured yet. Students currently follow a default 60-day pace.'}
@@ -1410,7 +1410,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                       <button
                         type="button"
                         onClick={() => setTab('settings')}
-                        className="text-xs font-semibold text-emerald-700 hover:text-emerald-800 shrink-0"
+                        className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 shrink-0"
                       >
                         {integrations.jambExamDateConfigured ? 'Update Date' : 'Set Date'}
                       </button>
@@ -1418,40 +1418,40 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
 
                     <div className="py-3 flex items-center justify-between gap-4">
                       <div>
-                        <div className="font-medium text-slate-900">
+                        <div className="font-medium text-slate-900 dark:text-slate-100">
                           Personal AI Tutor &amp; Cooperative Moderator
                         </div>
-                        <div className="text-xs text-slate-500">
+                        <div className="text-xs text-slate-500 dark:text-slate-400">
                           {integrations.aiApiKeyConfigured
                             ? 'AI Tutor mode is permanently enabled and server GEMINI_API_KEY is active.'
                             : 'AI Tutor mode is permanently enabled. Set GEMINI_API_KEY in server environment (.env) to serve replies.'}
                         </div>
                       </div>
-                      <span className="text-xs font-semibold text-emerald-700 shrink-0">
+                      <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
                         Always Active
                       </span>
                     </div>
 
                     <div className="py-3 flex items-center justify-between gap-4">
                       <div>
-                        <div className="font-medium text-slate-900">Database Persistence</div>
-                        <div className="text-xs text-slate-500">
+                        <div className="font-medium text-slate-900 dark:text-slate-100">Database Persistence</div>
+                        <div className="text-xs text-slate-500 dark:text-slate-400">
                           {integrations.supabaseBackendConfigured
                             ? 'Connected to Supabase PostgreSQL via server service role.'
                             : 'Running on portable local JSON storage (./data/liftoff-db.json). Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in .env to switch to Supabase.'}
                         </div>
                       </div>
-                      <span className="text-xs font-semibold text-slate-800 shrink-0">
+                      <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 shrink-0">
                         {integrations.supabaseBackendConfigured ? 'Supabase Active' : 'Local Mode'}
                       </span>
                     </div>
 
                     <div className="py-3 flex items-center justify-between gap-4">
                       <div>
-                        <div className="font-medium text-slate-900">
+                        <div className="font-medium text-slate-900 dark:text-slate-100">
                           WhatsApp Group & Admin Contact
                         </div>
-                        <div className="text-xs text-slate-500">
+                        <div className="text-xs text-slate-500 dark:text-slate-400">
                           {integrations.whatsappGroupConfigured && integrations.whatsappNumberConfigured
                             ? 'Custom WhatsApp group invite and admin contact configured.'
                             : 'Using placeholder values. Open Exam & Settings tab to enter your real invite link and phone number.'}
@@ -1460,7 +1460,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                       <button
                         type="button"
                         onClick={() => setTab('settings')}
-                        className="text-xs font-semibold text-emerald-700 hover:text-emerald-800 shrink-0"
+                        className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 shrink-0"
                       >
                         {integrations.whatsappGroupConfigured ? 'Edit Links' : 'Configure Now'}
                       </button>
@@ -1476,17 +1476,17 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
               <form
                 onSubmit={handleGenerateCode}
-                className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4"
+                className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4"
               >
                 <div className="flex items-center gap-2">
-                  <KeyRound className="w-5 h-5 text-emerald-600" />
-                  <h2 className="font-display text-lg font-bold text-slate-900">
+                  <KeyRound className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                  <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
                     Generate Access Code
                   </h2>
                 </div>
 
                 <div>
-                  <label htmlFor="code-label" className="block text-sm font-medium text-slate-700 mb-1">
+                  <label htmlFor="code-label" className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
                     Batch / Student Label
                   </label>
                   <input
@@ -1495,13 +1495,13 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                     required
                     value={codeLabel}
                     onChange={(e) => setCodeLabel(e.target.value)}
-                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 text-sm"
+                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100"
                   />
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label htmlFor="code-uses" className="block text-sm font-medium text-slate-700 mb-1">
+                    <label htmlFor="code-uses" className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
                       Max Uses
                     </label>
                     <input
@@ -1511,18 +1511,18 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                       max={500}
                       value={codeMaxUses}
                       onChange={(e) => setCodeMaxUses(Number(e.target.value))}
-                      className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 text-sm tabular-nums"
+                      className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 tabular-nums"
                     />
                   </div>
                   <div>
-                    <label htmlFor="code-exp" className="block text-sm font-medium text-slate-700 mb-1">
+                    <label htmlFor="code-exp" className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
                       Validity Rule
                     </label>
                     <select
                       id="code-exp"
                       value={codeExpiryHours}
                       onChange={(e) => setCodeExpiryHours(e.target.value)}
-                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
+                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                     >
                       <option value="">1 month after activation</option>
                       <option value="24">Claim within 24h (then 1 month)</option>
@@ -1534,19 +1534,19 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
 
                 <button
                   type="submit"
-                  className="w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold flex items-center justify-center gap-2"
+                  className="w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-sm font-semibold flex items-center justify-center gap-2"
                 >
                   <Plus className="w-4 h-4" />
                   <span>Issue Access Code</span>
                 </button>
 
                 {newCodePlaintext && (
-                  <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 space-y-2">
-                    <div className="text-xs font-medium text-emerald-800">
+                  <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 space-y-2">
+                    <div className="text-xs font-medium text-emerald-800 dark:text-emerald-200">
                       Copy this code now (stored hashed on server):
                     </div>
-                    <div className="flex items-center justify-between gap-2 bg-white border border-emerald-200 rounded-lg px-3 py-2">
-                      <span className="font-mono text-base font-bold text-slate-900 tracking-wider">
+                    <div className="flex items-center justify-between gap-2 bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 rounded-lg px-3 py-2">
+                      <span className="font-mono text-base font-bold text-slate-900 dark:text-slate-100 tracking-wider">
                         {newCodePlaintext}
                       </span>
                       <button
@@ -1555,7 +1555,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                           navigator.clipboard?.writeText(newCodePlaintext);
                           setCopiedCode(true);
                         }}
-                        className="px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold flex items-center gap-1"
+                        className="px-2.5 py-1.5 rounded-lg bg-slate-900 dark:bg-emerald-600 text-white text-xs font-semibold flex items-center gap-1"
                       >
                         {copiedCode ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                         <span>{copiedCode ? 'Copied' : 'Copy'}</span>
@@ -1565,15 +1565,15 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                 )}
               </form>
 
-              <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
-                <h2 className="font-display text-lg font-bold text-slate-900">Issued Access Codes</h2>
+              <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
+                <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">Issued Access Codes</h2>
                 {codes.length === 0 ? (
-                  <p className="text-sm text-slate-500">
+                  <p className="text-sm text-slate-500 dark:text-slate-400">
                     No access codes generated yet. Issue a code on the left to onboard your first
                     student.
                   </p>
                 ) : (
-                  <div className="divide-y divide-slate-100">
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800">
                     {codes.map((c) => {
                       const expired = Boolean(
                         c.expiresAt && new Date(c.expiresAt).getTime() <= Date.now(),
@@ -1592,10 +1592,10 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                           className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                         >
                           <div className="space-y-0.5">
-                            <div className="font-mono text-sm font-bold text-slate-900">
+                            <div className="font-mono text-sm font-bold text-slate-900 dark:text-slate-100">
                               {c.codePreview}
                             </div>
-                            <div className="text-xs text-slate-600 tabular-nums">
+                            <div className="text-xs text-slate-600 dark:text-slate-400 tabular-nums">
                               {c.label} · Used {c.usesCount}/{c.maxUses} ·{' '}
                               {expired
                                 ? 'Expired'
@@ -1605,7 +1605,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                                     ? 'Active'
                                     : 'Revoked'}
                             </div>
-                            <div className="text-[11px] text-slate-500 tabular-nums">
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                               {expiryNote}
                             </div>
                           </div>
@@ -1614,7 +1614,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                             <button
                               type="button"
                               onClick={() => handleToggleCode(c.id, c.isActive)}
-                              className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                              className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                             >
                               {c.isActive ? 'Deactivate' : 'Reactivate'}
                             </button>
@@ -1622,7 +1622,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                               type="button"
                               onClick={() => handleDeleteCode(c.id)}
                               aria-label="Delete code"
-                              className="min-h-[38px] px-2.5 py-1.5 rounded-lg border border-slate-200 text-red-600 hover:bg-red-50"
+                              className="min-h-[38px] px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -1653,19 +1653,19 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
               <div className="lg:col-span-5 space-y-6">
                 <form
                   onSubmit={handleCreateSyllabusTopic}
-                  className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-3"
+                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-3"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <BookOpen className="w-5 h-5 text-emerald-600" />
-                      <h2 className="font-display text-lg font-bold text-slate-900">
+                      <BookOpen className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                      <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
                         Add Syllabus Topic
                       </h2>
                     </div>
                     <button
                       type="button"
                       onClick={() => setShowReplaceSyllabus((v) => !v)}
-                      className="text-xs font-semibold text-emerald-700 hover:text-emerald-800"
+                      className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300"
                     >
                       {showReplaceSyllabus ? 'Hide JSON Replace' : 'Replace Subject JSON'}
                     </button>
@@ -1673,7 +1673,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                   <select
                     value={sylSubjectId}
                     onChange={(e) => setSylSubjectId(e.target.value)}
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                   >
                     {catalogSubjects
                       .filter((s) => s.isEligibleUtme !== false)
@@ -1689,14 +1689,14 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                       value={sylExamYear}
                       onChange={(e) => setSylExamYear(e.target.value)}
                       placeholder="Exam Year (e.g. 2027)"
-                      className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 text-sm"
+                      className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                     />
                     <select
                       value={sylVerificationStatus}
                       onChange={(e) =>
                         setSylVerificationStatus(e.target.value as SyllabusVerificationStatus)
                       }
-                      className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
+                      className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                     >
                       <option value="reference_unverified">Reference (Unverified)</option>
                       <option value="verified">Official Verified</option>
@@ -1708,7 +1708,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                     value={sylSection}
                     onChange={(e) => setSylSection(e.target.value)}
                     placeholder="Section (e.g. Mechanics & Properties of Matter)"
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                   />
                   <input
                     type="text"
@@ -1716,21 +1716,21 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                     value={sylTitle}
                     onChange={(e) => setSylTitle(e.target.value)}
                     placeholder="Topic title"
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                   />
                   <textarea
                     rows={2}
                     value={sylSubtopicsText}
                     onChange={(e) => setSylSubtopicsText(e.target.value)}
                     placeholder="Subtopics (one per line)"
-                    className="w-full p-3 rounded-xl border border-slate-300 text-sm"
+                    className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                   />
                   <textarea
                     rows={2}
                     value={sylObjectivesText}
                     onChange={(e) => setSylObjectivesText(e.target.value)}
                     placeholder="JAMB learning objectives (one per line)"
-                    className="w-full p-3 rounded-xl border border-slate-300 text-sm"
+                    className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                   />
                   <div className="grid grid-cols-2 gap-2">
                     <input
@@ -1738,7 +1738,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                       value={sylSource}
                       onChange={(e) => setSylSource(e.target.value)}
                       placeholder="Source (IBASS)"
-                      className="w-full min-h-[40px] px-3 rounded-xl border border-slate-300 text-xs"
+                      className="w-full min-h-[40px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-slate-100"
                     />
                     <input
                       type="number"
@@ -1746,12 +1746,12 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                       max={180}
                       value={sylMinutes}
                       onChange={(e) => setSylMinutes(Number(e.target.value))}
-                      className="w-full min-h-[40px] px-3 rounded-xl border border-slate-300 text-xs tabular-nums"
+                      className="w-full min-h-[40px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-slate-100 tabular-nums"
                     />
                   </div>
                   <button
                     type="submit"
-                    className="w-full min-h-[44px] rounded-xl bg-slate-900 text-white text-sm font-semibold"
+                    className="w-full min-h-[44px] rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-sm font-semibold"
                   >
                     Add Syllabus Topic
                   </button>
@@ -1760,12 +1760,12 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                 {showReplaceSyllabus && (
                   <form
                     onSubmit={handleReplaceSubjectSyllabus}
-                    className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3"
+                    className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3"
                   >
-                    <h3 className="font-display text-base font-bold text-slate-900">
+                    <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
                       Replace Syllabus for Selected Subject
                     </h3>
-                    <p className="text-xs text-slate-600">
+                    <p className="text-xs text-slate-600 dark:text-slate-400">
                       Paste a JSON array of <code>{'[{ section, title, subtopics, objectives }]'}</code>{' '}
                       when JAMB publishes a 2027 update.
                     </p>
@@ -1775,9 +1775,9 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                       value={replaceJsonText}
                       onChange={(e) => setReplaceJsonText(e.target.value)}
                       placeholder='[{"section":"Section A","title":"Topic 1","subtopics":["..."],"objectives":["..."]}]'
-                      className="w-full p-3 rounded-xl border border-slate-300 font-mono text-xs"
+                      className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                     />
-                    <label className="flex items-center gap-2 text-xs text-slate-700">
+                    <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
                       <input
                         type="checkbox"
                         checked={replaceMarkVerified}
@@ -1787,7 +1787,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                     </label>
                     <button
                       type="submit"
-                      className="w-full min-h-[42px] rounded-xl bg-emerald-600 text-white text-xs font-semibold"
+                      className="w-full min-h-[42px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
                     >
                       Replace Subject Syllabus
                     </button>
@@ -1795,13 +1795,13 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                 )}
               </div>
 
-              <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+              <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h2 className="font-display text-lg font-bold text-slate-900">
+                    <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
                       IBASS & Verified Syllabus Pool ({syllabusTopics.length})
                     </h2>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
                       Only topics marked <strong>Verified</strong> count toward official 2027
                       syllabus completion percentages.
                     </p>
@@ -1812,7 +1812,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                   <select
                     value={sylFilterSubject}
                     onChange={(e) => setSylFilterSubject(e.target.value)}
-                    className="min-h-[40px] px-3 rounded-xl border border-slate-300 text-xs bg-white"
+                    className="min-h-[40px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                   >
                     <option value="all">All Subjects</option>
                     {catalogSubjects
@@ -1828,7 +1828,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                     onChange={(e) =>
                       setSylFilterStatus(e.target.value as 'all' | SyllabusVerificationStatus)
                     }
-                    className="min-h-[40px] px-3 rounded-xl border border-slate-300 text-xs bg-white"
+                    className="min-h-[40px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                   >
                     <option value="all">All Statuses</option>
                     <option value="verified">Verified Only</option>
@@ -1841,19 +1841,19 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                       value={bulkVerifyYear}
                       onChange={(e) => setBulkVerifyYear(e.target.value)}
                       aria-label="Target verification year"
-                      className="w-16 min-h-[40px] px-2 rounded-xl border border-slate-300 text-xs text-center"
+                      className="w-16 min-h-[40px] px-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-center text-slate-900 dark:text-slate-100"
                     />
                     <button
                       type="button"
                       onClick={() => handleBulkVerifySubject('verified')}
-                      className="flex-1 min-h-[40px] px-2.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold whitespace-nowrap"
+                      className="flex-1 min-h-[40px] px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap"
                     >
                       Verify Subject
                     </button>
                   </div>
                 </div>
 
-                <div className="divide-y divide-slate-100 max-h-[540px] overflow-y-auto">
+                <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-[540px] overflow-y-auto">
                   {syllabusTopics
                     .filter(
                       (t) =>
@@ -1866,15 +1866,15 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                         <div key={t.id} className="py-3 space-y-2">
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                             <div className="min-w-0">
-                              <div className="text-xs text-slate-500">
+                              <div className="text-xs text-slate-500 dark:text-slate-400">
                                 {t.subjectName} · {t.section} · {t.examYear} ·{' '}
                                 <span
                                   className={
                                     t.verificationStatus === 'verified'
-                                      ? 'text-emerald-700 font-semibold'
+                                      ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
                                       : t.verificationStatus === 'rejected'
-                                        ? 'text-red-700 font-semibold'
-                                        : 'text-amber-700 font-medium'
+                                        ? 'text-red-700 dark:text-red-400 font-semibold'
+                                        : 'text-amber-700 dark:text-amber-400 font-medium'
                                   }
                                 >
                                   {t.verificationStatus === 'verified'
@@ -1884,10 +1884,10 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                                       : 'Reference (Unverified)'}
                                 </span>
                               </div>
-                              <div className="font-medium text-sm text-slate-900 truncate">
+                              <div className="font-medium text-sm text-slate-900 dark:text-slate-100 truncate">
                                 {t.title}
                               </div>
-                              <div className="text-[11px] text-slate-400 truncate">
+                              <div className="text-[11px] text-slate-400 dark:text-slate-500 truncate">
                                 {t.source} · {t.sourceUrl}
                               </div>
                             </div>
@@ -1904,7 +1904,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                                     setEditTopicYear(t.examYear);
                                   }
                                 }}
-                                className="min-h-[34px] px-2.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                className="min-h-[34px] px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                               >
                                 {isEditingTopic ? 'Close' : 'Edit'}
                               </button>
@@ -1912,7 +1912,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                                 <button
                                   type="button"
                                   onClick={() => handleSetTopicVerification(t.id, 'verified')}
-                                  className="min-h-[34px] px-2.5 rounded-lg border border-emerald-300 bg-emerald-50 text-xs font-semibold text-emerald-800"
+                                  className="min-h-[34px] px-2.5 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/50 text-xs font-semibold text-emerald-800 dark:text-emerald-300"
                                 >
                                   Approve
                                 </button>
@@ -1922,7 +1922,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                                   onClick={() =>
                                     handleSetTopicVerification(t.id, 'reference_unverified')
                                   }
-                                  className="min-h-[34px] px-2.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700"
+                                  className="min-h-[34px] px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                                 >
                                   Unverify
                                 </button>
@@ -1931,7 +1931,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                                 <button
                                   type="button"
                                   onClick={() => handleSetTopicVerification(t.id, 'rejected')}
-                                  className="min-h-[34px] px-2.5 rounded-lg border border-slate-200 text-xs font-semibold text-amber-800 hover:bg-amber-50"
+                                  className="min-h-[34px] px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40"
                                 >
                                   Reject
                                 </button>
@@ -1940,7 +1940,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                                 type="button"
                                 onClick={() => handleDeleteSyllabusTopic(t.id)}
                                 aria-label="Delete syllabus topic"
-                                className="p-2 rounded-lg text-red-600 hover:bg-red-50"
+                                className="p-2 rounded-lg text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50"
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>
@@ -1948,30 +1948,30 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                           </div>
 
                           {isEditingTopic && (
-                            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-4 gap-2">
+                            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 grid grid-cols-1 sm:grid-cols-4 gap-2">
                               <input
                                 type="text"
                                 value={editTopicTitle}
                                 onChange={(e) => setEditTopicTitle(e.target.value)}
-                                className="sm:col-span-2 min-h-[36px] px-2.5 rounded-lg border border-slate-300 bg-white text-xs"
+                                className="sm:col-span-2 min-h-[36px] px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-slate-100"
                               />
                               <input
                                 type="text"
                                 value={editTopicSection}
                                 onChange={(e) => setEditTopicSection(e.target.value)}
-                                className="min-h-[36px] px-2.5 rounded-lg border border-slate-300 bg-white text-xs"
+                                className="min-h-[36px] px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-slate-100"
                               />
                               <div className="flex items-center gap-1.5">
                                 <input
                                   type="text"
                                   value={editTopicYear}
                                   onChange={(e) => setEditTopicYear(e.target.value)}
-                                  className="w-20 min-h-[36px] px-2 rounded-lg border border-slate-300 bg-white text-xs"
+                                  className="w-20 min-h-[36px] px-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-slate-100"
                                 />
                                 <button
                                   type="button"
                                   onClick={() => handleSaveTopicEdit(t.id)}
-                                  className="flex-1 min-h-[36px] px-2.5 rounded-lg bg-slate-900 text-white text-xs font-semibold"
+                                  className="flex-1 min-h-[36px] px-2.5 rounded-lg bg-slate-900 dark:bg-emerald-600 text-white text-xs font-semibold"
                                 >
                                   Save
                                 </button>
@@ -1992,15 +1992,15 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
               <div className="lg:col-span-5 space-y-6">
                 <form
                   onSubmit={handleCreateLesson}
-                  className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4"
+                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4"
                 >
-                  <h2 className="font-display text-lg font-bold text-slate-900">Publish Lesson</h2>
+                  <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">Publish Lesson</h2>
                   <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">Subject</label>
+                    <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Subject</label>
                     <select
                       value={lesSubjectId}
                       onChange={(e) => setLesSubjectId(e.target.value)}
-                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
+                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                     >
                       {subjects.map((s) => (
                         <option key={s.id} value={s.id}>
@@ -2011,18 +2011,18 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-sm font-medium text-slate-700 mb-1">Topic</label>
+                      <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Topic</label>
                       <input
                         type="text"
                         required
                         value={lesTopic}
                         onChange={(e) => setLesTopic(e.target.value)}
                         placeholder="e.g. Organic Chemistry"
-                        className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                        className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                       />
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-slate-700 mb-1">
+                      <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
                         Read Time (min)
                       </label>
                       <input
@@ -2031,12 +2031,12 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                         max={120}
                         value={lesDuration}
                         onChange={(e) => setLesDuration(Number(e.target.value))}
-                        className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm tabular-nums"
+                        className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 tabular-nums"
                       />
                     </div>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">
+                    <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
                       Lesson Title
                     </label>
                     <input
@@ -2044,22 +2044,22 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                       required
                       value={lesTitle}
                       onChange={(e) => setLesTitle(e.target.value)}
-                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100"
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">
+                    <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
                       Short Summary
                     </label>
                     <input
                       type="text"
                       value={lesSummary}
                       onChange={(e) => setLesSummary(e.target.value)}
-                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100"
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">
+                    <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
                       Lesson Notes
                     </label>
                     <textarea
@@ -2067,7 +2067,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                       rows={5}
                       value={lesContent}
                       onChange={(e) => setLesContent(e.target.value)}
-                      className="w-full p-3 rounded-xl border border-slate-300 text-sm"
+                      className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100"
                     />
                   </div>
                   <div className="grid grid-cols-2 gap-3">
@@ -2076,19 +2076,19 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                       value={lesMaterialTitle}
                       onChange={(e) => setLesMaterialTitle(e.target.value)}
                       placeholder="Material title (optional)"
-                      className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 text-sm"
+                      className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                     />
                     <input
                       type="url"
                       value={lesMaterialUrl}
                       onChange={(e) => setLesMaterialUrl(e.target.value)}
                       placeholder="https://... (optional)"
-                      className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 text-sm"
+                      className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                     />
                   </div>
                   <button
                     type="submit"
-                    className="w-full min-h-[46px] rounded-xl bg-slate-900 text-white text-sm font-semibold"
+                    className="w-full min-h-[46px] rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-sm font-semibold"
                   >
                     Publish Lesson
                   </button>
@@ -2096,9 +2096,9 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
 
                 <form
                   onSubmit={handleCreateSubject}
-                  className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-3"
+                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-3"
                 >
-                  <h3 className="font-display text-base font-bold text-slate-900">
+                  <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
                     Add New Subject
                   </h3>
                   <input
@@ -2107,7 +2107,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                     value={subjName}
                     onChange={(e) => setSubjName(e.target.value)}
                     placeholder="Subject name (e.g. Commerce)"
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                   />
                   <input
                     type="text"
@@ -2115,37 +2115,37 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                     value={subjDesc}
                     onChange={(e) => setSubjDesc(e.target.value)}
                     placeholder="Short JAMB syllabus summary"
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                   />
                   <button
                     type="submit"
-                    className="w-full min-h-[42px] rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 hover:bg-slate-50"
+                    className="w-full min-h-[42px] rounded-xl border border-slate-300 dark:border-slate-700 text-sm font-semibold text-slate-900 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800"
                   >
                     Add Subject
                   </button>
                 </form>
               </div>
 
-              <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
-                <h2 className="font-display text-lg font-bold text-slate-900">
+              <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
+                <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
                   Existing Lessons ({lessons.length})
                 </h2>
-                <div className="divide-y divide-slate-100">
+                <div className="divide-y divide-slate-100 dark:divide-slate-800">
                   {lessons.map((l) => {
                     const subj = subjects.find((s) => s.id === l.subjectId);
                     return (
                       <div key={l.id} className="py-3.5 flex items-center justify-between gap-4">
                         <div className="min-w-0">
-                          <div className="text-xs text-slate-500">
+                          <div className="text-xs text-slate-500 dark:text-slate-400">
                             {subj?.name} · {l.topic}
                           </div>
-                          <div className="font-medium text-sm text-slate-900 truncate">{l.title}</div>
+                          <div className="font-medium text-sm text-slate-900 dark:text-slate-100 truncate">{l.title}</div>
                         </div>
                         <button
                           type="button"
                           onClick={() => handleDeleteLesson(l.id)}
                           aria-label="Delete lesson"
-                          className="p-2 rounded-lg text-red-600 hover:bg-red-50 shrink-0"
+                          className="p-2 rounded-lg text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 shrink-0"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -2163,13 +2163,13 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
               <div className="lg:col-span-5 space-y-6">
                 <form
                   onSubmit={handleCreateQuiz}
-                  className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-3"
+                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-3"
                 >
-                  <h2 className="font-display text-lg font-bold text-slate-900">Create CBT Quiz</h2>
+                  <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">Create CBT Quiz</h2>
                   <select
                     value={quizSubjectId}
                     onChange={(e) => setQuizSubjectId(e.target.value)}
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                   >
                     {subjects.map((s) => (
                       <option key={s.id} value={s.id}>
@@ -2183,14 +2183,14 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                     value={quizTitle}
                     onChange={(e) => setQuizTitle(e.target.value)}
                     placeholder="Quiz title"
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                   />
                   <input
                     type="text"
                     value={quizDesc}
                     onChange={(e) => setQuizDesc(e.target.value)}
                     placeholder="Description"
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                   />
                   <input
                     type="number"
@@ -2198,11 +2198,11 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                     max={120}
                     value={quizDuration}
                     onChange={(e) => setQuizDuration(Number(e.target.value))}
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm tabular-nums"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 tabular-nums"
                   />
                   <button
                     type="submit"
-                    className="w-full min-h-[44px] rounded-xl bg-slate-900 text-white text-sm font-semibold"
+                    className="w-full min-h-[44px] rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-sm font-semibold"
                   >
                     Create Quiz
                   </button>
@@ -2210,15 +2210,15 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
 
                 <form
                   onSubmit={handleAddQuestion}
-                  className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-3"
+                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-3"
                 >
-                  <h3 className="font-display text-base font-bold text-slate-900">
+                  <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
                     Add Multiple-Choice Question
                   </h3>
                   <select
                     value={qTargetQuizId}
                     onChange={(e) => setQTargetQuizId(e.target.value)}
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                   >
                     {quizzes.map((q) => (
                       <option key={q.id} value={q.id}>
@@ -2232,7 +2232,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                     value={qText}
                     onChange={(e) => setQText(e.target.value)}
                     placeholder="Question prompt"
-                    className="w-full p-3 rounded-xl border border-slate-300 text-sm"
+                    className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                   />
                   <div className="grid grid-cols-1 gap-2">
                     <input
@@ -2241,7 +2241,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                       value={qOptA}
                       onChange={(e) => setQOptA(e.target.value)}
                       placeholder="Option A"
-                      className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 text-sm"
+                      className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                     />
                     <input
                       type="text"
@@ -2249,7 +2249,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                       value={qOptB}
                       onChange={(e) => setQOptB(e.target.value)}
                       placeholder="Option B"
-                      className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 text-sm"
+                      className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                     />
                     <input
                       type="text"
@@ -2257,7 +2257,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                       value={qOptC}
                       onChange={(e) => setQOptC(e.target.value)}
                       placeholder="Option C"
-                      className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 text-sm"
+                      className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                     />
                     <input
                       type="text"
@@ -2265,13 +2265,13 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                       value={qOptD}
                       onChange={(e) => setQOptD(e.target.value)}
                       placeholder="Option D"
-                      className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 text-sm"
+                      className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                     />
                   </div>
                   <select
                     value={qCorrectIndex}
                     onChange={(e) => setQCorrectIndex(Number(e.target.value))}
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                   >
                     <option value={0}>Correct Answer: Option A</option>
                     <option value={1}>Correct Answer: Option B</option>
@@ -2283,35 +2283,35 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                     value={qExplanation}
                     onChange={(e) => setQExplanation(e.target.value)}
                     placeholder="Step-by-step explanation shown after submission"
-                    className="w-full p-3 rounded-xl border border-slate-300 text-sm"
+                    className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                   />
                   <button
                     type="submit"
-                    className="w-full min-h-[44px] rounded-xl bg-emerald-600 text-white text-sm font-semibold"
+                    className="w-full min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold"
                   >
                     Add Question
                   </button>
                 </form>
               </div>
 
-              <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
-                <h2 className="font-display text-lg font-bold text-slate-900">
+              <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
+                <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
                   Existing Quizzes ({quizzes.length})
                 </h2>
-                <div className="divide-y divide-slate-100">
+                <div className="divide-y divide-slate-100 dark:divide-slate-800">
                   {quizzes.map((q) => (
                     <div key={q.id} className="py-3.5 flex items-center justify-between gap-4">
                       <div>
-                        <div className="text-xs text-slate-500 tabular-nums">
+                        <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                           {q.subjectName} · {q.questionCount} questions · {q.durationMinutes} min
                         </div>
-                        <div className="font-medium text-sm text-slate-900">{q.title}</div>
+                        <div className="font-medium text-sm text-slate-900 dark:text-slate-100">{q.title}</div>
                       </div>
                       <button
                         type="button"
                         onClick={() => handleDeleteQuiz(q.id)}
                         aria-label="Delete quiz"
-                        className="p-2 rounded-lg text-red-600 hover:bg-red-50 shrink-0"
+                        className="p-2 rounded-lg text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 shrink-0"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -2328,22 +2328,22 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
               <div className="lg:col-span-5 space-y-6">
                 <form
                   onSubmit={handleTriggerTutorial}
-                  className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-3"
+                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-3"
                 >
                   <div className="flex items-center gap-2">
-                    <Sparkles className="w-5 h-5 text-emerald-600" />
-                    <h2 className="font-display text-lg font-bold text-slate-900">
+                    <Sparkles className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                    <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
                       Trigger 8:00 PM Cooperative Tutorial
                     </h2>
                   </div>
-                  <p className="text-xs text-slate-600">
+                  <p className="text-xs text-slate-600 dark:text-slate-400">
                     The backend scheduler runs automatically at 8:00 PM WAT (Mon–Sat). Trigger
                     manually here to test or launch a group session early.
                   </p>
                   <select
                     value={trigSubjectId}
                     onChange={(e) => setTrigSubjectId(e.target.value)}
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                   >
                     {catalogSubjects.map((s) => (
                       <option key={s.id} value={s.id}>
@@ -2356,31 +2356,31 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                     value={trigTopicTitle}
                     onChange={(e) => setTrigTopicTitle(e.target.value)}
                     placeholder="Optional topic focus"
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                   />
                   <button
                     type="submit"
-                    className="w-full min-h-[44px] rounded-xl bg-slate-900 text-white text-sm font-semibold"
+                    className="w-full min-h-[44px] rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-sm font-semibold"
                   >
                     Launch Cooperative Tutorial Session
                   </button>
                 </form>
 
-                <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-3">
-                  <h3 className="font-display text-base font-bold text-slate-900">
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-3">
+                  <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
                     Tutorial Sessions ({tutorialSessions.length})
                   </h3>
                   {tutorialSessions.length === 0 ? (
-                    <p className="text-xs text-slate-500">No cooperative tutorial sessions yet.</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">No cooperative tutorial sessions yet.</p>
                   ) : (
-                    <div className="divide-y divide-slate-100">
+                    <div className="divide-y divide-slate-100 dark:divide-slate-800">
                       {tutorialSessions.map((sess) => (
                         <div key={sess.id} className="py-3 flex items-center justify-between gap-3">
                           <div className="min-w-0">
-                            <div className="text-xs text-slate-500">
+                            <div className="text-xs text-slate-500 dark:text-slate-400">
                               {sess.dateKey} · {sess.subjectName}
                             </div>
-                            <div className="text-sm font-semibold text-slate-900 truncate">
+                            <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
                               {sess.topicTitle}
                             </div>
                           </div>
@@ -2401,28 +2401,28 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
 
                 <form
                   onSubmit={handlePublishBrainstormingSession}
-                  className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-3"
+                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-3"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-display text-base font-bold text-slate-900">
+                    <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
                       Publish General Class Brainstorming
                     </h3>
                     <button
                       type="button"
                       onClick={onOpenCommunity}
-                      className="text-xs font-semibold text-emerald-700 hover:underline"
+                      className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
                     >
                       Open Class →
                     </button>
                   </div>
-                  <p className="text-xs text-slate-600">
+                  <p className="text-xs text-slate-600 dark:text-slate-400">
                     Launch an academic discussion prompt in General Class (in addition to the
                     12:00 PM WAT Mon–Sat schedule).
                   </p>
                   <select
                     value={bsSubjectId}
                     onChange={(e) => setBsSubjectId(e.target.value)}
-                    className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
+                    className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                   >
                     {catalogSubjects.map((s) => (
                       <option key={s.id} value={s.id}>
@@ -2436,7 +2436,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                     value={bsTitle}
                     onChange={(e) => setBsTitle(e.target.value)}
                     placeholder="Brainstorming title (e.g. Projectile Angle Trap)"
-                    className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 text-sm"
+                    className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                   />
                   <textarea
                     required
@@ -2444,7 +2444,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                     value={bsPrompt}
                     onChange={(e) => setBsPrompt(e.target.value)}
                     placeholder="Write the problem or debate question for students..."
-                    className="w-full p-3 rounded-xl border border-slate-300 text-sm"
+                    className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                   />
                   <button
                     type="submit"
@@ -2455,27 +2455,27 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                 </form>
               </div>
 
-              <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
-                <h2 className="font-display text-lg font-bold text-slate-900">
+              <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
+                <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
                   Daily Assignments & Answer Key Verification ({assignments.length})
                 </h2>
                 {assignments.length === 0 ? (
-                  <p className="text-sm text-slate-500">
+                  <p className="text-sm text-slate-500 dark:text-slate-400">
                     No daily assignments generated yet.
                   </p>
                 ) : (
                   <div className="space-y-4">
                     {assignments.map((a) => (
-                      <div key={a.id} className="border border-slate-200 rounded-xl p-4 space-y-3">
+                      <div key={a.id} className="border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div>
-                            <div className="text-xs text-slate-500">
+                            <div className="text-xs text-slate-500 dark:text-slate-400">
                               {a.subjectName} · {a.questions.length} questions ·{' '}
                               {a.reviewStatus === 'approved_published'
                                 ? 'Published'
                                 : 'Pending Admin Review'}
                             </div>
-                            <div className="font-semibold text-sm text-slate-900">{a.title}</div>
+                            <div className="font-semibold text-sm text-slate-900 dark:text-slate-100">{a.title}</div>
                           </div>
                           {a.reviewStatus === 'pending_review' && (
                             <button
@@ -2487,10 +2487,10 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                             </button>
                           )}
                         </div>
-                        <div className="space-y-2 text-xs text-slate-700">
+                        <div className="space-y-2 text-xs text-slate-700 dark:text-slate-300">
                           {a.questions.map((q, idx) => (
-                            <div key={q.id} className="p-2.5 rounded-lg bg-slate-50">
-                              <div className="font-semibold text-slate-900">
+                            <div key={q.id} className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60">
+                              <div className="font-semibold text-slate-900 dark:text-slate-100">
                                 {idx + 1}. {q.questionText}
                               </div>
                               <div>
@@ -2514,7 +2514,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
           {tab === 'mocks' && (
             <div className="space-y-6">
               {mockScoringNotice && (
-                <div className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs text-slate-700">
+                <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-3 text-xs text-slate-700 dark:text-slate-300">
                   {mockScoringNotice}
                 </div>
               )}
@@ -2522,16 +2522,16 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                 <div className="lg:col-span-5 space-y-6">
                   <form
                     onSubmit={handleAddMockQuestion}
-                    className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-3"
+                    className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-3"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <h2 className="font-display text-lg font-bold text-slate-900">
+                      <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
                         Add Mock Bank Question
                       </h2>
                       <button
                         type="button"
                         onClick={() => setShowBulkMockJson((v) => !v)}
-                        className="text-xs font-semibold text-emerald-700 hover:text-emerald-800"
+                        className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300"
                       >
                         {showBulkMockJson ? 'Hide Bulk JSON' : 'Bulk JSON Import'}
                       </button>
@@ -2542,7 +2542,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                         setMqSubjectId(e.target.value);
                         setMqSyllabusTopicId('');
                       }}
-                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
+                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                     >
                       {catalogSubjects
                         .filter((s) => s.isEligibleUtme !== false)
@@ -2555,7 +2555,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                     <select
                       value={mqSyllabusTopicId}
                       onChange={(e) => setMqSyllabusTopicId(e.target.value)}
-                      className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 text-xs bg-white"
+                      className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                     >
                       <option value="">Link IBASS Syllabus Topic (Optional)</option>
                       {syllabusTopics
@@ -2572,14 +2572,14 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                         value={mqTopic}
                         onChange={(e) => setMqTopic(e.target.value)}
                         placeholder="Subtopic label"
-                        className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 text-sm"
+                        className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                       />
                       <select
                         value={mqDifficulty}
                         onChange={(e) =>
                           setMqDifficulty(e.target.value as 'easy' | 'medium' | 'hard')
                         }
-                        className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
+                        className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                       >
                         <option value="easy">Easy</option>
                         <option value="medium">Medium</option>
@@ -2592,7 +2592,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                       value={mqText}
                       onChange={(e) => setMqText(e.target.value)}
                       placeholder="Question text"
-                      className="w-full p-3 rounded-xl border border-slate-300 text-sm"
+                      className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                     />
                     <input
                       type="text"
@@ -2600,7 +2600,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                       value={mqOptA}
                       onChange={(e) => setMqOptA(e.target.value)}
                       placeholder="Option A"
-                      className="w-full min-h-[40px] px-3 rounded-xl border border-slate-300 text-sm"
+                      className="w-full min-h-[40px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                     />
                     <input
                       type="text"
@@ -2608,7 +2608,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                       value={mqOptB}
                       onChange={(e) => setMqOptB(e.target.value)}
                       placeholder="Option B"
-                      className="w-full min-h-[40px] px-3 rounded-xl border border-slate-300 text-sm"
+                      className="w-full min-h-[40px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                     />
                     <input
                       type="text"
@@ -2616,7 +2616,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                       value={mqOptC}
                       onChange={(e) => setMqOptC(e.target.value)}
                       placeholder="Option C"
-                      className="w-full min-h-[40px] px-3 rounded-xl border border-slate-300 text-sm"
+                      className="w-full min-h-[40px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                     />
                     <input
                       type="text"
@@ -2624,12 +2624,12 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                       value={mqOptD}
                       onChange={(e) => setMqOptD(e.target.value)}
                       placeholder="Option D"
-                      className="w-full min-h-[40px] px-3 rounded-xl border border-slate-300 text-sm"
+                      className="w-full min-h-[40px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                     />
                     <select
                       value={mqCorrectIndex}
                       onChange={(e) => setMqCorrectIndex(Number(e.target.value))}
-                      className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
+                      className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                     >
                       <option value={0}>Correct: Option A</option>
                       <option value={1}>Correct: Option B</option>
@@ -2640,7 +2640,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                       <select
                         value={mqSourceLabel}
                         onChange={(e) => setMqSourceLabel(e.target.value as MockQuestionSourceLabel)}
-                        className="w-full min-h-[40px] px-3 rounded-xl border border-slate-300 text-xs bg-white"
+                        className="w-full min-h-[40px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                       >
                         <option value="admin_authored">Admin Authored</option>
                         <option value="liftoff_original_practice">Original LiftOff Practice</option>
@@ -2651,7 +2651,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                         onChange={(e) =>
                           setMqVerificationStatus(e.target.value as MockQuestionVerificationStatus)
                         }
-                        className="w-full min-h-[40px] px-3 rounded-xl border border-slate-300 text-xs bg-white"
+                        className="w-full min-h-[40px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                       >
                         <option value="approved">Status: Approved</option>
                         <option value="reviewed">Status: Reviewed</option>
@@ -2664,18 +2664,18 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                       value={mqSourceDetail}
                       onChange={(e) => setMqSourceDetail(e.target.value)}
                       placeholder="Source citation (e.g. Verified 2023 UTME Q12 or Original LiftOff)"
-                      className="w-full min-h-[40px] px-3 rounded-xl border border-slate-300 text-xs"
+                      className="w-full min-h-[40px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                     />
                     <input
                       type="text"
                       value={mqExplanation}
                       onChange={(e) => setMqExplanation(e.target.value)}
                       placeholder="Concise answer explanation"
-                      className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 text-sm"
+                      className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                     />
                     <button
                       type="submit"
-                      className="w-full min-h-[44px] rounded-xl bg-slate-900 text-white text-sm font-semibold"
+                      className="w-full min-h-[44px] rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-sm font-semibold"
                     >
                       Save Question to Bank
                     </button>
@@ -2684,9 +2684,9 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                   {showBulkMockJson && (
                     <form
                       onSubmit={handleBulkImportMockQuestions}
-                      className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3"
+                      className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3"
                     >
-                      <h3 className="font-display text-base font-bold text-slate-900">
+                      <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
                         Bulk Import Questions (Selected Subject)
                       </h3>
                       <div className="grid grid-cols-2 gap-2">
@@ -2695,7 +2695,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                           onChange={(e) =>
                             setBulkMockSourceLabel(e.target.value as MockQuestionSourceLabel)
                           }
-                          className="w-full min-h-[38px] px-2.5 rounded-xl border border-slate-300 text-xs bg-white"
+                          className="w-full min-h-[38px] px-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                         >
                           <option value="liftoff_original_practice">Original LiftOff Practice</option>
                           <option value="verified_past_question">Verified Past Questions</option>
@@ -2706,7 +2706,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                           onChange={(e) =>
                             setBulkMockStatus(e.target.value as MockQuestionVerificationStatus)
                           }
-                          className="w-full min-h-[38px] px-2.5 rounded-xl border border-slate-300 text-xs bg-white"
+                          className="w-full min-h-[38px] px-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                         >
                           <option value="awaiting_review">Awaiting Review</option>
                           <option value="generated">Generated (Needs Audit)</option>
@@ -2721,11 +2721,11 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                         value={bulkMockJson}
                         onChange={(e) => setBulkMockJson(e.target.value)}
                         placeholder='[{"questionText":"...","options":["A","B","C","D"],"correctIndex":0,"syllabusTopicId":"...","topic":"...","explanation":"..."}]'
-                        className="w-full p-3 rounded-xl border border-slate-300 font-mono text-xs"
+                        className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                       />
                       <button
                         type="submit"
-                        className="w-full min-h-[42px] rounded-xl bg-emerald-600 text-white text-xs font-semibold"
+                        className="w-full min-h-[42px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
                       >
                         Import Questions JSON
                       </button>
@@ -2734,13 +2734,13 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                 </div>
 
                 <div className="lg:col-span-7 space-y-6">
-                  <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+                  <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
-                        <h2 className="font-display text-lg font-bold text-slate-900">
+                        <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
                           Weekly Papers & Leaderboard ({mockWeekKey})
                         </h2>
-                        <p className="text-xs text-slate-500">
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
                           Review question counts (60 English + 40 × 3 = 180) and explicitly approve
                           papers before Saturday 8:00 AM WAT.
                         </p>
@@ -2756,38 +2756,38 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                     </div>
 
                     {mockPapers.length === 0 ? (
-                      <p className="text-sm text-slate-500">
+                      <p className="text-sm text-slate-500 dark:text-slate-400">
                         Combination mock papers are created automatically when students view Mock
                         Exam status for their 4-subject combination (starting unapproved until you
                         review).
                       </p>
                     ) : (
-                      <div className="divide-y divide-slate-100">
+                      <div className="divide-y divide-slate-100 dark:divide-slate-800">
                         {mockPapers.map((p) => (
                           <div
                             key={p.id}
                             className="py-3 flex flex-wrap items-center justify-between gap-3"
                           >
                             <div className="min-w-0 space-y-0.5">
-                              <div className="text-xs text-slate-500 tabular-nums">
+                              <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                                 {p.questionIds.length}
                                 {p.expectedTotalQuestions ? ` / ${p.expectedTotalQuestions}` : ''}{' '}
                                 questions · {p.durationMinutes} min ·{' '}
                                 <span
                                   className={
                                     p.isApproved
-                                      ? 'text-emerald-700 font-semibold'
-                                      : 'text-amber-700 font-semibold'
+                                      ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
+                                      : 'text-amber-700 dark:text-amber-400 font-semibold'
                                   }
                                 >
                                   {p.isApproved ? 'Approved' : 'Pending Review'}
                                 </span>
                               </div>
-                              <div className="text-sm font-semibold text-slate-900">
+                              <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                                 {p.subjectNames.join(' · ')}
                               </div>
                               {p.subjectCounts && (
-                                <div className="text-[11px] text-slate-600 tabular-nums">
+                                <div className="text-[11px] text-slate-600 dark:text-slate-400 tabular-nums">
                                   {p.subjectCounts
                                     .map((sc) => `${sc.subjectName}: ${sc.count}/${sc.target}`)
                                     .join(' · ')}
@@ -2798,7 +2798,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                               <button
                                 type="button"
                                 onClick={() => handleRegenerateMockPaper(p.id)}
-                                className="min-h-[38px] px-3 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                className="min-h-[38px] px-3 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                               >
                                 Rebuild Qs
                               </button>
@@ -2807,7 +2807,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                                 onClick={() => handleToggleMockPaperApprove(p.id, p.isApproved)}
                                 className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold ${
                                   p.isApproved
-                                    ? 'border-slate-200 text-slate-800 hover:bg-slate-50'
+                                    ? 'border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
                                     : 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700'
                                 }`}
                               >
@@ -2821,61 +2821,61 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                   </section>
 
                   {mockCoverageReport && (
-                    <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+                    <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <div>
-                          <h3 className="font-display text-base font-bold text-slate-900">
+                          <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
                             UTME Question Coverage & Quality Audit
                           </h3>
-                          <p className="text-xs text-slate-500">
+                          <p className="text-xs text-slate-500 dark:text-slate-400">
                             Original LiftOff Practice items are clearly separated from Verified Official
                             JAMB Past Questions. Click any subject row to inspect syllabus topic gaps.
                           </p>
                         </div>
-                        <div className="text-xs font-mono text-slate-600 tabular-nums">
+                        <div className="text-xs font-mono text-slate-600 dark:text-slate-400 tabular-nums">
                           {mockCoverageReport.humanReviewedQuestions} / {mockCoverageReport.totalQuestions}{' '}
                           human-audited
                         </div>
                       </div>
 
                       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-center">
-                        <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                          <div className="text-[11px] text-slate-500">Total Qs</div>
-                          <div className="font-mono text-base font-bold text-slate-900 tabular-nums">
+                        <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400">Total Qs</div>
+                          <div className="font-mono text-base font-bold text-slate-900 dark:text-slate-100 tabular-nums">
                             {mockCoverageReport.totalQuestions}
                           </div>
                         </div>
-                        <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200">
-                          <div className="text-[11px] text-emerald-700">Approved</div>
-                          <div className="font-mono text-base font-bold text-emerald-800 tabular-nums">
+                        <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800">
+                          <div className="text-[11px] text-emerald-700 dark:text-emerald-300">Approved</div>
+                          <div className="font-mono text-base font-bold text-emerald-800 dark:text-emerald-200 tabular-nums">
                             {mockCoverageReport.approvedQuestions}
                           </div>
                         </div>
-                        <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200">
-                          <div className="text-[11px] text-amber-800">Pending Review</div>
-                          <div className="font-mono text-base font-bold text-amber-900 tabular-nums">
+                        <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800">
+                          <div className="text-[11px] text-amber-800 dark:text-amber-300">Pending Review</div>
+                          <div className="font-mono text-base font-bold text-amber-900 dark:text-amber-200 tabular-nums">
                             {mockCoverageReport.pendingReviewQuestions}
                           </div>
                         </div>
-                        <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                          <div className="text-[11px] text-slate-500">Rejected</div>
-                          <div className="font-mono text-base font-bold text-slate-800 tabular-nums">
+                        <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400">Rejected</div>
+                          <div className="font-mono text-base font-bold text-slate-800 dark:text-slate-200 tabular-nums">
                             {mockCoverageReport.rejectedQuestions}
                           </div>
                         </div>
-                        <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                          <div className="text-[11px] text-slate-500">Unlinked</div>
-                          <div className="font-mono text-base font-bold text-slate-800 tabular-nums">
+                        <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400">Unlinked</div>
+                          <div className="font-mono text-base font-bold text-slate-800 dark:text-slate-200 tabular-nums">
                             {mockCoverageReport.unlinkedQuestionsCount}
                           </div>
                         </div>
-                        <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                          <div className="text-[11px] text-slate-500">Duplicates</div>
+                        <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400">Duplicates</div>
                           <div
                             className={`font-mono text-base font-bold tabular-nums ${
                               mockCoverageReport.duplicateCount > 0
-                                ? 'text-red-700'
-                                : 'text-emerald-700'
+                                ? 'text-red-700 dark:text-red-400'
+                                : 'text-emerald-700 dark:text-emerald-400'
                             }`}
                           >
                             {mockCoverageReport.duplicateCount}
@@ -2883,7 +2883,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                         </div>
                       </div>
 
-                      <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-700">
+                      <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/60 p-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-700 dark:text-slate-300">
                         <div className="flex flex-wrap items-center gap-3 tabular-nums">
                           <span>Draft: <strong>{mockCoverageReport.draftQuestions ?? 0}</strong></span>
                           <span>Generated: <strong>{mockCoverageReport.generatedQuestions ?? 0}</strong></span>
@@ -2895,14 +2895,14 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                             <span
                               className={
                                 mockCoverageReport.qualityAudit.shortExplanationsCount > 0
-                                  ? 'text-amber-700 font-semibold'
-                                  : 'text-emerald-700 font-semibold'
+                                  ? 'text-amber-700 dark:text-amber-400 font-semibold'
+                                  : 'text-emerald-700 dark:text-emerald-400 font-semibold'
                               }
                             >
                               Short Explanations (&lt;25c): {mockCoverageReport.qualityAudit.shortExplanationsCount}
                             </span>
                             {mockCoverageReport.qualityAudit.skewedAnswerSubjects.length > 0 && (
-                              <span className="text-amber-700 font-semibold">
+                              <span className="text-amber-700 dark:text-amber-400 font-semibold">
                                 · Answer Bias Alert:{' '}
                                 {mockCoverageReport.qualityAudit.skewedAnswerSubjects
                                   .map((s) => `${s.subjectName} (${s.maxOptionShare}%)`)
@@ -2913,9 +2913,9 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                         )}
                       </div>
 
-                      <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                      <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl">
                         <table className="w-full text-left text-xs">
-                          <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                          <thead className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
                             <tr>
                               <th className="px-3 py-2 font-semibold">Subject</th>
                               <th className="px-3 py-2 font-semibold">Approved / Target</th>
@@ -2926,7 +2926,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                               <th className="px-3 py-2 font-semibold text-right">Inspect</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-slate-100">
+                          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                             {mockCoverageReport.bySubject.map((sub) => {
                               const meetsTarget = sub.approvedQuestions >= sub.targetMinimum;
                               const isSelected = coverageDrillSubjectId === sub.subjectId;
@@ -2937,38 +2937,38 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                               return (
                                 <tr
                                   key={sub.subjectId}
-                                  className={isSelected ? 'bg-emerald-50/60' : 'hover:bg-slate-50'}
+                                  className={isSelected ? 'bg-emerald-50/60 dark:bg-emerald-950/30' : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'}
                                 >
-                                  <td className="px-3 py-2 font-medium text-slate-900">
+                                  <td className="px-3 py-2 font-medium text-slate-900 dark:text-slate-100">
                                     {sub.subjectName}
                                   </td>
-                                  <td className="px-3 py-2 font-mono tabular-nums">
+                                  <td className="px-3 py-2 font-mono tabular-nums text-slate-700 dark:text-slate-300">
                                     <span
                                       className={
                                         meetsTarget
-                                          ? 'text-emerald-700 font-bold'
-                                          : 'text-amber-700 font-bold'
+                                          ? 'text-emerald-700 dark:text-emerald-400 font-bold'
+                                          : 'text-amber-700 dark:text-amber-400 font-bold'
                                       }
                                     >
                                       {sub.approvedQuestions}
                                     </span>{' '}
                                     / {sub.targetMinimum}
                                   </td>
-                                  <td className="px-3 py-2 font-mono tabular-nums text-slate-700">
-                                    {easyPct}% / <span className="font-semibold text-slate-900">{toughPct}%</span>
+                                  <td className="px-3 py-2 font-mono tabular-nums text-slate-700 dark:text-slate-300">
+                                    {easyPct}% / <span className="font-semibold text-slate-900 dark:text-slate-100">{toughPct}%</span>
                                   </td>
-                                  <td className="px-3 py-2 font-mono tabular-nums text-slate-700">
+                                  <td className="px-3 py-2 font-mono tabular-nums text-slate-700 dark:text-slate-300">
                                     {calcPct}%
                                   </td>
-                                  <td className="px-3 py-2 font-mono tabular-nums">
+                                  <td className="px-3 py-2 font-mono tabular-nums text-slate-700 dark:text-slate-300">
                                     {sub.coveredTopicsCount} / {sub.totalTopics}
                                     {sub.uncoveredTopicsCount > 0 && (
-                                      <span className="ml-1 text-red-700 font-semibold">
+                                      <span className="ml-1 text-red-700 dark:text-red-400 font-semibold">
                                         ({sub.uncoveredTopicsCount} gap)
                                       </span>
                                     )}
                                   </td>
-                                  <td className="px-3 py-2 text-slate-600 tabular-nums">
+                                  <td className="px-3 py-2 text-slate-600 dark:text-slate-400 tabular-nums">
                                     {sub.pendingReviewQuestions} pending · {sub.humanReviewedCount} audited
                                   </td>
                                   <td className="px-3 py-2 text-right">
@@ -2980,7 +2980,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                                         setMqFilterTopic('all');
                                         setMqVisibleLimit(50);
                                       }}
-                                      className="text-emerald-700 font-semibold hover:underline"
+                                      className="text-emerald-700 dark:text-emerald-400 font-semibold hover:underline"
                                     >
                                       {isSelected ? 'Hide Topics' : 'Topic Breakdown'}
                                     </button>
@@ -3001,12 +3001,12 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                           ? drill.topics.filter((t) => t.totalQuestions === 0 || t.needsMore)
                           : drill.topics;
                         return (
-                          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2.5">
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="text-xs font-bold text-slate-900">
+                              <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
                                 {drill.subjectName} Syllabus Topic Distribution ({drill.topics.length} topics)
                               </div>
-                              <label className="flex items-center gap-1.5 text-[11px] text-slate-700 cursor-pointer">
+                              <label className="flex items-center gap-1.5 text-[11px] text-slate-700 dark:text-slate-300 cursor-pointer">
                                 <input
                                   type="checkbox"
                                   checked={showOnlyGapTopics}
@@ -3015,7 +3015,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                                 <span>Show only topics needing questions</span>
                               </label>
                             </div>
-                            <div className="max-h-48 overflow-y-auto divide-y divide-slate-200/70">
+                            <div className="max-h-48 overflow-y-auto divide-y divide-slate-200/70 dark:divide-slate-700">
                               {displayedTopics.map((tp) => (
                                 <div
                                   key={tp.topicId}
@@ -3027,17 +3027,17 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                                       setMqFilterSubject(drill.subjectId);
                                       setMqFilterTopic(tp.topicId);
                                     }}
-                                    className="text-left text-slate-800 hover:text-emerald-700 truncate"
+                                    className="text-left text-slate-800 dark:text-slate-200 hover:text-emerald-700 dark:hover:text-emerald-400 truncate"
                                   >
                                     {tp.topicTitle}
                                   </button>
                                   <span
                                     className={`font-mono tabular-nums shrink-0 ${
                                       tp.totalQuestions === 0
-                                        ? 'text-red-700 font-bold'
+                                        ? 'text-red-700 dark:text-red-400 font-bold'
                                         : tp.needsMore
-                                          ? 'text-amber-700 font-semibold'
-                                          : 'text-emerald-700'
+                                          ? 'text-amber-700 dark:text-amber-400 font-semibold'
+                                          : 'text-emerald-700 dark:text-emerald-400'
                                     }`}
                                   >
                                     {tp.approvedQuestions} ok / {tp.totalQuestions} total
@@ -3054,16 +3054,16 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                   {editingMockQuestion && (
                     <form
                       onSubmit={handleSaveEditedMockQuestion}
-                      className="bg-amber-50/70 border border-amber-300 rounded-2xl p-5 space-y-3"
+                      className="bg-amber-50/70 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 rounded-2xl p-5 space-y-3"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <h3 className="font-display text-base font-bold text-slate-900">
+                        <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
                           Review & Edit Question ({editingMockQuestion.id})
                         </h3>
                         <button
                           type="button"
                           onClick={() => setEditingMockQuestion(null)}
-                          className="text-xs font-semibold text-slate-600 hover:text-slate-900"
+                          className="text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
                         >
                           Cancel
                         </button>
@@ -3077,7 +3077,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                               syllabusTopicId: e.target.value,
                             })
                           }
-                          className="w-full min-h-[38px] px-2.5 rounded-lg border border-slate-300 text-xs bg-white"
+                          className="w-full min-h-[38px] px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                         >
                           <option value="">No Syllabus Topic Link</option>
                           {syllabusTopics
@@ -3099,7 +3099,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                             setEditingMockQuestion({ ...editingMockQuestion, topic: e.target.value })
                           }
                           placeholder="Topic label"
-                          className="w-full min-h-[38px] px-2.5 rounded-lg border border-slate-300 text-xs bg-white"
+                          className="w-full min-h-[38px] px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                         />
                       </div>
                       <textarea
@@ -3112,7 +3112,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                             questionText: e.target.value,
                           })
                         }
-                        className="w-full p-2.5 rounded-lg border border-slate-300 text-sm bg-white"
+                        className="w-full p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                       />
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         {editingMockQuestion.options.map((opt, idx) => (
@@ -3129,7 +3129,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                               setEditingMockQuestion({ ...editingMockQuestion, options: next });
                             }}
                             placeholder={`Option ${String.fromCharCode(65 + idx)}`}
-                            className="w-full min-h-[38px] px-2.5 rounded-lg border border-slate-300 text-xs bg-white"
+                            className="w-full min-h-[38px] px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                           />
                         ))}
                       </div>
@@ -3142,7 +3142,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                               correctIndex: Number(e.target.value),
                             })
                           }
-                          className="w-full min-h-[38px] px-2.5 rounded-lg border border-slate-300 text-xs bg-white"
+                          className="w-full min-h-[38px] px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                         >
                           <option value={0}>Correct: Option A</option>
                           <option value={1}>Correct: Option B</option>
@@ -3157,7 +3157,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                               difficulty: e.target.value as 'easy' | 'medium' | 'hard',
                             })
                           }
-                          className="w-full min-h-[38px] px-2.5 rounded-lg border border-slate-300 text-xs bg-white"
+                          className="w-full min-h-[38px] px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                         >
                           <option value="easy">Easy</option>
                           <option value="medium">Medium</option>
@@ -3171,7 +3171,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                               verificationStatus: e.target.value as MockQuestionVerificationStatus,
                             })
                           }
-                          className="w-full min-h-[38px] px-2.5 rounded-lg border border-slate-300 text-xs bg-white"
+                          className="w-full min-h-[38px] px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                         >
                           <option value="approved">Approved</option>
                           <option value="reviewed">Reviewed</option>
@@ -3190,7 +3190,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                               sourceLabel: e.target.value as MockQuestionSourceLabel,
                             })
                           }
-                          className="w-full min-h-[38px] px-2.5 rounded-lg border border-slate-300 text-xs bg-white"
+                          className="w-full min-h-[38px] px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                         >
                           <option value="liftoff_original_practice">Original LiftOff Practice</option>
                           <option value="verified_past_question">Verified Official Past Question</option>
@@ -3207,7 +3207,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                             })
                           }
                           placeholder="Source citation / verification note"
-                          className="w-full min-h-[38px] px-2.5 rounded-lg border border-slate-300 text-xs bg-white"
+                          className="w-full min-h-[38px] px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                         />
                       </div>
                       <input
@@ -3220,12 +3220,12 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                           })
                         }
                         placeholder="Explanation"
-                        className="w-full min-h-[38px] px-2.5 rounded-lg border border-slate-300 text-xs bg-white"
+                        className="w-full min-h-[38px] px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                       />
                       <div className="flex justify-end gap-2">
                         <button
                           type="submit"
-                          className="min-h-[40px] px-4 rounded-xl bg-slate-900 text-white text-xs font-semibold"
+                          className="min-h-[40px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs font-semibold"
                         >
                           Save Changes & Mark Audited
                         </button>
@@ -3261,42 +3261,42 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                     const visibleQuestions = filteredQuestions.slice(0, mqVisibleLimit);
 
                     return (
-                      <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-3">
+                      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <h3 className="font-display text-base font-bold text-slate-900">
+                          <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
                             Question Bank Review ({filteredQuestions.length} matching /{' '}
                             {mockQuestions.length} total)
                           </h3>
                           {selectedQuestionIds.length > 0 && (
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="text-xs font-semibold text-slate-600">
+                              <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">
                                 {selectedQuestionIds.length} selected:
                               </span>
                               <button
                                 type="button"
                                 onClick={() => handleBulkQuestionStatus('approved')}
-                                className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold"
+                                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold"
                               >
                                 Approve
                               </button>
                               <button
                                 type="button"
                                 onClick={() => handleBulkQuestionStatus('reviewed')}
-                                className="px-2.5 py-1 rounded-lg bg-blue-600 text-white text-[11px] font-semibold"
+                                className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold"
                               >
                                 Reviewed
                               </button>
                               <button
                                 type="button"
                                 onClick={() => handleBulkQuestionStatus('awaiting_review')}
-                                className="px-2.5 py-1 rounded-lg bg-amber-600 text-white text-[11px] font-semibold"
+                                className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold"
                               >
                                 Awaiting Review
                               </button>
                               <button
                                 type="button"
                                 onClick={() => handleBulkQuestionStatus('rejected')}
-                                className="px-2.5 py-1 rounded-lg bg-red-600 text-white text-[11px] font-semibold"
+                                className="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-semibold"
                               >
                                 Reject
                               </button>
@@ -3312,7 +3312,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                               setMqFilterTopic('all');
                               setMqVisibleLimit(50);
                             }}
-                            className="min-h-[38px] px-2.5 rounded-lg border border-slate-300 text-xs bg-white"
+                            className="min-h-[38px] px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                           >
                             <option value="all">All 13 Subjects</option>
                             {catalogSubjects
@@ -3329,7 +3329,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                               setMqFilterTopic(e.target.value);
                               setMqVisibleLimit(50);
                             }}
-                            className="min-h-[38px] px-2.5 rounded-lg border border-slate-300 text-xs bg-white"
+                            className="min-h-[38px] px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                           >
                             <option value="all">All Syllabus Topics</option>
                             {syllabusTopics
@@ -3349,7 +3349,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                             value={mqSearch}
                             onChange={(e) => setMqSearch(e.target.value)}
                             placeholder="Search text, topic, or ID..."
-                            className="min-h-[38px] px-2.5 rounded-lg border border-slate-300 text-xs"
+                            className="min-h-[38px] px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-xs"
                           />
                         </div>
 
@@ -3361,7 +3361,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                                 e.target.value as 'all' | MockQuestionVerificationStatus,
                               )
                             }
-                            className="min-h-[36px] px-2 rounded-lg border border-slate-300 text-xs bg-white"
+                            className="min-h-[36px] px-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                           >
                             <option value="all">All Review Statuses</option>
                             <option value="draft">Draft</option>
@@ -3378,7 +3378,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                                 e.target.value as 'all' | 'easy' | 'medium' | 'hard',
                               )
                             }
-                            className="min-h-[36px] px-2 rounded-lg border border-slate-300 text-xs bg-white"
+                            className="min-h-[36px] px-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                           >
                             <option value="all">All Difficulties</option>
                             <option value="easy">Easy</option>
@@ -3390,7 +3390,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                             onChange={(e) =>
                               setMqFilterSource(e.target.value as 'all' | MockQuestionSourceLabel)
                             }
-                            className="min-h-[36px] px-2 rounded-lg border border-slate-300 text-xs bg-white"
+                            className="min-h-[36px] px-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                           >
                             <option value="all">All Sources</option>
                             <option value="liftoff_original_practice">Original LiftOff Practice</option>
@@ -3404,7 +3404,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                                 e.target.value as 'all' | 'human_reviewed' | 'needs_audit',
                               )
                             }
-                            className="min-h-[36px] px-2 rounded-lg border border-slate-300 text-xs bg-white"
+                            className="min-h-[36px] px-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                           >
                             <option value="all">Audit: All</option>
                             <option value="needs_audit">Awaiting Human Audit</option>
@@ -3412,7 +3412,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                           </select>
                         </div>
 
-                        <div className="divide-y divide-slate-100 max-h-[30rem] overflow-y-auto">
+                        <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-[30rem] overflow-y-auto">
                           {visibleQuestions.map((q) => {
                             const status =
                               (q.verificationStatus as string) === 'pending_review'
@@ -3437,8 +3437,8 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                                     className="mt-1 shrink-0"
                                   />
                                   <div className="min-w-0 space-y-0.5">
-                                    <div className="text-[11px] text-slate-500 flex flex-wrap gap-x-2">
-                                      <span className="font-semibold text-slate-700">
+                                    <div className="text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap gap-x-2">
+                                      <span className="font-semibold text-slate-700 dark:text-slate-300">
                                         {q.subjectName}
                                       </span>
                                       <span>· {q.syllabusTopicTitle ?? q.topic}</span>
@@ -3446,10 +3446,10 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                                       <span
                                         className={
                                           status === 'approved'
-                                            ? 'text-emerald-700 font-semibold'
+                                            ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
                                             : status === 'rejected'
-                                              ? 'text-red-700 font-semibold'
-                                              : 'text-amber-700 font-semibold'
+                                              ? 'text-red-700 dark:text-red-400 font-semibold'
+                                              : 'text-amber-700 dark:text-amber-400 font-semibold'
                                         }
                                       >
                                         · {status.replace('_', ' ')}
@@ -3466,8 +3466,8 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                                         · {q.humanReviewed ? 'Audited' : 'Unreviewed'}
                                       </span>
                                     </div>
-                                    <div className="text-sm text-slate-900">{q.questionText}</div>
-                                    <div className="text-[11px] text-slate-500">
+                                    <div className="text-sm text-slate-900 dark:text-slate-100">{q.questionText}</div>
+                                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
                                       Key: {String.fromCharCode(65 + q.correctIndex)}.{' '}
                                       {q.options[q.correctIndex]}
                                     </div>
@@ -3498,7 +3498,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                                         verificationStatus: status,
                                       })
                                     }
-                                    className="px-2 py-1 rounded-lg border border-slate-200 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                                    className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                                   >
                                     Edit
                                   </button>
@@ -3506,7 +3506,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                                     <button
                                       type="button"
                                       onClick={() => handleUpdateQuestionStatus(q.id, 'approved')}
-                                      className="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold"
+                                      className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold"
                                     >
                                       Approve
                                     </button>
@@ -3515,7 +3515,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                                     <button
                                       type="button"
                                       onClick={() => handleUpdateQuestionStatus(q.id, 'rejected')}
-                                      className="px-2 py-1 rounded-lg border border-red-200 text-red-700 text-[11px] font-semibold hover:bg-red-50"
+                                      className="px-2 py-1 rounded-lg border border-red-200 dark:border-red-800 text-red-700 dark:text-red-400 text-[11px] font-semibold hover:bg-red-50 dark:hover:bg-red-950/50"
                                     >
                                       Reject
                                     </button>
@@ -3529,7 +3529,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                                       await loadAll();
                                     }}
                                     aria-label="Delete mock question"
-                                    className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg"
+                                    className="p-1.5 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 rounded-lg"
                                   >
                                     <Trash2 className="w-4 h-4" />
                                   </button>
@@ -3543,7 +3543,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                           <button
                             type="button"
                             onClick={() => setMqVisibleLimit((v) => v + 50)}
-                            className="w-full py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                            className="w-full py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                           >
                             Show 50 More ({filteredQuestions.length - visibleQuestions.length}{' '}
                             remaining)
@@ -3556,31 +3556,31 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
               </div>
 
               {leaderboard && (
-                <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                   <div className="lg:col-span-6 space-y-3">
-                    <h3 className="font-display text-base font-bold text-slate-900">
+                    <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
                       Live Rankings Preview ({leaderboard.entries.length})
                     </h3>
                     {leaderboard.entries.length === 0 ? (
-                      <p className="text-xs text-slate-500">No submitted mock attempts for {mockWeekKey} yet.</p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">No submitted mock attempts for {mockWeekKey} yet.</p>
                     ) : (
-                      <div className="divide-y divide-slate-100">
+                      <div className="divide-y divide-slate-100 dark:divide-slate-800">
                         {leaderboard.entries.map((entry) => (
                           <div key={entry.studentId} className="py-2.5 flex items-center justify-between gap-3">
                             <div className="min-w-0">
-                              <div className="text-sm font-semibold text-slate-900 truncate">
+                              <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
                                 #{entry.rank} {entry.studentName}
                               </div>
-                              <div className="text-xs text-slate-500 truncate">{entry.combinationLabel}</div>
+                              <div className="text-xs text-slate-500 dark:text-slate-400 truncate">{entry.combinationLabel}</div>
                               {entry.subjectScores && (
-                                <div className="text-[11px] font-mono text-slate-600 tabular-nums">
+                                <div className="text-[11px] font-mono text-slate-600 dark:text-slate-400 tabular-nums">
                                   {entry.subjectScores
                                     .map((s) => `${s.subjectName.split(' ')[0]} ${s.scoreOver100}`)
                                     .join(' · ')}
                                 </div>
                               )}
                             </div>
-                            <div className="font-mono text-sm font-bold text-emerald-700 tabular-nums shrink-0">
+                            <div className="font-mono text-sm font-bold text-emerald-700 dark:text-emerald-400 tabular-nums shrink-0">
                               {entry.scoreOver400} / 400
                             </div>
                           </div>
@@ -3605,11 +3605,11 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
               <div className="lg:col-span-5 space-y-6">
                 <form
                   onSubmit={handleCreateBiblePassage}
-                  className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-3"
+                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-3"
                 >
                   <div className="flex items-center gap-2">
-                    <Sun className="w-5 h-5 text-amber-600" />
-                    <h2 className="font-display text-lg font-bold text-slate-900">
+                    <Sun className="w-5 h-5 text-amber-600 dark:text-amber-400" />
+                    <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
                       Publish Sunday Bible Passage
                     </h2>
                   </div>
@@ -3619,7 +3619,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                     value={bpRef}
                     onChange={(e) => setBpRef(e.target.value)}
                     placeholder="Reference (e.g. Isaiah 40:31)"
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm"
                   />
                   <textarea
                     required
@@ -3627,24 +3627,24 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                     value={bpText}
                     onChange={(e) => setBpText(e.target.value)}
                     placeholder="Bible passage text"
-                    className="w-full p-3 rounded-xl border border-slate-300 text-sm"
+                    className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm"
                   />
                   <textarea
                     rows={2}
                     value={bpNote}
                     onChange={(e) => setBpNote(e.target.value)}
                     placeholder="Short Sunday reflection note"
-                    className="w-full p-3 rounded-xl border border-slate-300 text-sm"
+                    className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm"
                   />
                   <input
                     type="date"
                     value={bpDate}
                     onChange={(e) => setBpDate(e.target.value)}
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm"
                   />
                   <button
                     type="submit"
-                    className="w-full min-h-[44px] rounded-xl bg-slate-900 text-white text-sm font-semibold"
+                    className="w-full min-h-[44px] rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-sm font-semibold"
                   >
                     Save & Activate Sunday Passage
                   </button>
@@ -3652,9 +3652,9 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
 
                 <form
                   onSubmit={handleBroadcastNotification}
-                  className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-3"
+                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-3"
                 >
-                  <h3 className="font-display text-base font-bold text-slate-900">
+                  <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
                     Broadcast In-App Alert
                   </h3>
                   <input
@@ -3663,7 +3663,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                     value={notifTitle}
                     onChange={(e) => setNotifTitle(e.target.value)}
                     placeholder="Alert title"
-                    className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 text-sm"
+                    className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm"
                   />
                   <textarea
                     required
@@ -3671,32 +3671,32 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                     value={notifBody}
                     onChange={(e) => setNotifBody(e.target.value)}
                     placeholder="Reminder or alert body"
-                    className="w-full p-3 rounded-xl border border-slate-300 text-sm"
+                    className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm"
                   />
                   <button
                     type="submit"
-                    className="w-full min-h-[42px] rounded-xl bg-emerald-600 text-white text-sm font-semibold"
+                    className="w-full min-h-[42px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold"
                   >
                     Send Notification to All Students
                   </button>
                 </form>
               </div>
 
-              <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
-                <h2 className="font-display text-lg font-bold text-slate-900">
+              <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
+                <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
                   Sunday Passages Library ({biblePassages.length})
                 </h2>
-                <div className="divide-y divide-slate-100">
+                <div className="divide-y divide-slate-100 dark:divide-slate-800">
                   {biblePassages.map((bp) => (
                     <div key={bp.id} className="py-3.5 flex items-start justify-between gap-4">
                       <div className="space-y-1">
-                        <div className="text-xs font-semibold text-emerald-700">
+                        <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                           {bp.reference} {bp.isActive ? '· Active' : ''}{' '}
                           {bp.scheduledDate ? `· ${bp.scheduledDate}` : ''}
                         </div>
-                        <p className="text-sm text-slate-800">{bp.passageText}</p>
+                        <p className="text-sm text-slate-800 dark:text-slate-200">{bp.passageText}</p>
                         {bp.reflectionNote && (
-                          <p className="text-xs text-slate-500">{bp.reflectionNote}</p>
+                          <p className="text-xs text-slate-500 dark:text-slate-400">{bp.reflectionNote}</p>
                         )}
                       </div>
                       <button
@@ -3708,7 +3708,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                           await loadAll();
                         }}
                         aria-label="Delete passage"
-                        className="p-2 text-red-600 hover:bg-red-50 rounded-lg shrink-0"
+                        className="p-2 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 rounded-lg shrink-0"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -3724,18 +3724,18 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
               <form
                 onSubmit={handlePostAnnouncement}
-                className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-3.5"
+                className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-3.5"
               >
                 <div className="flex items-center gap-2">
-                  <Megaphone className="w-5 h-5 text-emerald-600" />
-                  <h2 className="font-display text-lg font-bold text-slate-900">
+                  <Megaphone className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                  <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
                     Post UTME News / Announcement
                   </h2>
                 </div>
                 <select
                   value={annCategory}
                   onChange={(e) => setAnnCategory(e.target.value as AnnouncementCategory)}
-                  className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-sm"
+                  className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm"
                 >
                   <option value="jamb_news">JAMB / UTME News</option>
                   <option value="exam_update">Examination Update</option>
@@ -3748,21 +3748,21 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                   value={annTitle}
                   onChange={(e) => setAnnTitle(e.target.value)}
                   placeholder="Announcement headline"
-                  className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 text-sm"
+                  className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm"
                 />
                 <input
                   type="text"
                   value={annSourceLabel}
                   onChange={(e) => setAnnSourceLabel(e.target.value)}
                   placeholder="Source label (e.g. JAMB Official IBASS)"
-                  className="w-full min-h-[42px] px-3.5 rounded-xl border border-slate-300 text-sm"
+                  className="w-full min-h-[42px] px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm"
                 />
                 <input
                   type="date"
                   value={annEffectiveDate}
                   onChange={(e) => setAnnEffectiveDate(e.target.value)}
                   aria-label="Effective or deadline date"
-                  className="w-full min-h-[42px] px-3.5 rounded-xl border border-slate-300 text-sm"
+                  className="w-full min-h-[42px] px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm"
                 />
                 <textarea
                   required
@@ -3770,15 +3770,15 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                   value={annBody}
                   onChange={(e) => setAnnBody(e.target.value)}
                   placeholder="Write update for all students..."
-                  className="w-full p-3.5 rounded-xl border border-slate-300 text-sm"
+                  className="w-full p-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm"
                 />
-                <div className="flex flex-wrap gap-4 text-xs text-slate-700">
+                <div className="flex flex-wrap gap-4 text-xs text-slate-700 dark:text-slate-300">
                   <label className="inline-flex items-center gap-2 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={annIsPinned}
                       onChange={(e) => setAnnIsPinned(e.target.checked)}
-                      className="rounded border-slate-300"
+                      className="rounded border-slate-300 dark:border-slate-600"
                     />
                     <span>Pin to top of UTME Updates</span>
                   </label>
@@ -3787,41 +3787,41 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                       type="checkbox"
                       checked={annIsImportant}
                       onChange={(e) => setAnnIsImportant(e.target.checked)}
-                      className="rounded border-slate-300"
+                      className="rounded border-slate-300 dark:border-slate-600"
                     />
                     <span>Send push notification alert</span>
                   </label>
                 </div>
                 <button
                   type="submit"
-                  className="w-full min-h-[46px] rounded-xl bg-slate-900 text-white text-sm font-semibold"
+                  className="w-full min-h-[46px] rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-sm font-semibold"
                 >
                   Publish Announcement
                 </button>
               </form>
 
-              <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
-                <h2 className="font-display text-lg font-bold text-slate-900">
+              <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
+                <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
                   Active Announcements ({announcements.length})
                 </h2>
-                <div className="divide-y divide-slate-100">
+                <div className="divide-y divide-slate-100 dark:divide-slate-800">
                   {announcements.map((a) => (
                     <div key={a.id} className="py-3.5 flex items-start justify-between gap-4">
                       <div className="space-y-1">
                         <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
-                          <span className="rounded bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-emerald-800 uppercase">
+                          <span className="rounded bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 text-emerald-800 dark:text-emerald-300 uppercase">
                             {(a.category ?? 'academy').replace('_', ' ')}
                           </span>
                           {a.isPinned && (
-                            <span className="rounded bg-amber-50 border border-amber-200 px-2 py-0.5 text-amber-800">
+                            <span className="rounded bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 px-2 py-0.5 text-amber-800 dark:text-amber-300">
                               Pinned
                             </span>
                           )}
-                          {a.sourceLabel && <span className="text-slate-500">{a.sourceLabel}</span>}
+                          {a.sourceLabel && <span className="text-slate-500 dark:text-slate-400">{a.sourceLabel}</span>}
                         </div>
-                        <div className="font-medium text-sm text-slate-900">{a.title}</div>
-                        <p className="text-xs sm:text-sm text-slate-600">{a.body}</p>
-                        <div className="text-xs text-slate-400">
+                        <div className="font-medium text-sm text-slate-900 dark:text-slate-100">{a.title}</div>
+                        <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400">{a.body}</p>
+                        <div className="text-xs text-slate-400 dark:text-slate-500">
                           {new Date(a.createdAt).toLocaleString()}
                           {a.effectiveDate ? ` · Effective: ${a.effectiveDate}` : ''}
                         </div>
@@ -3830,7 +3830,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                         type="button"
                         onClick={() => handleDeleteAnnouncement(a.id)}
                         aria-label="Delete announcement"
-                        className="p-2 rounded-lg text-red-600 hover:bg-red-50 shrink-0"
+                        className="p-2 rounded-lg text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 shrink-0"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -3848,79 +3848,79 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
           {tab === 'settings' && (
             <form
               onSubmit={handleSaveSettings}
-              className="max-w-2xl bg-white border border-slate-200 rounded-2xl p-5 sm:p-7 space-y-5"
+              className="max-w-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-7 space-y-5"
             >
               <div className="flex items-center gap-2">
-                <Settings className="w-5 h-5 text-emerald-600" />
-                <h2 className="font-display text-lg font-bold text-slate-900">
+                <Settings className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
                   Exam Date, AI Controls & WhatsApp Configuration
                 </h2>
               </div>
 
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
-                <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                  <CalendarClock className="w-4 h-4 text-emerald-600" />
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">
+                <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  <CalendarClock className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                   <span>2027 JAMB UTME Schedule (Africa/Lagos)</span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                       Countdown Target Date
                     </label>
                     <input
                       type="date"
                       value={jambExamDate}
                       onChange={(e) => setJambExamDate(e.target.value)}
-                      className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 bg-white text-sm"
+                      className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-sm"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                       Official Window Start
                     </label>
                     <input
                       type="date"
                       value={jambExamWindowStart}
                       onChange={(e) => setJambExamWindowStart(e.target.value)}
-                      className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 bg-white text-sm"
+                      className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-sm"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                       Official Window End
                     </label>
                     <input
                       type="date"
                       value={jambExamWindowEnd}
                       onChange={(e) => setJambExamWindowEnd(e.target.value)}
-                      className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 bg-white text-sm"
+                      className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-sm"
                     />
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                     Schedule Label
                   </label>
                   <input
                     type="text"
                     value={jambExamLabel}
                     onChange={(e) => setJambExamLabel(e.target.value)}
-                    className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 bg-white text-sm"
+                    className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-sm"
                   />
                 </div>
-                <p className="text-xs text-slate-600">
+                <p className="text-xs text-slate-600 dark:text-slate-400">
                   Default reflects JAMB’s November 30, 2026 bulletin (15 March – 25 March 2027).
                   Updating these dates recalculates every student’s countdown and study targets.
                 </p>
               </div>
 
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
-                <div className="font-semibold text-sm text-slate-900">
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">
+                <div className="font-semibold text-sm text-slate-900 dark:text-slate-100">
                   Weekly Mock Exam Structure & Scoring Formula
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                       English Qs
                     </label>
                     <input
@@ -3934,11 +3934,11 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                           englishQuestionCount: Number(e.target.value),
                         }))
                       }
-                      className="w-full min-h-[40px] px-3 rounded-xl border border-slate-300 bg-white text-sm tabular-nums"
+                      className="w-full min-h-[40px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-sm tabular-nums"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                       Other Subject Qs
                     </label>
                     <input
@@ -3952,11 +3952,11 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                           subjectQuestionCount: Number(e.target.value),
                         }))
                       }
-                      className="w-full min-h-[40px] px-3 rounded-xl border border-slate-300 bg-white text-sm tabular-nums"
+                      className="w-full min-h-[40px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-sm tabular-nums"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                       Max / Subject
                     </label>
                     <input
@@ -3970,11 +3970,11 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                           subjectMaxScore: Number(e.target.value),
                         }))
                       }
-                      className="w-full min-h-[40px] px-3 rounded-xl border border-slate-300 bg-white text-sm tabular-nums"
+                      className="w-full min-h-[40px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-sm tabular-nums"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                       Duration (min)
                     </label>
                     <input
@@ -3988,11 +3988,11 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                           durationMinutes: Number(e.target.value),
                         }))
                       }
-                      className="w-full min-h-[40px] px-3 rounded-xl border border-slate-300 bg-white text-sm tabular-nums"
+                      className="w-full min-h-[40px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-sm tabular-nums"
                     />
                   </div>
                 </div>
-                <p className="text-xs text-slate-600 tabular-nums">
+                <p className="text-xs text-slate-600 dark:text-slate-400 tabular-nums">
                   Current blueprint: {mockScoringConfig.englishQuestionCount} English + 3 ×{' '}
                   {mockScoringConfig.subjectQuestionCount} ={' '}
                   {mockScoringConfig.englishQuestionCount + 3 * mockScoringConfig.subjectQuestionCount}{' '}
@@ -4001,20 +4001,20 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                 </p>
               </div>
 
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
-                <div className="font-semibold text-sm text-slate-900">
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">
+                <div className="font-semibold text-sm text-slate-900 dark:text-slate-100">
                   AI Tutor & Cooperative Tutorial Controls
                 </div>
-                <div className="text-xs text-slate-600">
+                <div className="text-xs text-slate-600 dark:text-slate-400">
                   Server API Key Status:{' '}
-                  <strong>
+                  <strong className="text-slate-800 dark:text-slate-200">
                     {integrations?.aiApiKeyConfigured
                       ? 'GEMINI_API_KEY configured on server'
                       : 'GEMINI_API_KEY missing in .env (set it in server environment variables before enabling)'}
                   </strong>
                 </div>
 
-                <div className="flex items-center gap-2.5 text-sm text-emerald-800 font-medium">
+                <div className="flex items-center gap-2.5 text-sm text-emerald-800 dark:text-emerald-300 font-medium">
                   <input
                     type="checkbox"
                     checked={true}
@@ -4024,7 +4024,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                   <span>Personal AI Tutor + AI Cooperative Moderator (Always Active)</span>
                 </div>
 
-                <label className="flex items-center gap-2.5 text-sm text-slate-800">
+                <label className="flex items-center gap-2.5 text-sm text-slate-800 dark:text-slate-200">
                   <input
                     type="checkbox"
                     checked={cooperativeTutorialsEnabled}
@@ -4034,13 +4034,13 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                 </label>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                     Saturday 6:00 PM Mock Exam Closing Policy
                   </label>
                   <select
                     value={mockClosingPolicy}
                     onChange={(e) => setMockClosingPolicy(e.target.value as MockClosingPolicy)}
-                    className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 bg-white text-sm"
+                    className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-sm"
                   >
                     <option value="auto_submit_saved">
                       Auto-submit saved answers when 6:00 PM window closes
@@ -4053,7 +4053,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
               </div>
 
               <div>
-                <label htmlFor="wa-group" className="block text-sm font-medium text-slate-700 mb-1.5">
+                <label htmlFor="wa-group" className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                   Official LiftOff Academy WhatsApp Group Invite Link
                 </label>
                 <input
@@ -4063,12 +4063,12 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                   value={waGroupLink}
                   onChange={(e) => setWaGroupLink(e.target.value)}
                   placeholder="https://chat.whatsapp.com/..."
-                  className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm font-mono"
+                  className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm font-mono"
                 />
               </div>
 
               <div>
-                <label htmlFor="wa-number" className="block text-sm font-medium text-slate-700 mb-1.5">
+                <label htmlFor="wa-number" className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                   Administrator WhatsApp Number (with country code, e.g. 2348012345678)
                 </label>
                 <input
@@ -4078,12 +4078,12 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                   value={waNumber}
                   onChange={(e) => setWaNumber(e.target.value)}
                   placeholder="2348000000000"
-                  className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm font-mono"
+                  className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm font-mono"
                 />
               </div>
 
               <div>
-                <label htmlFor="wa-tagline" className="block text-sm font-medium text-slate-700 mb-1.5">
+                <label htmlFor="wa-tagline" className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                   Welcome Screen Introduction Quote
                 </label>
                 <input
@@ -4092,7 +4092,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                   required
                   value={tagline}
                   onChange={(e) => setTagline(e.target.value)}
-                  className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm"
+                  className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm"
                 />
               </div>
 
@@ -4108,8 +4108,8 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
           {/* 2027 PRESCRIBED NOVEL (WOUNDS TO WINGS) */}
           {tab === 'novel' && (
             <div className="space-y-6">
-              <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950 flex items-start gap-3">
-                <BookOpen className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+              <div className="rounded-2xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 p-4 text-xs text-amber-950 dark:text-amber-200 flex items-start gap-3">
+                <BookOpen className="w-5 h-5 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
                 <div className="space-y-1">
                   <div className="font-bold">
                     Official 2027 UTME Novel: Wounds to Wings by Adekoya Samuel Ebunoluwa
@@ -4124,12 +4124,12 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                 <div className="lg:col-span-5 space-y-6">
                   <form
                     onSubmit={handleImportNovelText}
-                    className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-3"
+                    className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-3"
                   >
-                    <h2 className="font-display text-lg font-bold text-slate-900">
+                    <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
                       Bulk Import Authorized Text
                     </h2>
-                    <p className="text-xs text-slate-600">
+                    <p className="text-xs text-slate-600 dark:text-slate-400">
                       Include headings like <code>Chapter 1</code>, <code>Chapter 2</code> to auto-split into chapters, or upload a <code>.txt</code> file.
                     </p>
                     <input
@@ -4146,7 +4146,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                         };
                         reader.readAsText(file);
                       }}
-                      className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-slate-800 hover:file:bg-slate-200"
+                      className="block w-full text-xs text-slate-600 dark:text-slate-400 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 dark:file:bg-slate-800 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-slate-800 dark:file:text-slate-200 hover:file:bg-slate-200 dark:hover:file:bg-slate-700"
                     />
                     <textarea
                       required
@@ -4154,9 +4154,9 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                       value={novelBulkText}
                       onChange={(e) => setNovelBulkText(e.target.value)}
                       placeholder="Paste authorized chapter text here..."
-                      className="w-full p-3 rounded-xl border border-slate-300 text-xs"
+                      className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-xs"
                     />
-                    <label className="flex items-center gap-2 text-xs text-slate-700">
+                    <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
                       <input
                         type="checkbox"
                         checked={novelReplaceExisting}
@@ -4175,9 +4175,9 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
 
                   <form
                     onSubmit={handleAddNovelChapter}
-                    className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-3"
+                    className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-3"
                   >
-                    <h3 className="font-display text-base font-bold text-slate-900">
+                    <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
                       Add Single Chapter Manually
                     </h3>
                     <div className="grid grid-cols-3 gap-2">
@@ -4187,7 +4187,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                         value={novelChNumber}
                         onChange={(e) => setNovelChNumber(Number(e.target.value))}
                         placeholder="Ch #"
-                        className="min-h-[42px] px-3 rounded-xl border border-slate-300 text-sm tabular-nums"
+                        className="min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm tabular-nums"
                       />
                       <input
                         type="text"
@@ -4195,7 +4195,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                         value={novelChTitle}
                         onChange={(e) => setNovelChTitle(e.target.value)}
                         placeholder="Chapter title"
-                        className="col-span-2 min-h-[42px] px-3 rounded-xl border border-slate-300 text-sm"
+                        className="col-span-2 min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm"
                       />
                     </div>
                     <input
@@ -4203,14 +4203,14 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                       value={novelChSummary}
                       onChange={(e) => setNovelChSummary(e.target.value)}
                       placeholder="Short study summary (optional)"
-                      className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 text-sm"
+                      className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm"
                     />
                     <input
                       type="url"
                       value={novelChAudioUrl}
                       onChange={(e) => setNovelChAudioUrl(e.target.value)}
                       placeholder="Optional MP3 audio URL (https://...)"
-                      className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 text-xs"
+                      className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-xs"
                     />
                     <textarea
                       required
@@ -4218,12 +4218,12 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                       value={novelChContent}
                       onChange={(e) => setNovelChContent(e.target.value)}
                       placeholder="Chapter prose content..."
-                      className="w-full p-3 rounded-xl border border-slate-300 text-xs"
+                      className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-xs"
                     />
                     <button
                       type="submit"
                       disabled={novelBusy}
-                      className="w-full min-h-[42px] rounded-xl bg-slate-900 text-white text-xs font-semibold"
+                      className="w-full min-h-[42px] rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs font-semibold"
                     >
                       Save Chapter
                     </button>
@@ -4231,74 +4231,74 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
 
                   <form
                     onSubmit={handleSaveNovelMetadata}
-                    className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-3"
+                    className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-3"
                   >
-                    <h3 className="font-display text-base font-bold text-slate-900">
+                    <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
                       Novel Metadata & Source Notice
                     </h3>
                     <input
                       type="text"
                       value={novelTitle}
                       onChange={(e) => setNovelTitle(e.target.value)}
-                      className="w-full min-h-[40px] px-3 rounded-xl border border-slate-300 text-sm"
+                      className="w-full min-h-[40px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm"
                     />
                     <input
                       type="text"
                       value={novelAuthor}
                       onChange={(e) => setNovelAuthor(e.target.value)}
-                      className="w-full min-h-[40px] px-3 rounded-xl border border-slate-300 text-sm"
+                      className="w-full min-h-[40px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm"
                     />
                     <textarea
                       rows={2}
                       value={novelSummary}
                       onChange={(e) => setNovelSummary(e.target.value)}
                       placeholder="Official UTME overview"
-                      className="w-full p-3 rounded-xl border border-slate-300 text-xs"
+                      className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-xs"
                     />
                     <textarea
                       rows={2}
                       value={novelNotice}
                       onChange={(e) => setNovelNotice(e.target.value)}
                       placeholder="Source / copyright notice"
-                      className="w-full p-3 rounded-xl border border-slate-300 text-xs"
+                      className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-xs"
                     />
                     <button
                       type="submit"
                       disabled={novelBusy}
-                      className="w-full min-h-[40px] rounded-xl border border-slate-300 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                      className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                     >
                       Update Metadata
                     </button>
                   </form>
                 </div>
 
-                <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+                <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
                   <div className="flex items-center justify-between gap-2">
-                    <h2 className="font-display text-lg font-bold text-slate-900">
+                    <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
                       Imported Chapters ({novel?.chapters.length ?? 0})
                     </h2>
-                    <span className="text-xs font-semibold text-emerald-700">
+                    <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                       {novel?.hasAuthorizedFullText ? 'Full Text Active' : 'Guide / Overview Only'}
                     </span>
                   </div>
 
                   {!novel || novel.chapters.length === 0 ? (
-                    <p className="text-sm text-slate-500">
+                    <p className="text-sm text-slate-500 dark:text-slate-400">
                       No chapters imported yet. Use the form on the left to paste or upload an authorized copy of <em>Wounds to Wings</em>.
                     </p>
                   ) : (
-                    <div className="divide-y divide-slate-100">
+                    <div className="divide-y divide-slate-100 dark:divide-slate-800">
                       {novel.chapters.map((ch) => (
                         <div key={ch.id} className="py-4 space-y-2">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div>
-                              <div className="text-xs text-slate-500">
+                              <div className="text-xs text-slate-500 dark:text-slate-400">
                                 Chapter {ch.chapterNumber} ·{' '}
                                 <span
                                   className={
                                     ch.verificationStatus === 'verified'
-                                      ? 'text-emerald-700 font-semibold'
-                                      : 'text-amber-700 font-semibold'
+                                      ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
+                                      : 'text-amber-700 dark:text-amber-400 font-semibold'
                                   }
                                 >
                                   {ch.verificationStatus === 'verified'
@@ -4306,7 +4306,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                                     : 'Needs Review'}
                                 </span>
                               </div>
-                              <div className="font-bold text-sm text-slate-900">{ch.title}</div>
+                              <div className="font-bold text-sm text-slate-900 dark:text-slate-100">{ch.title}</div>
                             </div>
                             <div className="flex flex-wrap items-center gap-1.5">
                               <button
@@ -4314,7 +4314,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                                 onClick={() =>
                                   handleToggleChapterVerification(ch.id, ch.verificationStatus)
                                 }
-                                className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                               >
                                 {ch.verificationStatus === 'verified'
                                   ? 'Mark Unreviewed'
@@ -4333,18 +4333,18 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                                 type="button"
                                 onClick={() => handleDeleteNovelChapter(ch.id)}
                                 aria-label="Delete chapter"
-                                className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg"
+                                className="p-1.5 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 rounded-lg"
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>
                             </div>
                           </div>
                           {ch.summary && (
-                            <p className="text-xs text-slate-600 bg-slate-50 rounded-lg p-2.5">
+                            <p className="text-xs text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/60 rounded-lg p-2.5">
                               {ch.summary}
                             </p>
                           )}
-                          <p className="text-xs text-slate-500 line-clamp-2">{ch.content}</p>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2">{ch.content}</p>
                         </div>
                       ))}
                     </div>
@@ -4358,51 +4358,51 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
           {tab === 'health' && (
             <div className="space-y-6">
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="bg-white border border-slate-200 rounded-2xl p-5">
-                  <div className="text-xs text-slate-500 flex items-center gap-1.5">
-                    <HardDrive className="w-4 h-4 text-emerald-600" />
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5">
+                  <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                    <HardDrive className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                     <span>Storage Mode & DB Size</span>
                   </div>
-                  <div className="font-display text-xl font-bold text-slate-900 mt-1 tabular-nums">
+                  <div className="font-display text-xl font-bold text-slate-900 dark:text-slate-100 mt-1 tabular-nums">
                     {systemHealth?.storageMode === 'supabase' ? 'Supabase' : 'Local JSON'} ·{' '}
                     {systemHealth
                       ? `${(systemHealth.dbFileSizeBytes / (1024 * 1024)).toFixed(2)} MB`
                       : '—'}
                   </div>
                 </div>
-                <div className="bg-white border border-slate-200 rounded-2xl p-5">
-                  <div className="text-xs text-slate-500">Last Auto / Manual Backup</div>
-                  <div className="font-display text-sm font-bold text-slate-900 mt-1.5">
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">Last Auto / Manual Backup</div>
+                  <div className="font-display text-sm font-bold text-slate-900 dark:text-slate-100 mt-1.5">
                     {systemHealth?.lastBackupAt
                       ? new Date(systemHealth.lastBackupAt).toLocaleString()
                       : 'Not recorded yet'}
                   </div>
                 </div>
-                <div className="bg-white border border-slate-200 rounded-2xl p-5">
-                  <div className="text-xs text-slate-500">Pending Content Reviews</div>
-                  <div className="font-display text-xl font-bold text-amber-700 mt-1 tabular-nums">
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">Pending Content Reviews</div>
+                  <div className="font-display text-xl font-bold text-amber-700 dark:text-amber-400 mt-1 tabular-nums">
                     {systemHealth
                       ? `${systemHealth.pendingQuestionsCount} Qs · ${systemHealth.pendingAssignmentsCount} Assign.`
                       : '—'}
                   </div>
                 </div>
-                <div className="bg-white border border-slate-200 rounded-2xl p-5">
-                  <div className="text-xs text-slate-500">Subject Change Requests</div>
-                  <div className="font-display text-xl font-bold text-slate-900 mt-1 tabular-nums">
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">Subject Change Requests</div>
+                  <div className="font-display text-xl font-bold text-slate-900 dark:text-slate-100 mt-1 tabular-nums">
                     {systemHealth?.pendingSubjectRequestsCount ?? 0}
                   </div>
                 </div>
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+                <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
                   <div className="flex items-center gap-2">
-                    <HardDrive className="w-5 h-5 text-emerald-600" />
-                    <h2 className="font-display text-lg font-bold text-slate-900">
+                    <HardDrive className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                    <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
                       Backup & Portable Restore
                     </h2>
                   </div>
-                  <p className="text-xs text-slate-600 leading-relaxed">
+                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                     Automatic backups run every 6 hours into the server backup folder. Export a full portable JSON snapshot anytime or restore an earlier backup safely.
                   </p>
                   <div className="flex flex-wrap gap-2">
@@ -4410,7 +4410,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                       type="button"
                       disabled={backupBusy}
                       onClick={handleCreateSnapshotNow}
-                      className="flex-1 min-h-[42px] px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold flex items-center justify-center gap-1.5"
+                      className="flex-1 min-h-[42px] px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-50 text-white text-xs font-semibold flex items-center justify-center gap-1.5"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
                       <span>Create Snapshot Now</span>
@@ -4426,9 +4426,9 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                     </button>
                   </div>
 
-                  <div className="border-t border-slate-200 pt-4 space-y-3">
-                    <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
-                      <Upload className="w-4 h-4 text-amber-600" />
+                  <div className="border-t border-slate-200 dark:border-slate-800 pt-4 space-y-3">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-slate-100">
+                      <Upload className="w-4 h-4 text-amber-600 dark:text-amber-400" />
                       <span>Restore From Backup JSON</span>
                     </div>
                     <input
@@ -4446,10 +4446,10 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                         };
                         reader.readAsText(file);
                       }}
-                      className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-slate-800"
+                      className="block w-full text-xs text-slate-600 dark:text-slate-400 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 dark:file:bg-slate-800 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-slate-800 dark:file:text-slate-200 hover:file:bg-slate-200 dark:hover:file:bg-slate-700"
                     />
                     {restoreJsonText && (
-                      <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-2 text-xs text-amber-950">
+                      <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 p-3 space-y-2 text-xs text-amber-950 dark:text-amber-200">
                         <p className="font-semibold">
                           Loaded {(restoreJsonText.length / 1024).toFixed(1)} KB backup snapshot.
                           Restoring overwrites current database state.
@@ -4458,7 +4458,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                           <button
                             type="button"
                             onClick={() => setConfirmRestoreArmed(true)}
-                            className="px-3 py-1.5 rounded-lg bg-amber-600 text-white font-semibold"
+                            className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold"
                           >
                             Arm Restore
                           </button>
@@ -4468,14 +4468,14 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                               type="button"
                               disabled={backupBusy}
                               onClick={handleRestoreFromJson}
-                              className="px-3 py-1.5 rounded-lg bg-red-600 text-white font-semibold"
+                              className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white font-semibold"
                             >
                               {backupBusy ? 'Restoring...' : 'Confirm Overwrite & Restore'}
                             </button>
                             <button
                               type="button"
                               onClick={() => setConfirmRestoreArmed(false)}
-                              className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold text-slate-700"
+                              className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-semibold text-slate-700 dark:text-slate-300"
                             >
                               Cancel
                             </button>
@@ -4487,24 +4487,24 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                 </div>
 
                 <div className="lg:col-span-7 space-y-6">
-                  <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-3">
+                  <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-3">
                     <div className="flex items-center gap-2">
-                      <Activity className="w-5 h-5 text-emerald-600" />
-                      <h2 className="font-display text-lg font-bold text-slate-900">
+                      <Activity className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                      <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
                         Automated Scheduler Runs (Zero-Idle)
                       </h2>
                     </div>
                     {!systemHealth || systemHealth.schedulerRuns.length === 0 ? (
-                      <p className="text-xs text-slate-500">No background scheduler runs logged yet.</p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">No background scheduler runs logged yet.</p>
                     ) : (
-                      <div className="divide-y divide-slate-100 max-h-64 overflow-y-auto text-xs">
+                      <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-64 overflow-y-auto text-xs">
                         {systemHealth.schedulerRuns.map((run) => (
                           <div key={run.id} className="py-2.5 flex items-start justify-between gap-3">
                             <div>
-                              <span className="font-bold text-slate-900">{run.taskName}</span>
-                              <span className="text-slate-600"> — {run.message}</span>
+                              <span className="font-bold text-slate-900 dark:text-slate-100">{run.taskName}</span>
+                              <span className="text-slate-600 dark:text-slate-400"> — {run.message}</span>
                             </div>
-                            <span className="font-mono text-[11px] text-slate-500 shrink-0">
+                            <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
                               {new Date(run.ranAt).toLocaleString()}
                             </span>
                           </div>
@@ -4513,28 +4513,28 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                     )}
                   </section>
 
-                  <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-3">
+                  <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-3">
                     <div className="flex items-center gap-2">
-                      <AlertTriangle className="w-5 h-5 text-amber-600" />
-                      <h2 className="font-display text-lg font-bold text-slate-900">
+                      <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400" />
+                      <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
                         Recent Server Errors ({systemHealth?.recentErrors.length ?? 0})
                       </h2>
                     </div>
                     {!systemHealth || systemHealth.recentErrors.length === 0 ? (
-                      <p className="text-xs text-emerald-700 font-medium">
+                      <p className="text-xs text-emerald-700 dark:text-emerald-400 font-medium">
                         No recent unhandled server errors recorded.
                       </p>
                     ) : (
-                      <div className="divide-y divide-slate-100 max-h-56 overflow-y-auto text-xs">
+                      <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-56 overflow-y-auto text-xs">
                         {systemHealth.recentErrors.map((err) => (
                           <div key={err.id} className="py-2.5 space-y-0.5">
-                            <div className="flex items-center justify-between text-rose-800 font-semibold">
+                            <div className="flex items-center justify-between text-rose-800 dark:text-rose-400 font-semibold">
                               <span>{err.context}</span>
                               <span className="font-mono text-[11px]">
                                 {new Date(err.occurredAt).toLocaleString()}
                               </span>
                             </div>
-                            <p className="text-slate-700">{err.message}</p>
+                            <p className="text-slate-700 dark:text-slate-300">{err.message}</p>
                           </div>
                         ))}
                       </div>

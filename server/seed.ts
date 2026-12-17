@@ -4,6 +4,7 @@ import path from 'node:path';
 import type {
   AppReleaseRecord,
   LessonConceptCheck,
+  LessonVideoEmbed,
   MistakeNotebookItem,
   MockClosingPolicy,
   MockQuestionSourceLabel,
@@ -21,6 +22,7 @@ import {
   getAdditionalClassicQuizzes,
   upgradeMockQuestionExplanation,
 } from './syllabus-lessons.ts';
+import { attachLessonVideoEmbeds } from './lesson-videos.ts';
 import {
   createWoundsToWingsPrescribedNovel,
   getWoundsToWingsMockQuestions,
@@ -119,6 +121,7 @@ export interface StoredLesson {
   summary: string;
   content: string;
   conceptChecks?: LessonConceptCheck[];
+  videoEmbed?: LessonVideoEmbed;
   materialTitle?: string;
   materialUrl?: string;
   durationMinutes: number;
@@ -229,7 +232,13 @@ export interface StoredMessage {
   authorRole: 'student' | 'admin';
   content: string;
   isPinned: boolean;
-  messageType?: 'chat' | 'system' | 'sunday_bible';
+  messageType?: 'chat' | 'system' | 'sunday_bible' | 'ai_tutor' | 'brainstorm_results';
+  attachmentType?: 'image';
+  attachmentDataUrl?: string;
+  replyToId?: string;
+  replyToAuthor?: string;
+  replyToExcerpt?: string;
+  mentions?: string[];
   dedupeKey?: string;
   createdAt: string;
 }
@@ -1397,12 +1406,14 @@ export function createInitialDatabaseState(): DatabaseState {
   const initialSyllabus = getInitialSyllabusTopics();
   const initialMockQuestions = getInitialMockQuestions(initialSyllabus);
   const subjectNameById = new Map(subjects.map((s) => [s.id, s.name]));
-  const completeLessons = buildCompleteSyllabusLessons(
-    initialSyllabus,
-    lessons,
-    initialMockQuestions,
-    now,
-    subjectNameById,
+  const completeLessons = attachLessonVideoEmbeds(
+    buildCompleteSyllabusLessons(
+      initialSyllabus,
+      lessons,
+      initialMockQuestions,
+      now,
+      subjectNameById,
+    ),
   );
 
   const todayKey = now.slice(0, 10);

@@ -199,12 +199,12 @@ export function MockExamSection() {
   }
 
   if (loading) {
-    return <div className="bg-white border border-slate-200 rounded-2xl p-6 h-80 animate-pulse" />;
+    return <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 h-80 animate-pulse" />;
   }
 
   if (!status) {
     return (
-      <div className="bg-white border border-red-200 rounded-2xl p-6 text-sm text-red-700">
+      <div className="bg-white dark:bg-slate-900 border border-red-200 dark:border-red-900/60 rounded-2xl p-6 text-sm text-red-700 dark:text-red-300">
         {error ?? 'Weekly Mock Exam unavailable.'}
       </div>
     );
@@ -257,9 +257,9 @@ export function MockExamSection() {
         </div>
 
         {(saveWarning || pendingSubmitOffline) && (
-          <div className="bg-amber-50 border border-amber-300 text-amber-950 rounded-xl px-4 py-3 text-xs sm:text-sm flex flex-wrap items-center justify-between gap-3">
+          <div className="bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 text-amber-950 dark:text-amber-200 rounded-xl px-4 py-3 text-xs sm:text-sm flex flex-wrap items-center justify-between gap-3">
             <span className="flex items-center gap-2">
-              <CloudOff className="w-4 h-4 text-amber-700 shrink-0" />
+              <CloudOff className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
               <span>
                 {saveWarning ??
                   'Submission pending connection — your saved answers are intact on this device.'}
@@ -278,7 +278,7 @@ export function MockExamSection() {
         )}
 
         {error && (
-          <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-sm text-red-800 flex flex-wrap items-center justify-between gap-2">
+          <div className="bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 rounded-xl px-4 py-3 text-sm text-red-800 dark:text-red-200 flex flex-wrap items-center justify-between gap-2">
             <span>{error}</span>
             <button
               type="button"
@@ -292,12 +292,12 @@ export function MockExamSection() {
         )}
 
         {confirmSubmitOpen && (
-          <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-1">
-              <div className="font-display text-sm font-bold text-amber-950">
+              <div className="font-display text-sm font-bold text-amber-950 dark:text-amber-200">
                 Unanswered Questions Remaining ({questions.length - answeredCount} unanswered)
               </div>
-              <p className="text-xs text-amber-900">
+              <p className="text-xs text-amber-900 dark:text-amber-300">
                 You have answered {answeredCount} of {questions.length} questions. Unanswered items
                 receive 0 marks (no negative marking). Submitting locks this week’s single attempt.
               </p>
@@ -306,7 +306,7 @@ export function MockExamSection() {
               <button
                 type="button"
                 onClick={() => setConfirmSubmitOpen(false)}
-                className="min-h-[40px] px-3.5 rounded-xl border border-amber-300 bg-white text-xs font-semibold text-slate-800 whitespace-nowrap"
+                className="min-h-[40px] px-3.5 rounded-xl border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-100 whitespace-nowrap"
               >
                 Return to Exam
               </button>
@@ -314,7 +314,7 @@ export function MockExamSection() {
                 type="button"
                 disabled={submitting}
                 onClick={() => handleSubmitMock(false)}
-                className="min-h-[40px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold whitespace-nowrap"
+                className="min-h-[40px] px-4 rounded-xl bg-slate-900 dark:bg-emerald-600 hover:bg-slate-800 dark:hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap"
               >
                 Confirm & Submit
               </button>
@@ -324,15 +324,15 @@ export function MockExamSection() {
 
         {activeQ ? (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <div className="lg:col-span-8 bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-5">
-              <div className="flex items-center justify-between text-xs text-slate-500">
-                <span className="font-semibold text-emerald-700">{activeQ.subjectName}</span>
+            <div className="lg:col-span-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-5">
+              <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                <span className="font-semibold text-emerald-700 dark:text-emerald-400">{activeQ.subjectName}</span>
                 <span className="tabular-nums">
                   Question {safeIdx + 1} of {questions.length}
                 </span>
               </div>
 
-              <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 leading-relaxed">
+              <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 leading-relaxed">
                 {activeQ.questionText}
               </h2>
 
@@ -346,8 +346,8 @@ export function MockExamSection() {
                       onClick={() => handlePickAnswer(activeQ.id, idx)}
                       className={`w-full min-h-[48px] px-4 py-3 rounded-xl border text-left text-sm flex items-start gap-3 transition-colors ${
                         chosen
-                          ? 'border-emerald-600 bg-emerald-50 text-emerald-950 font-semibold'
-                          : 'border-slate-200 hover:bg-slate-50 text-slate-800'
+                          ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-950 dark:text-emerald-100 font-semibold'
+                          : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/70 text-slate-800 dark:text-slate-200'
                       }`}
                     >
                       <span className="font-mono font-bold text-xs mt-0.5">
@@ -359,12 +359,12 @@ export function MockExamSection() {
                 })}
               </div>
 
-              <div className="flex items-center justify-between pt-3 border-t border-slate-100">
+              <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
                   disabled={safeIdx === 0}
                   onClick={() => setCurrentIdx(Math.max(0, safeIdx - 1))}
-                  className="min-h-[44px] px-4 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 disabled:opacity-40"
+                  className="min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-40"
                 >
                   Previous
                 </button>
@@ -372,20 +372,20 @@ export function MockExamSection() {
                   type="button"
                   disabled={safeIdx >= questions.length - 1}
                   onClick={() => setCurrentIdx(Math.min(questions.length - 1, safeIdx + 1))}
-                  className="min-h-[44px] px-4 rounded-xl bg-slate-900 text-white text-sm font-semibold disabled:opacity-40"
+                  className="min-h-[44px] px-4 rounded-xl bg-slate-900 dark:bg-emerald-600 text-white text-sm font-semibold disabled:opacity-40"
                 >
                   Next Question
                 </button>
               </div>
             </div>
 
-            <div className="lg:col-span-4 bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+            <div className="lg:col-span-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-4">
               <div className="flex items-center justify-between">
-                <h3 className="font-display text-sm font-bold text-slate-900">Question Palette</h3>
+                <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">Question Palette</h3>
                 <button
                   type="button"
                   onClick={() => setOnlyUnanswered((v) => !v)}
-                  className="text-xs font-semibold text-emerald-700 hover:text-emerald-800"
+                  className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300"
                 >
                   {onlyUnanswered ? 'Show All' : 'Filter Unanswered'}
                 </button>
@@ -403,10 +403,10 @@ export function MockExamSection() {
                       onClick={() => setCurrentIdx(idx)}
                       className={`min-h-[40px] rounded-lg font-mono text-xs font-bold tabular-nums border transition-colors ${
                         isCurrent
-                          ? 'bg-slate-900 text-white border-slate-900'
+                          ? 'bg-slate-900 dark:bg-emerald-600 text-white border-slate-900 dark:border-emerald-600'
                           : isAnswered
-                            ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800'
+                            : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
                       }`}
                     >
                       {idx + 1}
@@ -417,7 +417,7 @@ export function MockExamSection() {
             </div>
           </div>
         ) : (
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 text-sm text-slate-700">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 text-sm text-slate-700 dark:text-slate-200">
             All questions have been answered! Click <strong>Submit Exam</strong> above to record
             your score.
           </div>
@@ -429,32 +429,32 @@ export function MockExamSection() {
   return (
     <div className="space-y-6">
       {/* Status & Exam Launch Card */}
-      <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1">
-            <div className="text-xs font-medium text-emerald-700">
+            <div className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
               Weekly JAMB Simulation · Saturdays 8:00 AM – 6:00 PM WAT
             </div>
-            <h1 className="font-display text-xl sm:text-2xl font-bold text-slate-900">
+            <h1 className="font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100">
               Weekly Mock Examination ({status.examDateLabel})
             </h1>
-            <p className="text-sm text-slate-600">
+            <p className="text-sm text-slate-600 dark:text-slate-300">
               Shared question set for your 4-subject group:{' '}
-              <strong className="text-slate-900">{status.subjectNames.join(' · ')}</strong>
+              <strong className="text-slate-900 dark:text-slate-100">{status.subjectNames.join(' · ')}</strong>
             </p>
           </div>
 
-          <div className="text-xs text-slate-600 tabular-nums bg-slate-50 border border-slate-200 rounded-xl px-4 py-3">
+          <div className="text-xs text-slate-600 dark:text-slate-300 tabular-nums bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-3">
             {status.questionCount}
             {status.expectedTotalQuestions ? ` / ${status.expectedTotalQuestions}` : ''} Questions ·{' '}
             {status.durationMinutes} Minutes · Scored Over 400
           </div>
         </div>
 
-        <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-800 space-y-2">
+        <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-sm text-slate-800 dark:text-slate-200 space-y-2">
           <div>{status.windowMessage}</div>
           {status.subjectCounts && status.subjectCounts.length > 0 && (
-            <div className="text-xs text-slate-600 tabular-nums">
+            <div className="text-xs text-slate-600 dark:text-slate-400 tabular-nums">
               Paper Blueprint (60 English + 40 × 3):{' '}
               {status.subjectCounts
                 .map((sc) => `${sc.subjectName} (${sc.count}/${sc.target})`)
@@ -464,26 +464,26 @@ export function MockExamSection() {
         </div>
 
         {error && (
-          <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-sm text-red-800">
+          <div className="bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 rounded-xl px-4 py-3 text-sm text-red-800 dark:text-red-200">
             {error}
           </div>
         )}
 
         {status.completedAttempt ? (
-          <div className="border border-emerald-200 bg-emerald-50/50 rounded-2xl p-5 space-y-4">
+          <div className="border border-emerald-200 dark:border-emerald-800/80 bg-emerald-50/50 dark:bg-emerald-950/40 rounded-2xl p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex items-center gap-2.5">
-                <Award className="w-6 h-6 text-emerald-700" />
+                <Award className="w-6 h-6 text-emerald-700 dark:text-emerald-400" />
                 <div>
-                  <div className="text-xs text-emerald-800 font-medium">
+                  <div className="text-xs text-emerald-800 dark:text-emerald-300 font-medium">
                     Mock Exam Submitted · {new Date(status.completedAttempt.submittedAt).toLocaleString()}
                   </div>
-                  <div className="font-display text-2xl font-bold text-slate-900 tabular-nums">
+                  <div className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100 tabular-nums">
                     Score: {status.completedAttempt.scoreOver400} / 400
                   </div>
                 </div>
               </div>
-              <div className="text-xs text-slate-600 tabular-nums">
+              <div className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
                 Raw Accuracy: {status.completedAttempt.rawCorrect}/
                 {status.completedAttempt.totalQuestions}
               </div>
@@ -493,15 +493,15 @@ export function MockExamSection() {
               {status.completedAttempt.subjectBreakdown.map((sb) => (
                 <div
                   key={sb.subjectId}
-                  className="bg-white border border-slate-200 rounded-xl p-3.5 space-y-1"
+                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-3.5 space-y-1"
                 >
-                  <div className="text-xs font-medium text-slate-600 truncate">
+                  <div className="text-xs font-medium text-slate-600 dark:text-slate-400 truncate">
                     {sb.subjectName}
                   </div>
-                  <div className="font-display text-xl font-bold text-slate-900 tabular-nums">
+                  <div className="font-display text-xl font-bold text-slate-900 dark:text-slate-100 tabular-nums">
                     {sb.scoreOver100} / 100
                   </div>
-                  <div className="text-xs text-slate-500 tabular-nums">
+                  <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                     {sb.correct} of {sb.total} correct
                   </div>
                 </div>
@@ -509,15 +509,15 @@ export function MockExamSection() {
             </div>
 
             {status.scoringNotice && (
-              <p className="text-xs text-slate-600 leading-relaxed">{status.scoringNotice}</p>
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">{status.scoringNotice}</p>
             )}
 
             {status.resultsReleased && status.reviewQuestions && status.reviewQuestions.length > 0 ? (
-              <div className="pt-2 border-t border-emerald-200 space-y-3">
+              <div className="pt-2 border-t border-emerald-200 dark:border-emerald-800/80 space-y-3">
                 <button
                   type="button"
                   onClick={() => setShowReview((v) => !v)}
-                  className="min-h-[40px] px-4 rounded-xl bg-white border border-slate-300 text-xs font-semibold text-slate-900 hover:bg-slate-50"
+                  className="min-h-[40px] px-4 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-700"
                 >
                   {showReview
                     ? 'Hide Answer Keys & Explanations'
@@ -531,15 +531,15 @@ export function MockExamSection() {
                       return (
                         <div
                           key={rq.id}
-                          className="bg-white border border-slate-200 rounded-xl p-4 space-y-2 text-xs"
+                          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-4 space-y-2 text-xs"
                         >
-                          <div className="flex items-center justify-between gap-2 text-slate-500">
-                            <span className="font-semibold text-slate-700">
+                          <div className="flex items-center justify-between gap-2 text-slate-500 dark:text-slate-400">
+                            <span className="font-semibold text-slate-700 dark:text-slate-200">
                               Q{idx + 1} · {rq.subjectName}
                             </span>
                             <span
                               className={`font-semibold ${
-                                isCorrect ? 'text-emerald-700' : 'text-red-700'
+                                isCorrect ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-red-400'
                               }`}
                             >
                               {rq.selectedIndex === null
@@ -549,8 +549,8 @@ export function MockExamSection() {
                                   : 'Incorrect'}
                             </span>
                           </div>
-                          <div className="text-sm font-medium text-slate-900">{rq.questionText}</div>
-                          <div className="text-slate-700">
+                          <div className="text-sm font-medium text-slate-900 dark:text-slate-100">{rq.questionText}</div>
+                          <div className="text-slate-700 dark:text-slate-300">
                             Your Choice:{' '}
                             <strong>
                               {rq.selectedIndex !== null
@@ -558,7 +558,7 @@ export function MockExamSection() {
                                 : 'None'}
                             </strong>{' '}
                             · Verified Key:{' '}
-                            <strong className="text-emerald-700">
+                            <strong className="text-emerald-700 dark:text-emerald-400">
                               {String.fromCharCode(65 + rq.correctIndex)}. {rq.options[rq.correctIndex]}
                             </strong>
                           </div>
@@ -579,8 +579,8 @@ export function MockExamSection() {
                 )}
               </div>
             ) : (
-              <div className="pt-2 border-t border-emerald-200 text-xs text-slate-600 flex items-center gap-1.5">
-                <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+              <div className="pt-2 border-t border-emerald-200 dark:border-emerald-800/80 text-xs text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+                <Lock className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
                 <span>
                   Detailed answer keys and explanations unlock after results are released (Saturday
                   6:00 PM WAT or administrator publication).
@@ -604,7 +604,7 @@ export function MockExamSection() {
               </span>
             </button>
           ) : (
-            <div className="flex items-center gap-2 text-sm text-amber-800">
+            <div className="flex items-center gap-2 text-sm text-amber-800 dark:text-amber-300">
               <Lock className="w-4 h-4 shrink-0" />
               <span>
                 Your combination’s mock paper is waiting for administrator approval before opening.
@@ -615,21 +615,21 @@ export function MockExamSection() {
       </section>
 
       {/* Saturday 6:00 PM Published Leaderboard */}
-      <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-5">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Trophy className="w-5 h-5 text-amber-600" />
+            <Trophy className="w-5 h-5 text-amber-600 dark:text-amber-400" />
             <div>
-              <h2 className="font-display text-lg font-bold text-slate-900">
+              <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
                 Saturday Mock Exam Leaderboard
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 Published Saturdays at 6:00 PM WAT · Ranked by UTME score out of 400
               </p>
             </div>
           </div>
           {leaderboard?.myPosition && (
-            <div className="text-xs font-semibold text-emerald-700 tabular-nums">
+            <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
               Your Position: #{leaderboard.myPosition.rank} · {leaderboard.myPosition.scoreOver400}
               /400
             </div>
@@ -637,34 +637,34 @@ export function MockExamSection() {
         </div>
 
         {!leaderboard?.isPublished ? (
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-slate-600 dark:text-slate-300">
             This week’s official leaderboard is not yet published. Results are released every
             Saturday at 6:00 PM WAT once the examination window closes.
           </p>
         ) : leaderboard.entries.length === 0 ? (
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-slate-600 dark:text-slate-300">
             Leaderboard is published, with zero completed submissions recorded for this week.
           </p>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <div className="lg:col-span-7 divide-y divide-slate-100">
+            <div className="lg:col-span-7 divide-y divide-slate-100 dark:divide-slate-800">
               {leaderboard.entries.map((entry) => (
                 <div
                   key={entry.studentId}
                   className="py-3 flex items-center justify-between gap-4"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <span className="font-mono text-sm font-bold text-slate-900 tabular-nums w-8">
+                    <span className="font-mono text-sm font-bold text-slate-900 dark:text-slate-100 tabular-nums w-8">
                       #{entry.rank}
                     </span>
                     <div className="min-w-0">
-                      <div className="text-sm font-semibold text-slate-900 truncate flex items-center gap-1.5">
+                      <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate flex items-center gap-1.5">
                         <span>{entry.studentName}</span>
-                        {entry.rank === 1 && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />}
+                        {entry.rank === 1 && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />}
                       </div>
-                      <div className="text-xs text-slate-500 truncate">{entry.combinationLabel}</div>
-                      {entry.subjectScores && entry.subjectScores.length > 0 && (
-                        <div className="text-[11px] text-slate-600 font-mono tabular-nums truncate">
+                      <div className="text-xs text-slate-500 dark:text-slate-400 truncate">{entry.combinationLabel}</div>
+                      {entry.subjectScores && (
+                        <div className="text-[11px] text-slate-600 dark:text-slate-400 font-mono tabular-nums truncate">
                           {entry.subjectScores
                             .map((s) => `${s.subjectName.split(' ')[0]} ${s.scoreOver100}`)
                             .join(' · ')}
@@ -672,7 +672,7 @@ export function MockExamSection() {
                       )}
                     </div>
                   </div>
-                  <div className="font-mono text-sm font-bold text-emerald-700 tabular-nums shrink-0">
+                  <div className="font-mono text-sm font-bold text-emerald-700 dark:text-emerald-400 tabular-nums shrink-0">
                     {entry.scoreOver400} / 400
                   </div>
                 </div>

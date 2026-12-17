@@ -17,6 +17,7 @@ import {
   Bot,
   CalendarRange,
   ClipboardCheck,
+  Flame,
   HardDrive,
   Home,
   Layers,
@@ -24,8 +25,10 @@ import {
   LogOut,
   Menu,
   MessageSquare,
+  Moon,
   Newspaper,
   ShieldCheck,
+  Sun,
   Users,
   X,
 } from 'lucide-react';
@@ -66,6 +69,7 @@ import {
   hasSeenFirstLaunchNotificationPrompt,
   markFirstLaunchNotificationPromptSeen,
   requestAppNotificationPermission,
+  showAppLocalNotification,
   syncBackgroundNotificationConfig,
   syncSundayReminderSchedule,
 } from './lib/notifications';
@@ -195,9 +199,9 @@ interface NavItemConfig {
 
 function WorkspaceLoader() {
   return (
-    <div className="bg-white border border-slate-200 rounded-2xl p-8 animate-pulse space-y-4">
-      <div className="h-6 w-48 bg-slate-200 rounded-lg" />
-      <div className="h-28 bg-slate-100 rounded-xl" />
+    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 animate-pulse space-y-4">
+      <div className="h-6 w-48 bg-slate-200 dark:bg-slate-800 rounded-lg" />
+      <div className="h-28 bg-slate-100 dark:bg-slate-800/70 rounded-xl" />
     </div>
   );
 }
@@ -243,8 +247,46 @@ export default function App() {
   }>({ subjectId: null, lessonId: null });
   const [availableUpdate, setAvailableUpdate] = useState<AvailableAppUpdateState | null>(null);
   const [showNotificationPrompt, setShowNotificationPrompt] = useState(false);
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    if (typeof window === 'undefined') return 'light';
+    return window.localStorage.getItem('liftoff_theme') === 'dark' ? 'dark' : 'light';
+  });
+  const [streakInfo, setStreakInfo] = useState<{ days: number; active: boolean; studiedToday: boolean }>({
+    days: 0,
+    active: false,
+    studiedToday: false,
+  });
+  const [targetCommunityChannelId, setTargetCommunityChannelId] = useState<string | null>(null);
+  const [groupToast, setGroupToast] = useState<{
+    id: string;
+    channelId: string;
+    channelName: string;
+    authorName: string;
+    preview: string;
+  } | null>(null);
+  const activeCommunityChannelRef = useRef<string | null>(null);
+  const bgFeedSinceRef = useRef<string>(new Date().toISOString());
+  const seenGroupToastIdsRef = useRef<Set<string>>(new Set());
   const lastUpdateCheckRef = useRef(0);
   const pendingPreAuthNotifOptInRef = useRef(false);
+
+  useEffect(() => {
+    const isDark = theme === 'dark';
+    document.documentElement.classList.toggle('dark', isDark);
+    try {
+      window.localStorage.setItem('liftoff_theme', theme);
+    } catch {
+      // Ignore private browsing quota
+    }
+    if (Capacitor.isNativePlatform()) {
+      void StatusBar.setStyle({ style: isDark ? Style.Light : Style.Dark }).catch(() => undefined);
+      void StatusBar.setBackgroundColor({ color: isDark ? '#0F172A' : '#FFFFFF' }).catch(() => undefined);
+    }
+  }, [theme]);
+
+  function toggleTheme() {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  }
 
   function updateUserState(next: UserProfile | null) {
     setUser(next);
@@ -314,7 +356,7 @@ export default function App() {
       void syncBackgroundNotificationConfig({ baseUrl, token: activeToken, enabled });
     }
     try {
-      const [catalog, sundayRes, notifRes] = await Promise.all([
+      const [catalog, sundayRes, notifRes, readingRes] = await Promise.all([
         cachedApiRequest<{ subjects: Subject[] }>('/api/subjects/catalog', { ttlMs: 120_000 }),
         cachedApiRequest<{ isSunday: boolean; passage: BiblePassage | null }>(
           '/api/sunday/passage',
@@ -324,6 +366,12 @@ export default function App() {
           '/api/notifications',
           { ttlMs: 25_000 },
         ),
+        currentUser.role === 'student'
+          ? cachedApiRequest<{
+              stats?: { streakDays: number; todaySeconds: number };
+              activeSession?: unknown;
+            }>('/api/student/reading', { ttlMs: 20_000 }).catch(() => null)
+          : Promise.resolve(null),
       ]);
       setSubjects(catalog.subjects);
       setIsSunday(sundayRes.isSunday);
@@ -331,6 +379,16 @@ export default function App() {
         void saveCachedSundayPassage(sundayRes.passage);
       }
       setUnreadNotifications(notifRes.unreadCount);
+      if (readingRes?.stats) {
+        const days = readingRes.stats.streakDays ?? 0;
+        const studiedToday =
+          (readingRes.stats.todaySeconds ?? 0) > 0 || Boolean(readingRes.activeSession);
+        setStreakInfo({
+          days: studiedToday && days === 0 ? 1 : days,
+          active: days > 0 || studiedToday,
+          studiedToday,
+        });
+      }
       if (Array.isArray(notifRes.notifications) && notifRes.notifications.length > 0) {
         void dispatchUnreadNotificationsToDevice(
           notifRes.notifications,
@@ -347,8 +405,6 @@ export default function App() {
 
     if (Capacitor.isNativePlatform()) {
       void StatusBar.setOverlaysWebView({ overlay: false }).catch(() => undefined);
-      void StatusBar.setStyle({ style: Style.Dark }).catch(() => undefined);
-      void StatusBar.setBackgroundColor({ color: '#FFFFFF' }).catch(() => undefined);
     }
 
     const splashSafetyTimer = Capacitor.isNativePlatform()
@@ -544,13 +600,132 @@ export default function App() {
         .catch(() => undefined);
     }
 
+    const onReadingUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ streakDays?: number; todaySeconds?: number; hasActiveSession?: boolean }>).detail;
+      if (detail) {
+        const studiedToday = (detail.todaySeconds ?? 0) > 0 || Boolean(detail.hasActiveSession);
+        const rawDays = detail.streakDays ?? 0;
+        setStreakInfo({
+          days: studiedToday && rawDays === 0 ? 1 : rawDays,
+          active: rawDays > 0 || studiedToday,
+          studiedToday,
+        });
+      } else {
+        invalidateApiCache('/api/student/reading');
+        void refreshStudentContext();
+      }
+    };
+    window.addEventListener('liftoff:reading-updated', onReadingUpdated);
+
     return () => {
       window.removeEventListener('online', onOnline);
+      window.removeEventListener('liftoff:reading-updated', onReadingUpdated);
       if (removeNetworkListener) {
         void removeNetworkListener();
       }
     };
   }, [user?.id, user?.selectedSubjectIds.join(','), user?.accessExpired]);
+
+  useEffect(() => {
+    if (!user || isUserAccessExpired(user)) return;
+    const notificationsEnabled = Boolean(user.notificationsEnabled);
+    bgFeedSinceRef.current = new Date().toISOString();
+    let cancelled = false;
+
+    async function pollGroupActivity() {
+      if (cancelled) return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      try {
+        const res = await apiRequest<{
+          serverNow?: string;
+          unreadNotifications?: Array<{
+            id: string;
+            type: string;
+            title: string;
+            body: string;
+          }>;
+          recentGroupMessages?: Array<{
+            id: string;
+            channelId: string;
+            channelName: string;
+            authorName: string;
+            messageType?: string;
+            content: string;
+            hasAttachment?: boolean;
+            createdAt: string;
+          }>;
+        }>(`/api/notifications/background-feed?since=${encodeURIComponent(bgFeedSinceRef.current)}`, {
+          timeoutMs: 8_000,
+        });
+        if (cancelled) return;
+        if (res.serverNow) {
+          bgFeedSinceRef.current = res.serverNow;
+        }
+        const incoming = res.recentGroupMessages ?? [];
+        const freshMessages = incoming.filter((m) => {
+          if (seenGroupToastIdsRef.current.has(m.id)) return false;
+          if (activeTab === 'community' && activeCommunityChannelRef.current === m.channelId) {
+            seenGroupToastIdsRef.current.add(m.id);
+            return false;
+          }
+          return true;
+        });
+
+        if (freshMessages.length > 0) {
+          const latest = freshMessages[freshMessages.length - 1];
+          for (const msg of freshMessages) {
+            seenGroupToastIdsRef.current.add(msg.id);
+          }
+          if (seenGroupToastIdsRef.current.size > 150) {
+            seenGroupToastIdsRef.current = new Set(Array.from(seenGroupToastIdsRef.current).slice(-80));
+          }
+          const preview = latest.content.trim()
+            ? latest.content.trim()
+            : latest.hasAttachment
+              ? '📷 Photo'
+              : 'New message';
+          setGroupToast({
+            id: latest.id,
+            channelId: latest.channelId,
+            channelName: latest.channelName || 'General Class',
+            authorName: latest.authorName,
+            preview,
+          });
+          if (notificationsEnabled) {
+            void showAppLocalNotification({
+              title:
+                latest.messageType === 'sunday_bible'
+                  ? 'Sunday Bible Passage in General Class'
+                  : `${latest.channelName || 'General Class'} · ${latest.authorName}`,
+              body: preview,
+              channelId:
+                latest.messageType === 'sunday_bible' ? 'liftoff_sunday_bible' : 'liftoff_general',
+            });
+          }
+        }
+      } catch {
+        // Silent background check when offline or weak network
+      }
+    }
+
+    const timer = window.setInterval(() => {
+      void pollGroupActivity();
+    }, 9_000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [user?.id, user?.accessExpired, user?.notificationsEnabled, activeTab]);
+
+  useEffect(() => {
+    if (!groupToast) return;
+    const timeout = window.setTimeout(() => {
+      setGroupToast(null);
+    }, 5500);
+    return () => window.clearTimeout(timeout);
+  }, [groupToast?.id]);
 
   useEffect(() => {
     if (restoringSession || isAdminRoute) return;
@@ -670,7 +845,7 @@ export default function App() {
 
   if (restoringSession) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 p-6 text-slate-700 gap-3">
+      <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 dark:bg-slate-950 p-6 text-slate-700 dark:text-slate-200 gap-3">
         <BrandMark size={40} />
         <p className="text-sm font-medium">Loading LiftOff Academy...</p>
       </div>
@@ -709,7 +884,7 @@ export default function App() {
     }
 
     return (
-      <div className="min-h-screen flex flex-col bg-slate-50">
+      <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950">
         {notificationPromptNode}
         {updatePromptNode}
         <OfflineBanner pendingSyncCount={pendingSyncCount} onSyncNow={handleSyncNow} />
@@ -728,17 +903,17 @@ export default function App() {
 
   if (isAdminRoute && user.role !== 'admin') {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 p-6 text-center text-slate-900">
+      <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 dark:bg-slate-950 p-6 text-center text-slate-900 dark:text-slate-100">
         {notificationPromptNode}
         {updatePromptNode}
-        <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 space-y-4">
-          <div className="w-11 h-11 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center mx-auto">
+        <div className="max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-8 space-y-4">
+          <div className="w-11 h-11 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center mx-auto">
             <ShieldCheck className="w-5 h-5" />
           </div>
-          <h1 className="font-display text-xl font-bold text-slate-900">
+          <h1 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">
             Administrator Access Required
           </h1>
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-slate-600 dark:text-slate-300">
             This route is restricted to LiftOff Academy administrators.
           </p>
           <button
@@ -824,8 +999,8 @@ export default function App() {
     },
     {
       id: 'revision',
-      label: 'Quick Revision',
-      subtitle: 'Formula sheets, quick notes & flashcards',
+      label: 'Sticky Notes',
+      subtitle: 'Visual sticky note stacks & flashcards',
       icon: Layers,
       group: 'learning',
       isAcademic: true,
@@ -911,21 +1086,21 @@ export default function App() {
       : [
           { id: 'home', label: 'Home', icon: Home },
           { id: 'lessons', label: 'Lessons', icon: BookOpen },
-          { id: 'revision', label: 'Revision', icon: Layers },
+          { id: 'revision', label: 'Stickies', icon: Layers },
           { id: 'quizzes', label: 'CBT', icon: ClipboardCheck },
         ];
 
   return (
-    <div className="min-h-screen flex bg-slate-50 text-slate-900">
+    <div className="min-h-screen flex bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       {/* Desktop Categorized Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 bg-white border-r border-slate-200 sticky top-0 h-screen">
-        <div className="h-16 px-5 border-b border-slate-200 flex items-center gap-2.5 shrink-0">
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 sticky top-0 h-screen">
+        <div className="h-16 px-5 border-b border-slate-200 dark:border-slate-800 flex items-center gap-2.5 shrink-0">
           <BrandMark size={30} />
           <div className="min-w-0">
-            <div className="font-display font-bold text-base tracking-tight text-slate-900 truncate">
+            <div className="font-display font-bold text-base tracking-tight text-slate-900 dark:text-slate-100 truncate">
               LiftOff Academy
             </div>
-            <div className="text-[11px] text-slate-500 truncate">
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
               {user.role === 'admin' ? 'Administrator Portal' : '2027 UTME Workspace'}
             </div>
           </div>
@@ -937,7 +1112,7 @@ export default function App() {
             if (items.length === 0) return null;
             return (
               <div key={group.id} className="space-y-1">
-                <div className="px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                <div className="px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                   {group.title}
                 </div>
                 <div className="space-y-0.5">
@@ -951,20 +1126,20 @@ export default function App() {
                         onClick={() => navigateTo(item.id)}
                         className={`w-full min-h-[40px] px-3 py-2 rounded-xl text-left text-sm flex items-center justify-between gap-2 transition-colors whitespace-nowrap ${
                           isActive
-                            ? 'bg-emerald-50 text-emerald-900 font-semibold'
-                            : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900 font-medium'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-900 dark:text-emerald-300 font-semibold'
+                            : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-white font-medium'
                         }`}
                       >
                         <span className="flex items-center gap-2.5 min-w-0">
                           <Icon
                             className={`w-4 h-4 shrink-0 ${
-                              isActive ? 'text-emerald-700' : 'text-slate-400'
+                              isActive ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-400 dark:text-slate-500'
                             }`}
                           />
                           <span className="truncate">{item.label}</span>
                         </span>
                         {item.id === 'notifications' && unreadNotifications > 0 && (
-                          <span className="font-mono text-xs font-bold text-emerald-700 tabular-nums shrink-0">
+                          <span className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400 tabular-nums shrink-0">
                             {unreadNotifications}
                           </span>
                         )}
@@ -977,15 +1152,30 @@ export default function App() {
           })}
         </nav>
 
-        <div className="p-3 border-t border-slate-200 space-y-2 shrink-0">
-          <div className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/80">
-            <div className="text-xs font-semibold text-slate-900 truncate">{user.fullName}</div>
-            <div className="text-[11px] text-slate-500 truncate">{user.email}</div>
+        <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-2 shrink-0">
+          <div className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80">
+            <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">{user.fullName}</div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{user.email}</div>
           </div>
           <button
             type="button"
+            onClick={() => setShowOfflineModal(true)}
+            className="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center justify-between gap-2 whitespace-nowrap"
+          >
+            <span className="flex items-center gap-2">
+              <HardDrive className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+              <span>Offline &amp; Data Saver</span>
+            </span>
+            {pendingSyncCount > 0 && (
+              <span className="font-mono text-[11px] font-bold text-amber-600 dark:text-amber-400 tabular-nums">
+                {pendingSyncCount}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
             onClick={handleLogout}
-            className="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center justify-center gap-2 whitespace-nowrap"
+            className="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center justify-center gap-2 whitespace-nowrap"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span>Sign Out</span>
@@ -997,15 +1187,15 @@ export default function App() {
       <div className="flex-1 min-w-0 flex flex-col pb-20 lg:pb-0">
         <OfflineBanner pendingSyncCount={pendingSyncCount} onSyncNow={handleSyncNow} />
 
-        {/* Clean 3-Zone Top Header Bar */}
-        <header className="sticky top-0 z-30 pt-safe bg-white border-b border-slate-200">
-          <div className="max-w-7xl mx-auto h-14 sm:h-16 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
+        {/* Clean Top Header Bar with Chess.com-style Streak Flame & Day/Night Mode */}
+        <header className="sticky top-0 z-30 pt-safe bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+          <div className="max-w-7xl mx-auto h-14 sm:h-16 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-3">
+            <div className="flex items-center gap-2 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
                 aria-label="Open navigation menu"
-                className="lg:hidden min-h-[44px] min-w-[44px] -ml-1.5 rounded-xl flex items-center justify-center text-slate-700 hover:bg-slate-100 shrink-0"
+                className="lg:hidden min-h-[44px] min-w-[44px] -ml-1.5 rounded-xl flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
               >
                 <Menu className="w-5 h-5" />
               </button>
@@ -1016,33 +1206,68 @@ export default function App() {
                 className="lg:hidden flex items-center gap-2 whitespace-nowrap shrink-0"
               >
                 <BrandMark size={28} />
-                <span className="font-display font-bold text-base tracking-tight text-slate-900">
+                <span className="font-display font-bold text-base tracking-tight text-slate-900 dark:text-slate-100">
                   LiftOff
                 </span>
               </button>
 
               <div className="hidden lg:block min-w-0">
-                <div className="font-display font-bold text-base text-slate-900 truncate">
+                <div className="font-display font-bold text-base text-slate-900 dark:text-slate-100 truncate">
                   {activeNavMeta.label}
                 </div>
-                <div className="text-xs text-slate-500 truncate">{activeNavMeta.subtitle}</div>
+                <div className="text-xs text-slate-500 dark:text-slate-400 truncate">{activeNavMeta.subtitle}</div>
               </div>
             </div>
 
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              {/* Fire Streak (🔥 N) directly before Day/Night mode toggle */}
+              {user.role === 'student' && (
+                <button
+                  type="button"
+                  onClick={() => navigateTo('planner')}
+                  title={
+                    streakInfo.active
+                      ? `${streakInfo.days}-day reading streak active! Tap to open Reading Desk.`
+                      : 'Start your reading desk timer today to light your streak flame!'
+                  }
+                  aria-label={`Study streak: ${streakInfo.days} days`}
+                  className={`min-h-[40px] px-2.5 rounded-xl border text-xs font-bold flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
+                    streakInfo.active
+                      ? 'border-orange-300 dark:border-orange-700/70 bg-orange-50 dark:bg-orange-950/50 text-orange-700 dark:text-orange-300 shadow-xs'
+                      : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  <Flame
+                    className={`w-4 h-4 shrink-0 transition-transform ${
+                      streakInfo.active
+                        ? streakInfo.studiedToday
+                          ? 'text-orange-500 fill-orange-500 drop-shadow-[0_0_6px_rgba(249,115,22,0.55)]'
+                          : 'text-amber-500 fill-amber-400'
+                        : 'text-slate-400 dark:text-slate-500'
+                    }`}
+                  />
+                  <span className="font-mono tabular-nums">{streakInfo.days}</span>
+                </button>
+              )}
+
+              {/* Day / Night Mode Toggle */}
               <button
                 type="button"
-                onClick={() => setShowOfflineModal(true)}
-                aria-label="Offline Study Manager"
-                className="min-h-[40px] px-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                title="Manage Offline Study Pack"
+                onClick={toggleTheme}
+                aria-label={theme === 'dark' ? 'Switch to Day mode' : 'Switch to Night mode'}
+                title={theme === 'dark' ? 'Switch to Day Mode' : 'Switch to Night Mode'}
+                className="min-h-[40px] min-w-[40px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
               >
-                <HardDrive className="w-4 h-4 text-emerald-700" />
-                <span className="hidden sm:inline">Offline</span>
-                {pendingSyncCount > 0 && (
-                  <span className="font-mono text-[11px] font-bold text-amber-700 tabular-nums">
-                    ({pendingSyncCount})
-                  </span>
+                {theme === 'dark' ? (
+                  <>
+                    <Sun className="w-4 h-4 text-amber-400" />
+                    <span className="hidden md:inline">Day</span>
+                  </>
+                ) : (
+                  <>
+                    <Moon className="w-4 h-4 text-slate-700" />
+                    <span className="hidden md:inline">Night</span>
+                  </>
                 )}
               </button>
 
@@ -1052,26 +1277,16 @@ export default function App() {
                 aria-label="Notifications"
                 className={`min-h-[40px] min-w-[40px] px-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 ${
                   activeTab === 'notifications'
-                    ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
-                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
                 }`}
               >
                 <Bell className="w-4 h-4" />
                 {unreadNotifications > 0 && (
-                  <span className="font-mono text-[11px] font-bold text-emerald-700 tabular-nums">
+                  <span className="font-mono text-[11px] font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
                     {unreadNotifications}
                   </span>
                 )}
-              </button>
-
-              <button
-                type="button"
-                onClick={handleLogout}
-                aria-label="Sign Out"
-                className="lg:hidden min-h-[40px] min-w-[40px] px-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
-              >
-                <LogOut className="w-4 h-4" />
-                <span className="hidden sm:inline">Sign Out</span>
               </button>
             </div>
           </div>
@@ -1168,7 +1383,12 @@ export default function App() {
 
                   {activeTab === 'tutor' && <AiTutorSection user={user} />}
 
-                  {activeTab === 'tutorials' && <TutorialsSection user={user} />}
+                  {activeTab === 'tutorials' && (
+                    <TutorialsSection
+                      user={user}
+                      onOpenBrainstorming={() => navigateTo('community')}
+                    />
+                  )}
 
                   {activeTab === 'quizzes' && (
                     <QuizzesSection
@@ -1180,7 +1400,16 @@ export default function App() {
 
                   {activeTab === 'mock' && <MockExamSection />}
 
-                  {activeTab === 'community' && <CommunitySection user={user} />}
+                  {activeTab === 'community' && (
+                    <CommunitySection
+                      user={user}
+                      initialChannelId={targetCommunityChannelId}
+                      onConsumedInitialChannel={() => setTargetCommunityChannelId(null)}
+                      onActiveChannelChange={(chId) => {
+                        activeCommunityChannelRef.current = chId;
+                      }}
+                    />
+                  )}
 
                   {activeTab === 'announcements' && (
                     <UtmeAnnouncementsSection
@@ -1225,25 +1454,25 @@ export default function App() {
           aria-label="Full Navigation Menu"
         >
           <div
-            className="fixed inset-0 bg-slate-900/50"
+            className="fixed inset-0 bg-slate-900/60"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <div className="relative z-10 w-80 max-w-[85vw] bg-white h-full shadow-xl flex flex-col pt-safe pb-safe">
-            <div className="h-16 px-4 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+          <div className="relative z-10 w-80 max-w-[85vw] bg-white dark:bg-slate-900 h-full shadow-xl flex flex-col pt-safe pb-safe">
+            <div className="h-16 px-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
                 <BrandMark size={28} />
                 <div className="min-w-0">
-                  <div className="font-display font-bold text-sm text-slate-900 truncate">
+                  <div className="font-display font-bold text-sm text-slate-900 dark:text-slate-100 truncate">
                     LiftOff Academy
                   </div>
-                  <div className="text-[11px] text-slate-500 truncate">{user.fullName}</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{user.fullName}</div>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
                 aria-label="Close menu"
-                className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-slate-600 hover:bg-slate-100"
+                className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1255,7 +1484,7 @@ export default function App() {
                 if (items.length === 0) return null;
                 return (
                   <div key={group.id} className="space-y-1">
-                    <div className="px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    <div className="px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                       {group.title}
                     </div>
                     <div className="space-y-0.5">
@@ -1269,25 +1498,25 @@ export default function App() {
                             onClick={() => navigateTo(item.id)}
                             className={`w-full min-h-[46px] px-3 py-2 rounded-xl text-left flex items-center justify-between gap-2 transition-colors ${
                               isActive
-                                ? 'bg-emerald-50 text-emerald-950 font-semibold'
-                                : 'text-slate-700 hover:bg-slate-50 font-medium'
+                                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-950 dark:text-emerald-300 font-semibold'
+                                : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 font-medium'
                             }`}
                           >
                             <span className="flex items-center gap-3 min-w-0">
                               <Icon
                                 className={`w-4 h-4 shrink-0 ${
-                                  isActive ? 'text-emerald-700' : 'text-slate-400'
+                                  isActive ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-400 dark:text-slate-500'
                                 }`}
                               />
                               <span className="min-w-0">
                                 <span className="block text-sm truncate">{item.label}</span>
-                                <span className="block text-[11px] text-slate-500 font-normal truncate">
+                                <span className="block text-[11px] text-slate-500 dark:text-slate-400 font-normal truncate">
                                   {item.subtitle}
                                 </span>
                               </span>
                             </span>
                             {item.id === 'notifications' && unreadNotifications > 0 && (
-                              <span className="font-mono text-xs font-bold text-emerald-700 tabular-nums shrink-0">
+                              <span className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400 tabular-nums shrink-0">
                                 {unreadNotifications}
                               </span>
                             )}
@@ -1300,11 +1529,29 @@ export default function App() {
               })}
             </div>
 
-            <div className="p-3 border-t border-slate-200 shrink-0">
+            <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setShowOfflineModal(true);
+                }}
+                className="w-full min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center justify-between gap-2"
+              >
+                <span className="flex items-center gap-2">
+                  <HardDrive className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                  <span>Offline &amp; Data Saver</span>
+                </span>
+                {pendingSyncCount > 0 && (
+                  <span className="font-mono text-[11px] font-bold text-amber-600 dark:text-amber-400 tabular-nums">
+                    {pendingSyncCount}
+                  </span>
+                )}
+              </button>
               <button
                 type="button"
                 onClick={handleLogout}
-                className="w-full min-h-[44px] px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 flex items-center justify-center gap-2"
+                className="w-full min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center justify-center gap-2"
               >
                 <LogOut className="w-4 h-4" />
                 <span>Sign Out</span>
@@ -1325,7 +1572,7 @@ export default function App() {
       {/* Mobile Fixed Bottom Thumb Navigation Bar (5 compact thumb anchors) */}
       <nav
         aria-label="Mobile Navigation"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-slate-200 pb-safe"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 pb-safe"
       >
         <div className="grid grid-cols-5 h-16 items-center">
           {mobilePrimaryItems.map((item) => {
@@ -1337,7 +1584,7 @@ export default function App() {
                 type="button"
                 onClick={() => navigateTo(item.id)}
                 className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors ${
-                  isActive ? 'text-emerald-700 font-semibold' : 'text-slate-500'
+                  isActive ? 'text-emerald-700 dark:text-emerald-400 font-semibold' : 'text-slate-500 dark:text-slate-400'
                 }`}
               >
                 <Icon className="w-5 h-5" strokeWidth={isActive ? 2.4 : 1.9} />
@@ -1352,8 +1599,8 @@ export default function App() {
             onClick={() => setMobileMenuOpen(true)}
             className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors ${
               mobileMenuOpen || !mobilePrimaryItems.some((m) => m.id === activeTab)
-                ? 'text-emerald-700 font-semibold'
-                : 'text-slate-500'
+                ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
+                : 'text-slate-500 dark:text-slate-400'
             }`}
           >
             <LayoutGrid className="w-5 h-5" strokeWidth={mobileMenuOpen ? 2.4 : 1.9} />
@@ -1361,6 +1608,56 @@ export default function App() {
           </button>
         </div>
       </nav>
+
+      {/* Clean WhatsApp-Style Floating Group Message Notification */}
+      {groupToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-4 right-4 left-4 sm:left-auto sm:w-[360px] z-50 pt-safe"
+        >
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-xl p-3 flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                const chId = groupToast.channelId;
+                setGroupToast(null);
+                setTargetCommunityChannelId(chId);
+                navigateTo('community');
+              }}
+              className="flex-1 min-w-0 flex items-center gap-3 text-left"
+            >
+              <div className="w-10 h-10 rounded-full bg-[#25D366] text-white flex items-center justify-center shrink-0 shadow-xs">
+                <MessageSquare className="w-5 h-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                    {groupToast.channelName}
+                  </span>
+                  <span className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400 shrink-0">
+                    now
+                  </span>
+                </div>
+                <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
+                  <span className="font-semibold text-slate-800 dark:text-slate-100">
+                    {groupToast.authorName}:
+                  </span>{' '}
+                  {groupToast.preview}
+                </p>
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => setGroupToast(null)}
+              aria-label="Dismiss message notification"
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {notificationPromptNode}
       {updatePromptNode}

@@ -1,33 +1,39 @@
 import crypto from 'node:crypto';
 import {
-  generateCooperativeAssignmentQuestions,
   generateCooperativeTutorialOpening,
   getAiAvailability,
 } from './ai.ts';
 import {
-  addDaysToDateKey,
+  buildDailyBrainstormingMcqSession,
+  buildDuolingoDailyReminder,
+  DUOLINGO_REMINDER_DAYS,
   finalizeStaleReadingSessions,
   getLagosClock,
   getSaturdayWeekKey,
   getTimetableForDay,
+  gradeAndPublishBrainstormingSession,
   gradeMockAttempt,
+  hasSentDailyStudyReminderForUser,
+  isDailyStudyReminderDue,
+  isStudentAccessExpired,
   publishSundayBiblePassageToGeneralClass,
   pushNotification,
   recordQuestionOutcomesForUser,
 } from './logic.ts';
 import type { LiftOffStore } from './store.ts';
 import type { StoredTutorialSession } from './seed.ts';
-import { createBrainstormingSessionForDate } from './revision-seed.ts';
 
 let schedulerTimer: ReturnType<typeof setInterval> | null = null;
 let isTickRunning = false;
 
-export async function runScheduledTick(store: LiftOffStore) {
+export async function runScheduledTick(store: LiftOffStore, dateOverride?: Date) {
   if (isTickRunning) return;
   isTickRunning = true;
 
   try {
-    const clock = getLagosClock();
+    const nowDate = dateOverride ?? new Date();
+    const nowMs = nowDate.getTime();
+    const clock = getLagosClock(nowDate);
     const state = await store.loadState();
     const slot = getTimetableForDay(clock.dayOfWeekIndex);
     const tickActions: string[] = [];
@@ -89,21 +95,27 @@ export async function runScheduledTick(store: LiftOffStore) {
       }
     }
 
-    // 1b. Mon–Sat Daily General Class Brainstorming Prompt (scheduled from 12:00 PM WAT, or auto-catchup if none for today)
-    if (!slot.isSunday && clock.hour >= 12) {
-      const hasSessionToday = (state.brainstormingSessions ?? []).some(
-        (b) => b.dateKey === clock.dateKey,
+    // 1b. Mon–Sat Daily 8:00 AM Brainstorming Challenge (50 MCQs on night-before tutorial subject, 1-hr timed, graded at 6:00 PM)
+    if (!slot.isSunday && clock.hour >= 8) {
+      const hasMcqToday = (state.brainstormingSessions ?? []).some(
+        (b) => b.dateKey === clock.dateKey && b.mode === 'mcq_timed',
       );
       const brainstormDedupeKey = `brainstorm:${clock.dateKey}`;
-      if (!hasSessionToday) {
+      if (!hasMcqToday) {
         await store.mutate((draft) => {
           if (!draft.brainstormingSessions) {
             draft.brainstormingSessions = [];
           }
-          if (draft.brainstormingSessions.some((b) => b.dateKey === clock.dateKey)) return;
+          if (draft.brainstormingSessions.some((b) => b.dateKey === clock.dateKey && b.mode === 'mcq_timed')) {
+            return;
+          }
 
-          const daySeed = Number(clock.dateKey.replace(/-/g, '')) || clock.dayOfWeekIndex;
-          const session = createBrainstormingSessionForDate(clock.dateKey, daySeed, clock.isoNow);
+          // Replace any legacy same-day discussion placeholder if present
+          draft.brainstormingSessions = draft.brainstormingSessions.filter(
+            (b) => !(b.dateKey === clock.dateKey && b.mode !== 'mcq_timed'),
+          );
+
+          const session = buildDailyBrainstormingMcqSession(draft, clock);
           draft.brainstormingSessions.unshift(session);
           draft.brainstormingSessions = draft.brainstormingSessions.slice(0, 30);
 
@@ -117,9 +129,9 @@ export async function runScheduledTick(store: LiftOffStore) {
               id: crypto.randomUUID(),
               channelId: generalChannel.id,
               userId: 'system-brainstorm',
-              authorName: 'General Class Brainstorming',
+              authorName: 'Morning Brainstorming (8:00 AM)',
               authorRole: 'admin',
-              content: `Today's Brainstorming (${session.subjectName}): ${session.title}\n\n${session.prompt}\n\nOpen the Brainstorming tab above to submit your insight and vote on classmates' ideas!`,
+              content: `🧠 8:00 AM BRAINSTORMING LIVE: ${session.subjectName.toUpperCase()} (${session.questionCount ?? 50} MCQs)\n\n${session.prompt}\n\nOpen Brainstorming now whenever you come online — your 1-hour timer starts when you click Start. Results will be marked and posted right here at 6:00 PM WAT!`,
               isPinned: false,
               messageType: 'system',
               dedupeKey: `brainstorm-msg:${clock.dateKey}`,
@@ -130,13 +142,49 @@ export async function runScheduledTick(store: LiftOffStore) {
           pushNotification(draft, {
             userId: 'all',
             type: 'announcement',
-            title: `General Class Brainstorming: ${session.subjectName}`,
-            body: `${session.title} — Join the peer discussion in General Class now.`,
+            title: `8:00 AM Brainstorming: ${session.subjectName} (${session.questionCount ?? 50} MCQs)`,
+            body: `1-hour challenge on last night's tutorial is open until 6:00 PM WAT.`,
             dedupeKey: brainstormDedupeKey,
+            createdAt: clock.isoNow,
           });
+
+          draft.schedulerRuns.unshift({
+            id: crypto.randomUUID(),
+            taskName: 'daily_brainstorming_launch',
+            status: 'ok',
+            message: `Published ${session.questionCount ?? 50}-MCQ 8:00 AM Brainstorming (${session.subjectName})`,
+            ranAt: clock.isoNow,
+          });
+          draft.schedulerRuns = draft.schedulerRuns.slice(0, 40);
         });
-        tickActions.push('Daily brainstorming prompt');
+        tickActions.push('8:00 AM 50-MCQ Brainstorming launched');
       }
+    }
+
+    // 1c. 6:00 PM WAT Brainstorming Grading & General Class Scoreboard Post (+ prior-day catch-up)
+    const freshAfterLaunch = await store.loadState();
+    const sessionsToClose = (freshAfterLaunch.brainstormingSessions ?? []).filter((b) => {
+      if (b.mode !== 'mcq_timed' || b.status !== 'live') return false;
+      if (b.dateKey < clock.dateKey) return true;
+      if (b.dateKey === clock.dateKey && !slot.isSunday && clock.hour >= 18) return true;
+      return false;
+    });
+    if (sessionsToClose.length > 0) {
+      await store.mutate((draft) => {
+        for (const pending of sessionsToClose) {
+          const isCatchup = pending.dateKey < clock.dateKey;
+          const res = gradeAndPublishBrainstormingSession(draft, pending.id, clock, isCatchup);
+          draft.schedulerRuns.unshift({
+            id: crypto.randomUUID(),
+            taskName: isCatchup ? 'daily_brainstorming_catchup_grade' : 'daily_brainstorming_grade',
+            status: 'ok',
+            message: `Graded ${pending.subjectName} (${pending.dateKey}): ${res.gradedCount} candidate(s) ranked${res.postedMessage ? ', scoreboard posted to General Class' : ''}`,
+            ranAt: clock.isoNow,
+          });
+          draft.schedulerRuns = draft.schedulerRuns.slice(0, 40);
+        }
+      });
+      tickActions.push(`Graded ${sessionsToClose.length} brainstorming session(s)`);
     }
 
     // 2. Monday–Saturday 8:00 PM Cooperative AI Tutorial Launch
@@ -215,47 +263,10 @@ export async function runScheduledTick(store: LiftOffStore) {
               ? `8:00 PM Tutorial Live: ${slot.subjectName}`
               : `8:00 PM ${slot.subjectName} Tutorial Notice`,
             body: aiResult.ok
-              ? `Join the interactive cooperative lesson on "${topicTitle}" now.`
+              ? `Join the interactive cooperative lesson on "${topicTitle}" now. Tomorrow at 8:00 AM features 50 ${slot.subjectName} MCQs in Brainstorming.`
               : aiResult.status.message,
             dedupeKey: `tut:${clock.dateKey}`,
           });
-
-          // Auto-generate & auto-publish daily assignment (admin can edit/unpublish anytime)
-          if (aiResult.ok) {
-            const assignGen = await generateCooperativeAssignmentQuestions({
-              aiTutorEnabled: draft.settings.aiTutorEnabled,
-              subjectName: slot.subjectName,
-              topicTitle,
-            });
-            if (assignGen.ok) {
-              const dueDaysOffset = clock.dayOfWeekIndex === 6 ? 2 : 1;
-              const dueDateKey = addDaysToDateKey(clock.dateKey, dueDaysOffset);
-              const assignmentId = crypto.randomUUID();
-              session.assignmentId = assignmentId;
-              draft.assignments.unshift({
-                id: assignmentId,
-                tutorialId,
-                subjectId: slot.subjectId!,
-                subjectName: slot.subjectName,
-                title: `${slot.subjectName}: ${topicTitle} — Daily Assignment`,
-                dueAt: `${dueDateKey}T12:00:00+01:00`,
-                reviewStatus: 'pending_review',
-                questions: assignGen.questions.map((q) => ({
-                  id: crypto.randomUUID(),
-                  ...q,
-                })),
-                submissions: [],
-                createdAt: new Date().toISOString(),
-              });
-              pushNotification(draft, {
-                userId: 'all',
-                type: 'assignment',
-                title: `New Daily Assignment Ready: ${slot.subjectName}`,
-                body: `Complete tonight's ${slot.subjectName} follow-up quiz before 12:00 PM on the next study day. Verified results and rankings will be published after administrator review.`,
-                dedupeKey: `assign-new:${clock.dateKey}`,
-              });
-            }
-          }
 
           draft.schedulerRuns.unshift({
             id: crypto.randomUUID(),
@@ -330,60 +341,54 @@ export async function runScheduledTick(store: LiftOffStore) {
       }
     }
 
-    // 5. Preferred Reading Time Reminders (Mon–Sat) — check in-memory BEFORE calling store.mutate!
-    if (clock.dayOfWeekIndex !== 0) {
-      const currentHHMM = `${String(clock.hour).padStart(2, '0')}:${String(clock.minute).padStart(2, '0')}`;
-      const usersDueReminder = state.users.filter(
-        (u) =>
-          u.role === 'student' &&
-          u.preferredReadingTimes.includes(currentHHMM) &&
-          !hasDedupeKey(`read:${u.id}:${clock.dateKey}:${currentHHMM}`),
-      );
+    // 5. Duolingo-Style Study Reminders — strictly once per study day (Mon–Sat · Africa/Lagos, never Sunday)
+    if (DUOLINGO_REMINDER_DAYS.includes(clock.dayOfWeekIndex)) {
+      const usersDueDailyReminder = state.users.filter((u) => {
+        if (u.role !== 'student') return false;
+        if (isStudentAccessExpired(u, state, nowMs)) return false;
+        if (hasSentDailyStudyReminderForUser(state, u.id, clock.dateKey)) {
+          return false;
+        }
+        return isDailyStudyReminderDue({
+          clock,
+          preferredReadingTimes: u.preferredReadingTimes,
+        });
+      });
 
-      if (usersDueReminder.length > 0) {
+      if (usersDueDailyReminder.length > 0) {
         await store.mutate((draft) => {
-          for (const u of usersDueReminder) {
-            pushNotification(draft, {
+          let sentCount = 0;
+          for (const candidate of usersDueDailyReminder) {
+            const u = draft.users.find((item) => item.id === candidate.id);
+            if (!u) continue;
+            if (hasSentDailyStudyReminderForUser(draft, u.id, clock.dateKey)) {
+              continue;
+            }
+            const reminder = buildDuolingoDailyReminder(draft, u, clock);
+            const added = pushNotification(draft, {
               userId: u.id,
               type: 'reading_reminder',
-              title: 'Time for Your Scheduled Reading Session',
-              body: `Your preferred study slot (${currentHHMM}) has started. Open your Reading Timer to log progress toward today's 3-hour target.`,
-              dedupeKey: `read:${u.id}:${clock.dateKey}:${currentHHMM}`,
+              title: reminder.title,
+              body: reminder.body,
+              dedupeKey: reminder.dedupeKey,
+              createdAt: clock.isoNow,
             });
+            if (added) {
+              sentCount += 1;
+            }
+          }
+          if (sentCount > 0) {
+            draft.schedulerRuns.unshift({
+              id: crypto.randomUUID(),
+              taskName: 'duolingo_daily_reminders',
+              status: 'ok',
+              message: `Sent ${sentCount} Duolingo-style daily reminder(s) for ${clock.dayName} (${clock.dateKey} WAT)`,
+              ranAt: clock.isoNow,
+            });
+            draft.schedulerRuns = draft.schedulerRuns.slice(0, 40);
           }
         });
-        tickActions.push(`Sent ${usersDueReminder.length} reading reminder(s)`);
-      }
-
-      // 5b. Spaced-Repetition / Revision Reminders (Mon–Sat, max 1/day per student with due cards after 10 AM WAT)
-      if (clock.hour >= 10) {
-        const nowMs = Date.now();
-        const usersDueRevision = state.users.filter((u) => {
-          if (u.role !== 'student') return false;
-          if (hasDedupeKey(`rev:${u.id}:${clock.dateKey}`)) return false;
-          const srItems = Object.values(state.spacedRepetitionByUser[u.id] ?? {});
-          return srItems.some((item) => Date.parse(item.dueAt) <= nowMs);
-        });
-
-        if (usersDueRevision.length > 0) {
-          await store.mutate((draft) => {
-            for (const u of usersDueRevision) {
-              const dueCount = Object.values(draft.spacedRepetitionByUser[u.id] ?? {}).filter(
-                (item) => Date.parse(item.dueAt) <= nowMs,
-              ).length;
-              if (dueCount > 0) {
-                pushNotification(draft, {
-                  userId: u.id,
-                  type: 'revision',
-                  title: `Spaced-Repetition Revision Due (${dueCount} items)`,
-                  body: `You have ${dueCount} question${dueCount === 1 ? '' : 's'} due for spaced-repetition revision today. Open CBT & Drills → Spaced Repetition to lock them into long-term memory.`,
-                  dedupeKey: `rev:${u.id}:${clock.dateKey}`,
-                });
-              }
-            }
-          });
-          tickActions.push(`Sent ${usersDueRevision.length} revision reminder(s)`);
-        }
+        tickActions.push(`Sent ${usersDueDailyReminder.length} Duolingo-style daily study reminder(s)`);
       }
     }
 

@@ -9,6 +9,7 @@ import {
   type StoredSubject,
   type StoredUser,
 } from './seed.ts';
+import { getPreviousStudySubjectSlot } from './revision-seed.ts';
 import type {
   AdaptivePracticeMode,
   AdaptivePracticeQuestion,
@@ -17,6 +18,9 @@ import type {
   AdminPerformanceSegment,
   AdminStudentActivityEvent,
   AdminStudentPerformanceReport,
+  BrainstormingMcqQuestion,
+  BrainstormingRankingEntry,
+  BrainstormingSession,
   LearningAnalyticsSummary,
   MistakeNotebookItem,
   MockCoverageReport,
@@ -1182,16 +1186,17 @@ export function gradeMockAttempt(
 
 export function pushNotification(
   state: DatabaseState,
-  notif: Omit<StoredNotification, 'id' | 'readByUserIds' | 'createdAt'>,
+  notif: Omit<StoredNotification, 'id' | 'readByUserIds' | 'createdAt'> & { createdAt?: string },
 ): boolean {
   if (notif.dedupeKey && state.notifications.some((n) => n.dedupeKey === notif.dedupeKey)) {
     return false;
   }
+  const { createdAt, ...rest } = notif;
   state.notifications.unshift({
-    ...notif,
+    ...rest,
     id: crypto.randomUUID(),
     readByUserIds: [],
-    createdAt: new Date().toISOString(),
+    createdAt: createdAt ?? new Date().toISOString(),
   });
   if (state.notifications.length > 300) {
     state.notifications = state.notifications.slice(0, 300);
@@ -2630,7 +2635,7 @@ export function formatStepByStepExplanation(params: {
         'Compare each option carefully against the exact units, definitions, or qualifiers in the question.',
       ],
       conceptTip: topicLabel
-        ? `Revise ${topicLabel} inside Lessons or Quick Revision Centre to lock in this rule.`
+        ? `Revise ${topicLabel} inside Lessons or Sticky Notes to lock in this rule.`
         : 'Re-check key definitions and units before choosing an option.',
     };
   }
@@ -2665,5 +2670,449 @@ export function formatStepByStepExplanation(params: {
   return { steps, conceptTip };
 }
 
+// ==========================================
+// ONCE-DAILY DUOLINGO-STYLE STUDY REMINDERS (MON–SAT · AFRICA/LAGOS)
+// ==========================================
 
+// Monday (1) through Saturday (6) in Africa/Lagos — strictly 1 reminder per study day, never Sunday
+export const DUOLINGO_REMINDER_DAYS: readonly number[] = [1, 2, 3, 4, 5, 6];
+export const MAX_DAILY_STUDY_REMINDERS = 1;
+
+export function parseReminderMinutes(preferredReadingTimes: string[] | undefined): number {
+  const first = Array.isArray(preferredReadingTimes) ? preferredReadingTimes[0] : undefined;
+  if (typeof first === 'string') {
+    const match = /^(\d{2}):(\d{2})$/.exec(first.trim());
+    if (match) {
+      const hh = Number(match[1]);
+      const mm = Number(match[2]);
+      if (hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59) {
+        return hh * 60 + mm;
+      }
+    }
+  }
+  return 16 * 60; // Default 16:00 WAT
+}
+
+export function isDailyStudyReminderDue(params: {
+  clock: LagosClock;
+  preferredReadingTimes: string[] | undefined;
+}): boolean {
+  const { clock, preferredReadingTimes } = params;
+  if (!DUOLINGO_REMINDER_DAYS.includes(clock.dayOfWeekIndex)) {
+    return false;
+  }
+  const targetMinutes = parseReminderMinutes(preferredReadingTimes);
+  const nowMinutes = clock.hour * 60 + clock.minute;
+  // Trigger at the student's chosen WAT hour with a catch-up window until 23:50 WAT so restarts never skip the day
+  const cutoffMinutes = Math.max(22 * 60 + 30, Math.min(23 * 60 + 50, targetMinutes + 180));
+  return nowMinutes >= targetMinutes && nowMinutes <= cutoffMinutes;
+}
+
+export function hasSentDailyStudyReminderForUser(
+  state: DatabaseState,
+  userId: string,
+  dateKey: string,
+): boolean {
+  return state.notifications.some((n) => {
+    if (n.userId !== userId) return false;
+    if (
+      n.dedupeKey === `duo-daily:${userId}:${dateKey}` ||
+      n.dedupeKey?.startsWith(`duo-rem:${userId}:`)
+    ) {
+      if (n.dedupeKey === `duo-daily:${userId}:${dateKey}`) return true;
+      const createdMs = Date.parse(n.createdAt);
+      if (Number.isFinite(createdMs)) {
+        return getLagosClock(new Date(createdMs)).dateKey === dateKey;
+      }
+    }
+    if (n.type !== 'reading_reminder') return false;
+    const createdMs = Date.parse(n.createdAt);
+    if (!Number.isFinite(createdMs)) return false;
+    return getLagosClock(new Date(createdMs)).dateKey === dateKey;
+  });
+}
+
+function deterministicHashInt(input: string): number {
+  let h = 0;
+  for (let i = 0; i < input.length; i += 1) {
+    h = (h * 31 + input.charCodeAt(i)) >>> 0;
+  }
+  return h;
+}
+
+export function buildDuolingoDailyReminder(
+  state: DatabaseState,
+  user: StoredUser,
+  clock: LagosClock,
+): { title: string; body: string; dedupeKey: string } {
+  const nowMs = Date.parse(clock.isoNow) || Date.now();
+  const stats = computeReadingStats(state, user, nowMs);
+  const todayMinutes = Math.round(stats.todaySeconds / 60);
+  const dailyTargetMinutes = Math.max(180, user.availableReadingMinutes || 180);
+
+  const dueRevisionCount = (state.spacedRepetitionByUser[user.id] ?? []).filter(
+    (item) => Date.parse(item.dueAt) <= nowMs,
+  ).length;
+  const unresolvedMistakeCount = (state.mistakeNotebookByUser[user.id] ?? []).filter(
+    (m) => !m.mastered,
+  ).length;
+
+  const subjectMap = new Map(state.subjects.map((s) => [s.id, s.name]));
+  const timetableSlot = getTimetableForDay(clock.dayOfWeekIndex);
+  const nonEnglishSubjects = (user.selectedSubjectIds ?? []).filter((id) => id !== 'subj-english');
+  const seed = deterministicHashInt(`${clock.dateKey}:${user.id}`);
+
+  let focusSubject = 'Use of English';
+  if (
+    timetableSlot.subjectId &&
+    (user.selectedSubjectIds ?? []).includes(timetableSlot.subjectId)
+  ) {
+    focusSubject = timetableSlot.subjectName;
+  } else if (nonEnglishSubjects.length > 0) {
+    const pickedId = nonEnglishSubjects[seed % nonEnglishSubjects.length];
+    focusSubject = subjectMap.get(pickedId) ?? 'your UTME subjects';
+  } else if ((user.selectedSubjectIds ?? []).length > 0) {
+    focusSubject = subjectMap.get(user.selectedSubjectIds[0]) ?? 'Use of English';
+  }
+
+  const firstName = user.fullName.trim().split(/\s+/)[0] || 'Scholar';
+  const dedupeKey = `duo-daily:${user.id}:${clock.dateKey}`;
+  const variant = seed % 5;
+
+  // 1. Duolingo Celebratory Lock-In: daily goal already met
+  if (todayMinutes >= dailyTargetMinutes) {
+    return {
+      dedupeKey,
+      title: `Streak locked in, ${firstName}! 🔥`,
+      body: `You hit ${todayMinutes} mins today${
+        stats.streakDays > 1 ? ` (${stats.streakDays}-day streak!)` : ''
+      }. Rest easy—your UTME edge is safe for tonight.`,
+    };
+  }
+
+  // 2. Mid-progress nudge: already opened their desk today
+  if (todayMinutes >= 15) {
+    const remaining = Math.max(10, dailyTargetMinutes - todayMinutes);
+    return {
+      dedupeKey,
+      title: `Keep that momentum rolling, ${firstName}!`,
+      body: `You already logged ${todayMinutes} mins today${
+        dueRevisionCount > 0
+          ? ` and have ${dueRevisionCount} flashcard${dueRevisionCount === 1 ? '' : 's'} due`
+          : ''
+      }. Swipe 10 sticky notes on ${focusSubject} or add ${Math.min(30, remaining)} more minutes.`,
+    };
+  }
+
+  // 3. Duolingo Classic Late-Evening Streak Saver (20:00+ WAT, 0 minutes logged yet)
+  if (clock.hour >= 20) {
+    if (stats.streakDays >= 2) {
+      return {
+        dedupeKey,
+        title: `⏳ Your ${stats.streakDays}-day streak expires at midnight, ${firstName}!`,
+        body: `Don't lose ${stats.streakDays} days of hard work! Just 5 quick minutes on ${focusSubject} or a few flashcards rescues today's flame.`,
+      };
+    }
+    return {
+      dedupeKey,
+      title: `Before midnight hits, ${firstName} 👀`,
+      body: `You're 5 minutes away from lighting today's reading flame. Open ${focusSubject} sticky notes or knock out 1 quick CBT drill now.`,
+    };
+  }
+
+  // 4. Saturday Mock Day morning/afternoon boost
+  if (clock.dayOfWeekIndex === 6) {
+    return {
+      dedupeKey,
+      title: `Saturday Mock Day is here, ${firstName}! 🎯`,
+      body: `Warm up with 10 ${focusSubject} sticky notes${
+        dueRevisionCount > 0 ? ` or ${Math.min(5, dueRevisionCount)} due flashcards` : ''
+      }, then crush your 400-mark Mock before 6:00 PM WAT.`,
+    };
+  }
+
+  // 5. Active Streak Maintenance (Mon–Fri daytime)
+  if (stats.streakDays >= 2) {
+    if (variant % 2 === 0) {
+      return {
+        dedupeKey,
+        title: `Keep your ${stats.streakDays}-day streak alive, ${firstName}! 🔥`,
+        body: `Today's quick win: swipe through ${focusSubject} sticky notes${
+          dueRevisionCount > 0
+            ? ` and clear ${Math.min(5, dueRevisionCount)} due flashcard${dueRevisionCount === 1 ? '' : 's'}`
+            : ''
+        }. Five minutes beats breaking the chain.`,
+      };
+    }
+    return {
+      dedupeKey,
+      title: `Your ${stats.streakDays}-day flame is waiting on you 🔥`,
+      body: `Hi ${firstName}! Start your reading desk timer or flip 5 ${focusSubject} flashcards—keep that ${stats.streakDays}-day streak glowing.`,
+    };
+  }
+
+  // 6. Duolingo-Style Playful Nudges when streak is 0 (re-sparking daily habit)
+  if (variant === 0) {
+    return {
+      dedupeKey,
+      title: `These reminders don't seem to be working... 👀`,
+      body: `Just kidding, ${firstName}—we still believe in your 300+ UTME goal! Take 5 minutes with ${focusSubject} sticky notes right now.`,
+    };
+  }
+  if (variant === 1) {
+    return {
+      dedupeKey,
+      title: `5 minutes today > 3 hours of panic later, ${firstName}`,
+      body: `Light a fresh Day-1 streak flame right now: review ${
+        unresolvedMistakeCount > 0
+          ? `${Math.min(4, unresolvedMistakeCount)} past mistake${unresolvedMistakeCount === 1 ? '' : 's'} in `
+          : ''
+      }${focusSubject} or run your study timer.`,
+    };
+  }
+  if (variant === 2) {
+    return {
+      dedupeKey,
+      title: `Psst ${firstName}... ${focusSubject} misses you 😉`,
+      body: `Only 1 short session needed today! Swipe through ${focusSubject} sticky notes so formulas stick ahead of 8:00 PM tutorial.`,
+    };
+  }
+  if (variant === 3) {
+    return {
+      dedupeKey,
+      title: `Hi, it's LiftOff! Time for your daily 5 minutes`,
+      body: `Ready for a fast win, ${firstName}? ${
+        dueRevisionCount > 0
+          ? `${dueRevisionCount} flashcard${dueRevisionCount === 1 ? ' is' : 's are'} ready for recall.`
+          : `Open ${focusSubject} and claim today's streak flame.`
+      }`,
+    };
+  }
+  return {
+    dedupeKey,
+    title: `Future you on JAMB results day will thank you 🎯`,
+    body: `Build today's streak in 5 minutes, ${firstName}: pick up ${focusSubject} at your reading desk right now.`,
+  };
+}
+
+// ==========================================
+// DAILY 8:00 AM BRAINSTORMING (50 MCQs · 1 HR · MARKED AT 6:00 PM)
+// ==========================================
+
+export function buildDailyBrainstormingMcqSession(
+  state: DatabaseState,
+  clock: LagosClock,
+): BrainstormingSession {
+  const prevSlot = getPreviousStudySubjectSlot(clock.dayOfWeekIndex);
+  const subjectPool = state.mockQuestions.filter(
+    (q) => q.subjectId === prevSlot.subjectId && q.verificationStatus !== 'rejected',
+  );
+  const approvedFirst = [
+    ...subjectPool.filter((q) => q.isApproved || q.verificationStatus === 'approved'),
+    ...subjectPool.filter((q) => !q.isApproved && q.verificationStatus !== 'approved'),
+  ];
+
+  // Deterministic date-seeded shuffle across approved-first pool so 50 MCQs are stable & fair per day
+  const dateSeed = deterministicHashInt(`brainstorm:${clock.dateKey}:${prevSlot.subjectId}`);
+  const sortedPool = [...approvedFirst].sort((a, b) => {
+    const ha = deterministicHashInt(`${dateSeed}:${a.id}`);
+    const hb = deterministicHashInt(`${dateSeed}:${b.id}`);
+    return ha - hb;
+  });
+
+  const picked = sortedPool.slice(0, 50);
+  const questions: BrainstormingMcqQuestion[] = picked.map((q) => ({
+    id: q.id,
+    questionText: q.questionText,
+    options: q.options,
+    correctIndex: q.correctIndex,
+    explanation: q.explanation,
+    topic: q.syllabusTopicTitle || q.topic,
+  }));
+
+  const opensAt = `${clock.dateKey}T08:00:00+01:00`;
+  const closesAt = `${clock.dateKey}T18:00:00+01:00`;
+
+  return {
+    id: `brainstorm-mcq-${clock.dateKey}`,
+    dateKey: clock.dateKey,
+    subjectId: prevSlot.subjectId,
+    subjectName: prevSlot.subjectName,
+    title: `${prevSlot.subjectName} — 50-Question Morning Brainstorming`,
+    prompt: `Tests last night's ${prevSlot.subjectName} tutorial (${prevSlot.nightTaughtLabel}). Start anytime between 8:00 AM and 6:00 PM WAT — you have 60 minutes to complete all ${questions.length} MCQs before answers are marked and posted in General Class at 6:00 PM.`,
+    guidancePoints: [
+      `Covers ${prevSlot.subjectName} from ${prevSlot.nightTaughtLabel}.`,
+      'Click your options immediately when you come online — every tap saves automatically.',
+      'Timed 1 hour (60 mins) per student, or until the 6:00 PM WAT cutoff.',
+      'Auto-graded at 6:00 PM WAT with full rankings & explanations posted in General Class.',
+    ],
+    mode: 'mcq_timed',
+    durationMinutes: 60,
+    opensAt,
+    closesAt,
+    questions,
+    questionCount: questions.length,
+    attemptsByUser: {},
+    rankings: [],
+    gradedAt: null,
+    resultsPostedToGroup: false,
+    status: 'live',
+    responses: [],
+    createdAt: clock.isoNow,
+  };
+}
+
+export function gradeAndPublishBrainstormingSession(
+  draft: DatabaseState,
+  sessionId: string,
+  clock: LagosClock,
+  isCatchup = false,
+): { gradedCount: number; postedMessage: boolean } {
+  const session = (draft.brainstormingSessions ?? []).find((s) => s.id === sessionId);
+  if (!session || session.status === 'closed') {
+    return { gradedCount: 0, postedMessage: false };
+  }
+
+  const questions = session.questions ?? [];
+  const attemptsMap = session.attemptsByUser ?? {};
+  const rankings: BrainstormingRankingEntry[] = [];
+  let gradedCount = 0;
+
+  for (const [uid, attempt] of Object.entries(attemptsMap)) {
+    const owner = draft.users.find((u) => u.id === uid);
+    let score = 0;
+    for (const q of questions) {
+      if (attempt.answers?.[q.id] === q.correctIndex) {
+        score += 1;
+      }
+    }
+    const startMs = Date.parse(attempt.startedAt);
+    const endMs = attempt.submittedAt ? Date.parse(attempt.submittedAt) : Date.now();
+    const durationSeconds =
+      Number.isFinite(startMs) && Number.isFinite(endMs)
+        ? Math.max(1, Math.min(3600, Math.round((endMs - startMs) / 1000)))
+        : undefined;
+
+    attempt.score = score;
+    attempt.totalQuestions = questions.length;
+    if (!attempt.submittedAt) {
+      attempt.submittedAt = clock.isoNow;
+    }
+    if (attempt.durationSeconds === undefined && durationSeconds !== undefined) {
+      attempt.durationSeconds = durationSeconds;
+    }
+    gradedCount += 1;
+
+    const rawName = owner?.fullName || attempt.studentName || 'Candidate';
+    const displayName =
+      owner?.showOnLeaderboard === false
+        ? 'Anonymous Candidate'
+        : owner?.communityDisplayMode === 'first_name_only'
+          ? `${rawName.split(/\s+/)[0]} (Candidate)`
+          : rawName;
+
+    rankings.push({
+      userId: uid,
+      studentName: displayName,
+      score,
+      totalQuestions: questions.length,
+      percentage: questions.length > 0 ? Math.round((score / questions.length) * 100) : 0,
+      durationSeconds: attempt.durationSeconds,
+    });
+  }
+
+  rankings.sort(
+    (a, b) =>
+      b.score - a.score ||
+      (a.durationSeconds ?? 999999) - (b.durationSeconds ?? 999999) ||
+      a.studentName.localeCompare(b.studentName),
+  );
+
+  session.rankings = rankings;
+  session.status = 'closed';
+  session.gradedAt = clock.isoNow;
+  session.summaryNote =
+    rankings.length > 0
+      ? `Marked at 6:00 PM WAT: ${rankings.length} candidate(s) scored. Top score: ${rankings[0].studentName} (${rankings[0].score}/${rankings[0].totalQuestions}).`
+      : `Window closed at 6:00 PM WAT (${questions.length} MCQs on ${session.subjectName}). Review the full answer key inside Brainstorming.`;
+
+  let postedMessage = false;
+  const generalChannel =
+    draft.channels.find((c) => c.isGeneral || c.id === 'chan-general') ?? draft.channels[0];
+  const msgDedupeKey = `brainstorm-results:${session.dateKey}`;
+
+  if (generalChannel && !draft.messages.some((m) => m.dedupeKey === msgDedupeKey)) {
+    const medal = (idx: number) => (idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `${idx + 1}.`);
+    const lines =
+      rankings.length > 0
+        ? rankings.slice(0, 15).map(
+            (r, idx) =>
+              `${medal(idx)} ${r.studentName} — ${r.score}/${r.totalQuestions} (${r.percentage}%)`,
+          )
+        : ['No student submissions were recorded before the 6:00 PM close. The full answer key & explanations are now unlocked in the Brainstorming tab!'];
+
+    draft.messages.push({
+      id: crypto.randomUUID(),
+      channelId: generalChannel.id,
+      userId: 'system-brainstorm-results',
+      authorName: 'Brainstorming Examiner (6:00 PM)',
+      authorRole: 'admin',
+      messageType: 'brainstorm_results',
+      dedupeKey: msgDedupeKey,
+      isPinned: false,
+      content: [
+        `📊 6:00 PM BRAINSTORMING RESULTS — ${session.subjectName.toUpperCase()} (${session.dateKey})`,
+        `${questions.length} MCQs · Marked & Scored${isCatchup ? ' (Catch-up Close)' : ''}`,
+        '',
+        ...lines,
+        ...(rankings.length > 15 ? [`...and ${rankings.length - 15} more candidate(s) ranked in Brainstorming.`] : []),
+        '',
+        'Open the Brainstorming tab to review all 50 worked solutions and see tonight’s 8:00 PM tutorial!',
+      ].join('\n'),
+      createdAt: clock.isoNow,
+    });
+    session.resultsPostedToGroup = true;
+    postedMessage = true;
+  }
+
+  pushNotification(draft, {
+    userId: 'all',
+    type: 'announcement',
+    title: `6:00 PM Brainstorming Results: ${session.subjectName}`,
+    body:
+      rankings.length > 0
+        ? `${rankings.length} score(s) marked & posted in General Class. Top score: ${rankings[0].score}/${rankings[0].totalQuestions}.`
+        : `${session.subjectName} 50-MCQ answers & explanations are now unlocked in Brainstorming.`,
+    dedupeKey: `brainstorm-grade:${session.dateKey}`,
+    createdAt: clock.isoNow,
+  });
+
+  return { gradedCount, postedMessage };
+}
+
+export function sanitizeBrainstormingSessionForUser(
+  session: BrainstormingSession,
+  userId: string,
+  isAdmin: boolean,
+): BrainstormingSession {
+  const revealAnswers = isAdmin || session.status === 'closed';
+  const myAttempt = session.attemptsByUser?.[userId] ?? null;
+
+  return {
+    ...session,
+    questionCount: session.questions?.length ?? session.questionCount ?? 0,
+    questions: (session.questions ?? []).map((q) => ({
+      id: q.id,
+      questionText: q.questionText,
+      options: q.options,
+      topic: q.topic,
+      ...(revealAnswers
+        ? { correctIndex: q.correctIndex, explanation: q.explanation }
+        : {}),
+    })),
+    myAttempt,
+    attemptsByUser: isAdmin ? session.attemptsByUser : undefined,
+    rankings: revealAnswers || isAdmin ? session.rankings : undefined,
+  };
+}
 

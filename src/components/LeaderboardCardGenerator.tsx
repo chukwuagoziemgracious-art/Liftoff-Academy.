@@ -149,10 +149,10 @@ export function LeaderboardCardGenerator({
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h3 className="font-display text-base font-bold text-slate-900">
+          <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
             Shareable Weekly Leaderboard Card
           </h3>
-          <p className="text-xs text-slate-600">
+          <p className="text-xs text-slate-600 dark:text-slate-400">
             Download a high-resolution PNG card for WhatsApp groups and student celebration.
           </p>
         </div>
@@ -166,7 +166,7 @@ export function LeaderboardCardGenerator({
         </button>
       </div>
 
-      <div className="border border-slate-200 rounded-2xl overflow-hidden bg-slate-900 max-w-md">
+      <div className="border border-slate-200 dark:border-slate-700 rounded-2xl overflow-hidden bg-slate-900 max-w-md">
         <canvas ref={canvasRef} className="w-full h-auto block" />
       </div>
     </div>

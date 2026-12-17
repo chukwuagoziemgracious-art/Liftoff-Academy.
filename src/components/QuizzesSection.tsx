@@ -520,7 +520,7 @@ export function QuizzesSection({
 
   if (loading && !activeQuiz && adaptiveQuestions.length === 0) {
     return (
-      <div className="bg-white border border-slate-200 rounded-2xl p-8 text-sm text-slate-500">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-sm text-slate-500 dark:text-slate-400">
         Loading CBT practice engine, mistake notebook &amp; spaced repetition...
       </div>
     );
@@ -537,33 +537,33 @@ export function QuizzesSection({
               setAdaptiveResult(null);
               setAdaptiveQuestions([]);
             }}
-            className="min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50 flex items-center gap-1.5"
+            className="min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-1.5"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Back to Practice Hub</span>
           </button>
         </div>
 
-        <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
           <div className="space-y-1">
-            <div className="text-xs font-medium text-emerald-700">Adaptive Practice Completed</div>
-            <h1 className="font-display text-2xl font-bold text-slate-900">{adaptiveModeLabel}</h1>
-            <p className="text-xs text-slate-600">
+            <div className="text-xs font-medium text-emerald-700 dark:text-emerald-400">Adaptive Practice Completed</div>
+            <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">{adaptiveModeLabel}</h1>
+            <p className="text-xs text-slate-600 dark:text-slate-400">
               Any missed questions have been added to your Mistake Notebook and scheduled for Spaced Repetition (1d → 3d → 7d → 14d → 30d).
             </p>
           </div>
           <div className="flex items-center gap-6 shrink-0">
             <div>
-              <div className="text-xs text-slate-500">Score</div>
-              <div className="font-display text-3xl font-extrabold text-slate-900 tabular-nums">
+              <div className="text-xs text-slate-500 dark:text-slate-400">Score</div>
+              <div className="font-display text-3xl font-extrabold text-slate-900 dark:text-slate-100 tabular-nums">
                 {adaptiveResult.score}/{adaptiveResult.totalQuestions}
               </div>
             </div>
             <div>
-              <div className="text-xs text-slate-500">Accuracy</div>
+              <div className="text-xs text-slate-500 dark:text-slate-400">Accuracy</div>
               <div
                 className={`font-display text-3xl font-extrabold tabular-nums ${
-                  adaptiveResult.percentage >= 65 ? 'text-emerald-600' : 'text-amber-600'
+                  adaptiveResult.percentage >= 65 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'
                 }`}
               >
                 {adaptiveResult.percentage}%
@@ -576,25 +576,25 @@ export function QuizzesSection({
           {adaptiveResult.breakdown.map((item, idx) => (
             <div
               key={item.questionId}
-              className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4"
+              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4"
             >
               <div className="flex items-start justify-between gap-4">
                 <div className="space-y-1">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                     {item.topic}
                   </div>
-                  <div className="font-medium text-sm sm:text-base text-slate-900">
-                    <span className="font-mono text-slate-500 mr-2 tabular-nums">Q{idx + 1}.</span>
+                  <div className="font-medium text-sm sm:text-base text-slate-900 dark:text-slate-100">
+                    <span className="font-mono text-slate-500 dark:text-slate-400 mr-2 tabular-nums">Q{idx + 1}.</span>
                     {item.questionText}
                   </div>
                 </div>
                 {item.isCorrect ? (
-                  <span className="flex items-center gap-1 text-xs font-semibold text-emerald-700 shrink-0">
+                  <span className="flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
                     <CheckCircle2 className="w-4 h-4" />
                     <span>Correct</span>
                   </span>
                 ) : (
-                  <span className="flex items-center gap-1 text-xs font-semibold text-red-700 shrink-0">
+                  <span className="flex items-center gap-1 text-xs font-semibold text-red-700 dark:text-red-400 shrink-0">
                     <XCircle className="w-4 h-4" />
                     <span>Saved to Mistakes</span>
                   </span>
@@ -605,11 +605,11 @@ export function QuizzesSection({
                 {item.options.map((opt, optIdx) => {
                   const isCorrectOpt = optIdx === item.correctIndex;
                   const isSelectedOpt = optIdx === item.selectedIndex;
-                  let style = 'border-slate-200 bg-slate-50 text-slate-700';
+                  let style = 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-700 dark:text-slate-300';
                   if (isCorrectOpt) {
-                    style = 'border-emerald-300 bg-emerald-50 text-emerald-900 font-medium';
+                    style = 'border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-200 font-medium';
                   } else if (isSelectedOpt && !isCorrectOpt) {
-                    style = 'border-red-300 bg-red-50 text-red-900';
+                    style = 'border-red-300 dark:border-red-700 bg-red-50 dark:bg-red-950/50 text-red-900 dark:text-red-200';
                   }
                   return (
                     <div
@@ -648,12 +648,12 @@ export function QuizzesSection({
     const answeredCount = Object.keys(adaptiveAnswers).length;
     return (
       <div className="max-w-3xl mx-auto space-y-6">
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex items-center justify-between gap-4">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 flex items-center justify-between gap-4">
           <div className="min-w-0">
-            <div className="text-xs text-emerald-700 font-semibold truncate">
+            <div className="text-xs text-emerald-700 dark:text-emerald-400 font-semibold truncate">
               {adaptiveModeLabel} · {q.subjectName}
             </div>
-            <div className="font-display font-bold text-sm sm:text-base text-slate-900 tabular-nums">
+            <div className="font-display font-bold text-sm sm:text-base text-slate-900 dark:text-slate-100 tabular-nums">
               Question {adaptiveIdx + 1} of {adaptiveQuestions.length} · {answeredCount} answered
             </div>
           </div>
@@ -662,7 +662,7 @@ export function QuizzesSection({
             <button
               type="button"
               onClick={() => toggleBookmark(q.id)}
-              className="min-h-[40px] px-3 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1"
+              className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-1"
             >
               <Bookmark className={`w-4 h-4 ${q.isBookmarked ? 'fill-amber-500 text-amber-500' : ''}`} />
               <span className="hidden sm:inline">{q.isBookmarked ? 'Saved' : 'Save'}</span>
@@ -670,8 +670,8 @@ export function QuizzesSection({
             <div
               className={`px-3.5 py-2 rounded-xl border font-mono text-sm font-semibold flex items-center gap-2 tabular-nums shrink-0 ${
                 adaptiveSecondsLeft < 60
-                  ? 'bg-red-50 border-red-200 text-red-700'
-                  : 'bg-slate-50 border-slate-200 text-slate-900'
+                  ? 'bg-red-50 dark:bg-red-950/50 border-red-200 dark:border-red-800 text-red-700 dark:text-red-300'
+                  : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100'
               }`}
             >
               <Clock className="w-4 h-4" />
@@ -680,12 +680,12 @@ export function QuizzesSection({
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-7 space-y-6">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-7 space-y-6">
           <div className="space-y-1.5">
-            <span className="inline-block rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold uppercase text-slate-600">
+            <span className="inline-block rounded bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[11px] font-semibold uppercase text-slate-600 dark:text-slate-400">
               {q.topic} · {q.difficulty}
             </span>
-            <p className="font-display text-lg sm:text-xl font-semibold text-slate-900 leading-snug">
+            <p className="font-display text-lg sm:text-xl font-semibold text-slate-900 dark:text-slate-100 leading-snug">
               {q.questionText}
             </p>
           </div>
@@ -704,15 +704,15 @@ export function QuizzesSection({
                   }}
                   className={`w-full min-h-[52px] px-4 py-3 rounded-xl border text-left text-sm sm:text-base flex items-center gap-3.5 transition-colors ${
                     selected
-                      ? 'border-emerald-600 bg-emerald-50 text-emerald-950 font-medium'
-                      : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-800'
+                      ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-950 dark:text-emerald-100 font-medium'
+                      : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200'
                   }`}
                 >
                   <span
                     className={`w-7 h-7 rounded-lg text-xs font-mono font-bold flex items-center justify-center shrink-0 ${
                       selected
                         ? 'bg-emerald-600 text-white'
-                        : 'bg-slate-100 text-slate-700'
+                        : 'bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
                     }`}
                   >
                     {String.fromCharCode(65 + optIdx)}
@@ -723,7 +723,7 @@ export function QuizzesSection({
             })}
           </div>
 
-          <div className="pt-4 border-t border-slate-100 flex flex-wrap gap-2">
+          <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap gap-2">
             {adaptiveQuestions.map((item, idx) => {
               const isAnswered = adaptiveAnswers[item.id] !== undefined;
               const isCurrent = idx === adaptiveIdx;
@@ -734,10 +734,10 @@ export function QuizzesSection({
                   onClick={() => setAdaptiveIdx(idx)}
                   className={`w-10 h-10 rounded-lg font-mono text-xs font-bold border transition-colors tabular-nums ${
                     isCurrent
-                      ? 'bg-slate-900 text-white border-slate-900'
+                      ? 'bg-slate-900 dark:bg-emerald-600 text-white border-slate-900 dark:border-emerald-600'
                       : isAnswered
-                        ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                        : 'bg-white text-slate-600 border-slate-200'
+                        ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
+                        : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                   }`}
                 >
                   {idx + 1}
@@ -746,7 +746,7 @@ export function QuizzesSection({
             })}
           </div>
 
-          <div className="pt-4 border-t border-slate-200 flex items-center justify-between gap-3">
+          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
             <button
               type="button"
               onClick={() => {
@@ -756,7 +756,7 @@ export function QuizzesSection({
                   setAdaptiveIdx((i) => Math.max(0, i - 1));
                 }
               }}
-              className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 flex items-center gap-1.5"
+              className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-1.5"
             >
               <ArrowLeft className="w-4 h-4" />
               <span>{adaptiveIdx === 0 ? 'Exit' : 'Previous'}</span>
@@ -768,7 +768,7 @@ export function QuizzesSection({
                 onClick={() =>
                   setAdaptiveIdx((i) => Math.min(adaptiveQuestions.length - 1, i + 1))
                 }
-                className="min-h-[44px] px-5 py-2 rounded-xl bg-slate-900 text-white text-sm font-semibold flex items-center gap-1.5"
+                className="min-h-[44px] px-5 py-2 rounded-xl bg-slate-900 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-sm font-semibold flex items-center gap-1.5"
               >
                 <span>Next</span>
                 <ArrowRight className="w-4 h-4" />
@@ -800,7 +800,7 @@ export function QuizzesSection({
               setActiveQuiz(null);
               setResult(null);
             }}
-            className="min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50 flex items-center gap-1.5"
+            className="min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-1.5"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Back to Quizzes</span>
@@ -809,33 +809,33 @@ export function QuizzesSection({
           <button
             type="button"
             onClick={() => startQuiz(activeQuiz)}
-            className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-900 text-white text-sm font-semibold flex items-center gap-1.5"
+            className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-900 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-sm font-semibold flex items-center gap-1.5"
           >
             <RotateCcw className="w-4 h-4" />
             <span>Retake Drill</span>
           </button>
         </div>
 
-        <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
           <div className="space-y-1">
-            <div className="text-xs font-medium text-emerald-700">CBT Score Summary</div>
-            <h1 className="font-display text-2xl font-bold text-slate-900">{result.quizTitle}</h1>
-            <p className="text-sm text-slate-600">
+            <div className="text-xs font-medium text-emerald-700 dark:text-emerald-400">CBT Score Summary</div>
+            <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">{result.quizTitle}</h1>
+            <p className="text-sm text-slate-600 dark:text-slate-400">
               Completed {new Date(result.completedAt).toLocaleString()}
             </p>
           </div>
           <div className="flex items-center gap-6 shrink-0">
             <div>
-              <div className="text-xs text-slate-500">Score</div>
-              <div className="font-display text-3xl font-extrabold text-slate-900 tabular-nums">
+              <div className="text-xs text-slate-500 dark:text-slate-400">Score</div>
+              <div className="font-display text-3xl font-extrabold text-slate-900 dark:text-slate-100 tabular-nums">
                 {result.score}/{result.totalQuestions}
               </div>
             </div>
             <div>
-              <div className="text-xs text-slate-500">Percentage</div>
+              <div className="text-xs text-slate-500 dark:text-slate-400">Percentage</div>
               <div
                 className={`font-display text-3xl font-extrabold tabular-nums ${
-                  result.percentage >= 60 ? 'text-emerald-600' : 'text-amber-600'
+                  result.percentage >= 60 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'
                 }`}
               >
                 {result.percentage}%
@@ -845,26 +845,26 @@ export function QuizzesSection({
         </section>
 
         <section className="space-y-4">
-          <h2 className="font-display text-lg font-bold text-slate-900">
+          <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
             Question Review &amp; Explanations
           </h2>
           {result.breakdown.map((item, idx) => (
             <div
               key={item.questionId}
-              className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4"
+              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4"
             >
               <div className="flex items-start justify-between gap-4">
-                <div className="font-medium text-sm sm:text-base text-slate-900">
-                  <span className="font-mono text-slate-500 mr-2 tabular-nums">Q{idx + 1}.</span>
+                <div className="font-medium text-sm sm:text-base text-slate-900 dark:text-slate-100">
+                  <span className="font-mono text-slate-500 dark:text-slate-400 mr-2 tabular-nums">Q{idx + 1}.</span>
                   {item.questionText}
                 </div>
                 {item.isCorrect ? (
-                  <span className="flex items-center gap-1 text-xs font-semibold text-emerald-700 shrink-0">
+                  <span className="flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
                     <CheckCircle2 className="w-4 h-4" />
                     <span>Correct</span>
                   </span>
                 ) : (
-                  <span className="flex items-center gap-1 text-xs font-semibold text-red-700 shrink-0">
+                  <span className="flex items-center gap-1 text-xs font-semibold text-red-700 dark:text-red-400 shrink-0">
                     <XCircle className="w-4 h-4" />
                     <span>Incorrect</span>
                   </span>
@@ -875,11 +875,11 @@ export function QuizzesSection({
                 {item.options.map((opt, optIdx) => {
                   const isCorrectOpt = optIdx === item.correctIndex;
                   const isSelectedOpt = optIdx === item.selectedIndex;
-                  let style = 'border-slate-200 bg-slate-50 text-slate-700';
+                  let style = 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-700 dark:text-slate-300';
                   if (isCorrectOpt) {
-                    style = 'border-emerald-300 bg-emerald-50 text-emerald-900 font-medium';
+                    style = 'border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-200 font-medium';
                   } else if (isSelectedOpt && !isCorrectOpt) {
-                    style = 'border-red-300 bg-red-50 text-red-900';
+                    style = 'border-red-300 dark:border-red-700 bg-red-50 dark:bg-red-950/50 text-red-900 dark:text-red-200';
                   }
                   return (
                     <div
@@ -917,10 +917,10 @@ export function QuizzesSection({
     const answeredCount = Object.keys(answers).length;
     return (
       <div className="max-w-3xl mx-auto space-y-6">
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex items-center justify-between gap-4">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 flex items-center justify-between gap-4">
           <div className="min-w-0">
-            <div className="text-xs text-slate-500 truncate">{activeQuiz.title}</div>
-            <div className="font-display font-bold text-sm sm:text-base text-slate-900 tabular-nums">
+            <div className="text-xs text-slate-500 dark:text-slate-400 truncate">{activeQuiz.title}</div>
+            <div className="font-display font-bold text-sm sm:text-base text-slate-900 dark:text-slate-100 tabular-nums">
               Question {currentIdx + 1} of {questions.length} · {answeredCount} answered
             </div>
           </div>
@@ -928,8 +928,8 @@ export function QuizzesSection({
           <div
             className={`px-3.5 py-2 rounded-xl border font-mono text-sm font-semibold flex items-center gap-2 tabular-nums shrink-0 ${
               secondsLeft < 60
-                ? 'bg-red-50 border-red-200 text-red-700'
-                : 'bg-slate-50 border-slate-200 text-slate-900'
+                ? 'bg-red-50 dark:bg-red-950/50 border-red-200 dark:border-red-800 text-red-700 dark:text-red-300'
+                : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100'
             }`}
           >
             <Clock className="w-4 h-4" />
@@ -937,8 +937,8 @@ export function QuizzesSection({
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-7 space-y-6">
-          <p className="font-display text-lg sm:text-xl font-semibold text-slate-900 leading-snug">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-7 space-y-6">
+          <p className="font-display text-lg sm:text-xl font-semibold text-slate-900 dark:text-slate-100 leading-snug">
             {q.questionText}
           </p>
 
@@ -959,15 +959,15 @@ export function QuizzesSection({
                   }}
                   className={`w-full min-h-[52px] px-4 py-3 rounded-xl border text-left text-sm sm:text-base flex items-center gap-3.5 transition-colors ${
                     selected
-                      ? 'border-emerald-600 bg-emerald-50 text-emerald-950 font-medium'
-                      : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-800'
+                      ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-950 dark:text-emerald-100 font-medium'
+                      : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200'
                   }`}
                 >
                   <span
                     className={`w-7 h-7 rounded-lg text-xs font-mono font-bold flex items-center justify-center shrink-0 ${
                       selected
                         ? 'bg-emerald-600 text-white'
-                        : 'bg-slate-100 text-slate-700'
+                        : 'bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
                     }`}
                   >
                     {String.fromCharCode(65 + optIdx)}
@@ -978,7 +978,7 @@ export function QuizzesSection({
             })}
           </div>
 
-          <div className="pt-4 border-t border-slate-100 flex flex-wrap gap-2">
+          <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap gap-2">
             {questions.map((item, idx) => {
               const isAnswered = answers[item.id] !== undefined;
               const isCurrent = idx === currentIdx;
@@ -989,10 +989,10 @@ export function QuizzesSection({
                   onClick={() => setCurrentIdx(idx)}
                   className={`w-10 h-10 rounded-lg font-mono text-xs font-bold border transition-colors tabular-nums ${
                     isCurrent
-                      ? 'bg-slate-900 text-white border-slate-900'
+                      ? 'bg-slate-900 dark:bg-emerald-600 text-white border-slate-900 dark:border-emerald-600'
                       : isAnswered
-                        ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                        : 'bg-white text-slate-600 border-slate-200'
+                        ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
+                        : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                   }`}
                 >
                   {idx + 1}
@@ -1001,12 +1001,12 @@ export function QuizzesSection({
             })}
           </div>
 
-          <div className="pt-4 border-t border-slate-200 flex items-center justify-between gap-3">
+          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
             <button
               type="button"
               disabled={currentIdx === 0}
               onClick={() => setCurrentIdx((i) => Math.max(0, i - 1))}
-              className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 disabled:opacity-40 flex items-center gap-1.5"
+              className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 flex items-center gap-1.5"
             >
               <ArrowLeft className="w-4 h-4" />
               <span>Previous</span>
@@ -1016,7 +1016,7 @@ export function QuizzesSection({
               <button
                 type="button"
                 onClick={() => setCurrentIdx((i) => Math.min(questions.length - 1, i + 1))}
-                className="min-h-[44px] px-5 py-2 rounded-xl bg-slate-900 text-white text-sm font-semibold flex items-center gap-1.5"
+                className="min-h-[44px] px-5 py-2 rounded-xl bg-slate-900 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-sm font-semibold flex items-center gap-1.5"
               >
                 <span>Next</span>
                 <ArrowRight className="w-4 h-4" />
@@ -1042,16 +1042,16 @@ export function QuizzesSection({
   return (
     <div className="space-y-6">
       <div className="space-y-1">
-        <h1 className="font-display text-2xl font-bold text-slate-900">
+        <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
           Adaptive Practice, CBT &amp; Mistake Notebook
         </h1>
-        <p className="text-sm text-slate-600">
+        <p className="text-sm text-slate-600 dark:text-slate-400">
           Smart drills from our 6,060+ UTME bank, spaced repetition reviews, bookmarked hard questions, and timed CBT sets.
         </p>
       </div>
 
       {notice && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-900">
+        <div className="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 px-4 py-2.5 text-xs font-medium text-emerald-900 dark:text-emerald-200">
           {notice}
         </div>
       )}
@@ -1074,7 +1074,7 @@ export function QuizzesSection({
               className={`inline-flex min-h-[42px] items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
                 active
                   ? 'bg-emerald-700 text-white shadow-xs'
-                  : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
               }`}
             >
               <Icon className="h-4 w-4" />
@@ -1087,8 +1087,8 @@ export function QuizzesSection({
       {/* ADAPTIVE PRACTICE HUB */}
       {sectionTab === 'adaptive' && (
         <div className="space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4">
-            <span className="text-xs font-bold text-slate-700">Drill Length:</span>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+            <span className="text-xs font-bold text-slate-700 dark:text-slate-300">Drill Length:</span>
             <div className="flex gap-2">
               {[10, 15, 20, 40].map((len) => (
                 <button
@@ -1097,8 +1097,8 @@ export function QuizzesSection({
                   onClick={() => setDrillCount(len)}
                   className={`min-h-[38px] rounded-lg px-3 text-xs font-bold ${
                     drillCount === len
-                      ? 'bg-slate-900 text-white'
-                      : 'border border-slate-200 bg-slate-50 text-slate-700'
+                      ? 'bg-slate-900 dark:bg-emerald-600 text-white'
+                      : 'border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
                   }`}
                 >
                   {len} Qs
@@ -1149,22 +1149,22 @@ export function QuizzesSection({
               return (
                 <div
                   key={card.mode}
-                  className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5"
+                  className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5"
                 >
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
-                      <Icon className="h-5 w-5 text-emerald-700" />
-                      <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
+                      <Icon className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
+                      <span className="rounded-md bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
                         {card.badge}
                       </span>
                     </div>
-                    <h2 className="font-display text-base font-bold text-slate-900">{card.title}</h2>
-                    <p className="text-xs leading-relaxed text-slate-600">{card.desc}</p>
+                    <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">{card.title}</h2>
+                    <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">{card.desc}</p>
                   </div>
                   <button
                     type="button"
                     onClick={() => startAdaptiveDrill(card.mode, drillCount)}
-                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800"
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-slate-900 dark:bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 dark:hover:bg-emerald-500"
                   >
                     <Play className="h-3.5 w-3.5" />
                     Start {drillCount}-Question Drill
@@ -1183,18 +1183,18 @@ export function QuizzesSection({
             {quizzes.map((quiz) => (
               <div
                 key={quiz.id}
-                className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-col justify-between gap-4"
+                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 flex flex-col justify-between gap-4"
               >
                 <div className="space-y-2">
-                  <div className="text-xs font-medium text-slate-500 tabular-nums">
+                  <div className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
                     {quiz.subjectName} · {quiz.questionCount} questions · {quiz.durationMinutes} min
                   </div>
-                  <h2 className="font-display text-base font-bold text-slate-900">{quiz.title}</h2>
-                  <p className="text-sm text-slate-600">{quiz.description}</p>
+                  <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">{quiz.title}</h2>
+                  <p className="text-sm text-slate-600 dark:text-slate-400">{quiz.description}</p>
                 </div>
 
-                <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-3">
-                  <span className="text-xs font-medium text-slate-600 tabular-nums">
+                <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+                  <span className="text-xs font-medium text-slate-600 dark:text-slate-400 tabular-nums">
                     {quiz.bestScore !== null && quiz.bestScore !== undefined
                       ? `Best: ${quiz.bestScore}%`
                       : 'Not attempted'}
@@ -1203,7 +1203,7 @@ export function QuizzesSection({
                     type="button"
                     disabled={quiz.questionCount === 0}
                     onClick={() => startQuiz(quiz)}
-                    className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white text-xs font-semibold flex items-center gap-1.5"
+                    className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-semibold flex items-center gap-1.5"
                   >
                     <Play className="w-3.5 h-3.5" />
                     <span>Start CBT</span>
@@ -1213,34 +1213,34 @@ export function QuizzesSection({
             ))}
           </div>
 
-          <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
-            <h2 className="font-display text-lg font-bold text-slate-900">Your Quiz History</h2>
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
+            <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">Your Quiz History</h2>
             {history.length === 0 ? (
-              <p className="text-sm text-slate-500">
+              <p className="text-sm text-slate-500 dark:text-slate-400">
                 No CBT attempts recorded yet. Complete a practice quiz above to track your scores.
               </p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-sm">
                   <thead>
-                    <tr className="border-b border-slate-200 text-xs text-slate-500">
+                    <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
                       <th className="py-2.5 pr-4 font-medium">Assessment</th>
                       <th className="py-2.5 px-4 font-medium">Score</th>
                       <th className="py-2.5 px-4 font-medium">Percentage</th>
                       <th className="py-2.5 pl-4 font-medium">Completed</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {history.map((row) => (
                       <tr key={row.id}>
-                        <td className="py-3 pr-4 font-medium text-slate-900">{row.quizTitle}</td>
-                        <td className="py-3 px-4 font-mono tabular-nums text-slate-700">
+                        <td className="py-3 pr-4 font-medium text-slate-900 dark:text-slate-100">{row.quizTitle}</td>
+                        <td className="py-3 px-4 font-mono tabular-nums text-slate-700 dark:text-slate-300">
                           {row.score}/{row.totalQuestions}
                         </td>
-                        <td className="py-3 px-4 font-mono tabular-nums font-semibold text-emerald-700">
+                        <td className="py-3 px-4 font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-400">
                           {row.percentage}%
                         </td>
-                        <td className="py-3 pl-4 text-xs text-slate-500 tabular-nums">
+                        <td className="py-3 pl-4 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                           {new Date(row.completedAt).toLocaleString()}
                         </td>
                       </tr>
@@ -1256,12 +1256,12 @@ export function QuizzesSection({
       {/* MISTAKE NOTEBOOK */}
       {sectionTab === 'mistakes' && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
             <div>
-              <h2 className="text-sm font-bold text-slate-900">
+              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                 Mistake Notebook ({activeMistakes.length} Active / {mistakes.length} Total)
               </h2>
-              <p className="text-xs text-slate-600">
+              <p className="text-xs text-slate-600 dark:text-slate-400">
                 Every incorrect answer from drills, quizzes, or Weekly Mocks is diagnosed by error pattern with full solutions.
               </p>
             </div>
@@ -1294,8 +1294,8 @@ export function QuizzesSection({
                   onClick={() => setWeaknessFilter(cat)}
                   className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold border transition ${
                     weaknessFilter === cat
-                      ? 'bg-slate-900 text-white border-slate-900'
-                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      ? 'bg-slate-900 dark:bg-emerald-600 text-white border-slate-900 dark:border-emerald-600'
+                      : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
                   }`}
                 >
                   {cat === 'all' ? 'All Categories' : WEAKNESS_LABELS[cat]}
@@ -1305,7 +1305,7 @@ export function QuizzesSection({
           )}
 
           {mistakes.length === 0 ? (
-            <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center text-sm text-slate-500 dark:text-slate-400">
               Your Mistake Notebook is empty right now. Take any practice drill or quiz to populate weak spots automatically.
             </div>
           ) : (
@@ -1316,22 +1316,24 @@ export function QuizzesSection({
                   <div
                     key={m.questionId}
                     className={`rounded-2xl border p-5 space-y-3 ${
-                      m.mastered ? 'border-emerald-200 bg-emerald-50/30' : 'border-slate-200 bg-white'
+                      m.mastered
+                        ? 'border-emerald-200 dark:border-emerald-800 bg-emerald-50/30 dark:bg-emerald-950/20'
+                        : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
                     }`}
                   >
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
                             {m.subjectName || m.subjectId} · {m.topic} · Missed {m.missCount}×
                           </span>
                           {m.weaknessCategory && (
-                            <span className="rounded bg-rose-50 border border-rose-200 px-2 py-0.5 text-[10px] font-bold text-rose-800">
+                            <span className="rounded bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 px-2 py-0.5 text-[10px] font-bold text-rose-800 dark:text-rose-300">
                               {WEAKNESS_LABELS[m.weaknessCategory] ?? m.weaknessCategory}
                             </span>
                           )}
                         </div>
-                        <p className="mt-1 text-sm font-bold text-slate-900">{m.questionText}</p>
+                        <p className="mt-1 text-sm font-bold text-slate-900 dark:text-slate-100">{m.questionText}</p>
                       </div>
                       <button
                         type="button"
@@ -1339,15 +1341,15 @@ export function QuizzesSection({
                         className={`min-h-[38px] rounded-lg px-3 py-1.5 text-xs font-bold ${
                           m.mastered
                             ? 'bg-emerald-600 text-white'
-                            : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                            : 'border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
                         }`}
                       >
                         {m.mastered ? 'Mastered ✓' : 'Mark Mastered'}
                       </button>
                     </div>
-                    <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-700 space-y-2">
+                    <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 p-3 text-xs text-slate-700 dark:text-slate-300 space-y-2">
                       <p>
-                        <strong className="text-emerald-800">Correct Answer:</strong>{' '}
+                        <strong className="text-emerald-800 dark:text-emerald-400">Correct Answer:</strong>{' '}
                         {String.fromCharCode(65 + m.correctIndex)}. {m.options[m.correctIndex]}
                       </p>
                       <StepByStepExplanation
@@ -1369,12 +1371,12 @@ export function QuizzesSection({
       {/* BOOKMARKS & SPACED REPETITION */}
       {sectionTab === 'bookmarks' && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
             <div>
-              <h2 className="text-sm font-bold text-slate-900">
+              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                 Bookmarked Hard Questions ({bookmarkedQuestions.length}) · Spaced Repetition Due ({dueSrCount})
               </h2>
-              <p className="text-xs text-slate-600">
+              <p className="text-xs text-slate-600 dark:text-slate-400">
                 Save tricky calculations and revisit spaced repetition cards right before memory decay.
               </p>
             </div>
@@ -1390,31 +1392,31 @@ export function QuizzesSection({
           </div>
 
           {bookmarkedQuestions.length === 0 ? (
-            <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center text-sm text-slate-500 dark:text-slate-400">
               Tap <strong>Save</strong> during any adaptive drill to bookmark tough questions here for quick revision.
             </div>
           ) : (
             <div className="space-y-3">
               {bookmarkedQuestions.map((bq) => (
-                <div key={bq.id} className="rounded-2xl border border-slate-200 bg-white p-5 space-y-2.5">
+                <div key={bq.id} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-2.5">
                   <div className="flex items-start justify-between gap-3">
                     <div>
-                      <span className="text-[11px] font-bold uppercase text-emerald-700">
+                      <span className="text-[11px] font-bold uppercase text-emerald-700 dark:text-emerald-400">
                         {bq.subjectName} · {bq.topic} ({bq.difficulty})
                       </span>
-                      <p className="mt-1 text-sm font-bold text-slate-900">{bq.questionText}</p>
+                      <p className="mt-1 text-sm font-bold text-slate-900 dark:text-slate-100">{bq.questionText}</p>
                     </div>
                     <button
                       type="button"
                       onClick={() => toggleBookmark(bq.id)}
-                      className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                      className="rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                     >
                       Remove
                     </button>
                   </div>
-                  <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-700 space-y-2">
+                  <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 p-3 text-xs text-slate-700 dark:text-slate-300 space-y-2">
                     <div>
-                      <strong className="text-emerald-800">Answer:</strong>{' '}
+                      <strong className="text-emerald-800 dark:text-emerald-400">Answer:</strong>{' '}
                       {String.fromCharCode(65 + bq.correctIndex)}. {bq.options[bq.correctIndex]}
                     </div>
                     <StepByStepExplanation

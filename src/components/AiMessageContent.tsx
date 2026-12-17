@@ -11,14 +11,14 @@ function renderInline(str: string): ReactNode[] {
   return tokens.map((part, idx) => {
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
       return (
-        <strong key={idx} className="font-bold text-slate-900">
+        <strong key={idx} className="font-bold text-slate-900 dark:text-white">
           {part.slice(2, -2)}
         </strong>
       );
     }
     if (part.startsWith('*') && part.endsWith('*') && part.length > 2 && !part.startsWith('**')) {
       return (
-        <em key={idx} className="italic text-slate-800">
+        <em key={idx} className="italic text-slate-800 dark:text-slate-200">
           {part.slice(1, -1)}
         </em>
       );
@@ -27,7 +27,7 @@ function renderInline(str: string): ReactNode[] {
       return (
         <code
           key={idx}
-          className="px-1.5 py-0.5 rounded bg-slate-200/70 text-slate-900 font-mono text-xs"
+          className="px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-900 dark:text-emerald-300 font-mono text-xs"
         >
           {part.slice(1, -1)}
         </code>
@@ -55,7 +55,7 @@ export function AiMessageContent({ text, isUser = false }: AiMessageContentProps
       const items = [...bulletBuffer];
       bulletBuffer = [];
       elements.push(
-        <ul key={`ul-${elements.length}`} className="my-1.5 ml-4 list-disc space-y-1.5 text-slate-800">
+        <ul key={`ul-${elements.length}`} className="my-1.5 ml-4 list-disc space-y-1.5 text-slate-800 dark:text-slate-200">
           {items.map((item, idx) => (
             <li key={idx} className="pl-1 leading-relaxed">
               {renderInline(item)}
@@ -68,10 +68,10 @@ export function AiMessageContent({ text, isUser = false }: AiMessageContentProps
       const items = [...orderedBuffer];
       orderedBuffer = [];
       elements.push(
-        <div key={`ol-${elements.length}`} className="my-1.5 space-y-1.5 text-slate-800">
+        <div key={`ol-${elements.length}`} className="my-1.5 space-y-1.5 text-slate-800 dark:text-slate-200">
           {items.map((item, idx) => (
             <div key={idx} className="flex items-start gap-2 leading-relaxed">
-              <span className="font-semibold text-emerald-800 shrink-0 tabular-nums">
+              <span className="font-semibold text-emerald-800 dark:text-emerald-400 shrink-0 tabular-nums">
                 {item.num}.
               </span>
               <div className="flex-1">{renderInline(item.text)}</div>
@@ -89,7 +89,7 @@ export function AiMessageContent({ text, isUser = false }: AiMessageContentProps
     elements.push(
       <div
         key={`q-${elements.length}`}
-        className="my-2 border-l-4 border-emerald-600 bg-emerald-50/60 rounded-r-xl px-3.5 py-2.5 space-y-1.5 text-slate-800"
+        className="my-2 border-l-4 border-emerald-600 bg-emerald-50/60 dark:bg-emerald-950/40 rounded-r-xl px-3.5 py-2.5 space-y-1.5 text-slate-800 dark:text-slate-200"
       >
         {quoteLines.map((qLine, idx) => (
           <p key={idx} className="leading-relaxed">
@@ -113,7 +113,7 @@ export function AiMessageContent({ text, isUser = false }: AiMessageContentProps
     if (/^(?:-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
       flushLists();
       flushQuote();
-      elements.push(<hr key={`hr-${i}`} className="border-slate-200 my-2.5" />);
+      elements.push(<hr key={`hr-${i}`} className="border-slate-200 dark:border-slate-700 my-2.5" />);
       continue;
     }
 
@@ -134,13 +134,13 @@ export function AiMessageContent({ text, isUser = false }: AiMessageContentProps
       const title = headingMatch[2];
       if (level <= 2) {
         elements.push(
-          <h3 key={`h-${i}`} className="font-display font-bold text-emerald-950 text-base pt-2">
+          <h3 key={`h-${i}`} className="font-display font-bold text-emerald-950 dark:text-emerald-300 text-base pt-2">
             {renderInline(title)}
           </h3>,
         );
       } else {
         elements.push(
-          <h4 key={`h-${i}`} className="font-display font-bold text-slate-900 text-sm pt-1.5">
+          <h4 key={`h-${i}`} className="font-display font-bold text-slate-900 dark:text-white text-sm pt-1.5">
             {renderInline(title)}
           </h4>,
         );
@@ -166,7 +166,7 @@ export function AiMessageContent({ text, isUser = false }: AiMessageContentProps
 
     flushLists();
     elements.push(
-      <p key={`p-${i}`} className="leading-relaxed text-slate-800">
+      <p key={`p-${i}`} className="leading-relaxed text-slate-800 dark:text-slate-200">
         {renderInline(trimmed)}
       </p>,
     );

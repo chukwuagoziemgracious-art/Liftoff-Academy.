@@ -3,46 +3,11 @@ import type {
   BrainstormingSession,
   RevisionItem,
 } from '../src/types/app.ts';
+import { getExpandedStickyNotes } from './sticky-notes-seed.ts';
+import { getExpandedFlashcards } from './flashcards-seed.ts';
 
 export function getDefaultRevisionItems(now = new Date().toISOString()): RevisionItem[] {
-  const items: RevisionItem[] = [
-    // =====================================
-    // USE OF ENGLISH (subj-english)
-    // =====================================
-    {
-      id: 'rev-eng-note-1',
-      subjectId: 'subj-english',
-      type: 'note',
-      topic: 'Concord & Subject-Verb Agreement',
-      title: '10 High-Yield UTME Concord Traps',
-      summary:
-        'Master tricky singular/plural subject pairings tested every year in Use of English Lexis & Structure.',
-      formulaExpression:
-        'Neither/Either + N1 + nor/or + N2 -> Verb agrees with N2 (nearest noun)\nA number of + plural noun -> Plural verb | The number of + plural noun -> Singular verb\nSubject + "as well as / together with / along with" -> Verb agrees with the FIRST subject',
-      variablesNote:
-        'Uncountable nouns in UTME (information, advice, equipment, furniture, luggage, stationery) NEVER take -s or "many".',
-      examTrap:
-        '"Each of the students ARE" is WRONG — "each/everyone/everybody/none of" takes a singular verb (IS / HAS).',
-      difficulty: 'high_yield',
-      createdAt: now,
-    },
-    {
-      id: 'rev-eng-note-2',
-      subjectId: 'subj-english',
-      type: 'note',
-      topic: 'Oral English & Emphatic Stress',
-      title: 'Emphatic Stress & Vowel Contrast Rule',
-      summary:
-        'A foolproof way to solve JAMB emphatic stress questions in under 10 seconds per question.',
-      formulaExpression:
-        'Pick the question option that CONTRADICTS the CAPITALIZED (stressed) word while keeping every other word in the sentence TRUE.',
-      variablesNote:
-        'Example: "JOHN stole the new car yesterday." -> Question must test WHO stole it ("Did Musa steal the new car yesterday?").',
-      examTrap:
-        'Never select an option that repeats the capitalized word; the stressed word is the correction/answer to a false claim.',
-      difficulty: 'core',
-      createdAt: now,
-    },
+  const legacyFlashcards: RevisionItem[] = [
     {
       id: 'rev-eng-fc-1',
       subjectId: 'subj-english',
@@ -85,80 +50,6 @@ export function getDefaultRevisionItems(now = new Date().toISOString()): Revisio
       difficulty: 'tricky',
       createdAt: now,
     },
-
-    // =====================================
-    // MATHEMATICS (subj-math)
-    // =====================================
-    {
-      id: 'rev-math-form-1',
-      subjectId: 'subj-math',
-      type: 'formula',
-      topic: 'Quadratic Equations & Roots',
-      title: 'Roots, Discriminant & Symmetric Functions',
-      summary: 'All essential quadratic identities for UTME algebra without solving for individual roots.',
-      formulaExpression:
-        'x = [-b ± √(b² - 4ac)] / (2a)\nα + β = -b/a   |   αβ = c/a\nα² + β² = (α + β)² - 2αβ\n1/α + 1/β = (α + β) / (αβ)\nEqual roots: b² - 4ac = 0   |   Real & distinct: b² - 4ac > 0',
-      variablesNote: 'For ax² + bx + c = 0 (a ≠ 0). New equation with roots p, q: x² - (p + q)x + pq = 0.',
-      examTrap: 'Watch the MINUS sign in sum of roots: α + β = -b/a, NOT +b/a.',
-      difficulty: 'high_yield',
-      createdAt: now,
-    },
-    {
-      id: 'rev-math-form-2',
-      subjectId: 'subj-math',
-      type: 'formula',
-      topic: 'Sequences & Series (AP & GP)',
-      title: 'Arithmetic & Geometric Progression Formulas',
-      summary: 'nth term, partial sums, and infinite GP convergence.',
-      formulaExpression:
-        'AP: Tn = a + (n - 1)d   |   Sn = (n/2)[2a + (n - 1)d] = (n/2)(a + l)\nGP: Tn = ar^(n-1)   |   Sn = a(rⁿ - 1)/(r - 1) or a(1 - rⁿ)/(1 - r)\nSum to infinity S∞ = a / (1 - r), valid ONLY when |r| < 1',
-      variablesNote: 'a = first term, d = common difference (T2 - T1), r = common ratio (T2 / T1).',
-      examTrap: 'In geometric mean of positive a and c: b = √(ac). Check whether r can be negative too!',
-      difficulty: 'core',
-      createdAt: now,
-    },
-    {
-      id: 'rev-math-form-3',
-      subjectId: 'subj-math',
-      type: 'formula',
-      topic: 'Trigonometry & Coordinate Geometry',
-      title: 'Special Angles, Identities & Straight Line Formulas',
-      summary: 'No calculator is needed in UTME when special trig ratios and line formulas are memorized.',
-      formulaExpression:
-        'sin²θ + cos²θ = 1   |   1 + tan²θ = sec²θ   |   sin(A±B) = sinAcosB ± cosAsinB\nGradient m = (y2 - y1)/(x2 - x1)   |   Perpendicular lines: m1 × m2 = -1\nDistance = √[(x2 - x1)² + (y2 - y1)²]   |   Midpoint = ((x1+x2)/2, (y1+y2)/2)',
-      variablesNote: 'Special angles: sin30° = cos60° = 1/2; sin45° = cos45° = √2/2; sin60° = cos30° = √3/2; tan30° = 1/√3, tan60° = √3.',
-      examTrap: 'Remember CAST rule: All (Q1), Sin (Q2: 180-θ), Tan (Q3: 180+θ), Cos (Q4: 360-θ) positive.',
-      difficulty: 'high_yield',
-      createdAt: now,
-    },
-    {
-      id: 'rev-math-form-4',
-      subjectId: 'subj-math',
-      type: 'formula',
-      topic: 'Calculus, Matrices & Mensuration',
-      title: 'Differentiation, Integration & Determinants',
-      summary: 'Core rules for tangents, stationary points, areas, and 2×2 / 3×3 matrices.',
-      formulaExpression:
-        'd/dx(xⁿ) = n x^(n-1)   |   ∫ xⁿ dx = x^(n+1)/(n+1) + C (n ≠ -1)\nStationary point: dy/dx = 0 (Max if d²y/dx² < 0, Min if d²y/dx² > 0)\n2×2 Matrix A = [[a,b],[c,d]]: det(A) = ad - bc; A⁻¹ = (1/det)[[d,-b],[-c,a]]',
-      variablesNote: 'Singular matrix means det(A) = 0 (no inverse exists). Volume of cone = (1/3)πr²h; sphere = (4/3)πr³.',
-      examTrap: 'Don’t swap signs wrongly in 2×2 inverse: swap a & d, negate b & c.',
-      difficulty: 'tricky',
-      createdAt: now,
-    },
-    {
-      id: 'rev-math-note-1',
-      subjectId: 'subj-math',
-      type: 'note',
-      topic: 'Logarithms, Indices & Surds',
-      title: 'Logarithm & Index Laws Rapid Reference',
-      summary: 'Convert bases cleanly and handle fractional/negative indices without arithmetic slips.',
-      formulaExpression:
-        'a⁰ = 1, a⁻ⁿ = 1/aⁿ, a^(m/n) = (ⁿ√a)ᵐ\nlog_b(xy) = log_b(x) + log_b(y)   |   log_b(x/y) = log_b(x) - log_b(y)\nlog_b(xᵏ) = k log_b(x)   |   log_a(b) = 1 / log_b(a)',
-      variablesNote: 'Always convert log_b(x) = y into exponential form b^y = x when stuck.',
-      examTrap: 'log(x + y) is NOT log(x) + log(y). Also reject negative arguments inside log(x)!',
-      difficulty: 'core',
-      createdAt: now,
-    },
     {
       id: 'rev-math-fc-1',
       subjectId: 'subj-math',
@@ -187,66 +78,6 @@ export function getDefaultRevisionItems(now = new Date().toISOString()): Revisio
       difficulty: 'core',
       createdAt: now,
     },
-
-    // =====================================
-    // PHYSICS (subj-physics)
-    // =====================================
-    {
-      id: 'rev-phy-form-1',
-      subjectId: 'subj-physics',
-      type: 'formula',
-      topic: 'Mechanics, Projectiles & Circular Motion',
-      title: 'Kinematics, Projectiles & Momentum Sheet',
-      summary: 'Complete equations of motion, parabolic trajectories, and Newton’s laws.',
-      formulaExpression:
-        'v = u + at   |   s = ut + ½at²   |   v² = u² + 2as\nProjectile: T = 2u sinθ / g   |   H = u² sin²θ / (2g)   |   R = u² sin(2θ) / g\nMomentum p = mv   |   Impulse FΔt = m(v - u)\nCentripetal Force Fc = mv² / r = mω²r',
-      variablesNote: 'Maximum range occurs at θ = 45°, where R_max = u²/g. Take g = 10 m s⁻² unless stated.',
-      examTrap: 'At maximum height of a projectile, vertical velocity vy = 0, but horizontal vx = u cosθ is NOT zero.',
-      difficulty: 'high_yield',
-      createdAt: now,
-    },
-    {
-      id: 'rev-phy-form-2',
-      subjectId: 'subj-physics',
-      type: 'formula',
-      topic: 'Thermal Physics & Gas Laws',
-      title: 'Heat Capacity, Latent Heat & Ideal Gas Equations',
-      summary: 'Calorimetry and gas expansion equations in SI and Kelvin.',
-      formulaExpression:
-        'Q = mcΔθ (temp change)   |   Q = mL (phase change at constant temp)\nP1V1 / T1 = P2V2 / T2   |   PV = nRT\nLinear expansivity α = ΔL / (L1 Δθ)   |   β ≈ 2α, γ ≈ 3α',
-      variablesNote: 'ALWAYS convert °C to Kelvin (K = °C + 273) BEFORE using any gas law!',
-      examTrap: 'Using °C directly in P1V1/T1 = P2V2/T2 is the #1 thermal physics error in UTME.',
-      difficulty: 'core',
-      createdAt: now,
-    },
-    {
-      id: 'rev-phy-form-3',
-      subjectId: 'subj-physics',
-      type: 'formula',
-      topic: 'Waves, Optics & Electricity',
-      title: 'Optics, Ohm’s Law, AC Circuits & Radioactivity',
-      summary: 'Lens/mirror equations, EMF/internal resistance, RLC impedance, and nuclear decay.',
-      formulaExpression:
-        'v = fλ   |   1/f = 1/u + 1/v   |   n = sin i / sin r = 1 / sin C = real depth / apparent depth\nE = I(R + r) = V + Ir   |   P = IV = I²R = V²/R\nAC Impedance Z = √[R² + (XL - XC)²],   XL = 2πfL,   XC = 1/(2πfC)\nHalf-life: N = N0 (1/2)^n where n = t / T½',
-      variablesNote: 'Real-is-Positive convention: f > 0 for converging lens/concave mirror, f < 0 for diverging lens/convex mirror.',
-      examTrap: 'At resonance in an RLC circuit, XL = XC so Z = R (minimum impedance, maximum current).',
-      difficulty: 'high_yield',
-      createdAt: now,
-    },
-    {
-      id: 'rev-phy-note-1',
-      subjectId: 'subj-physics',
-      type: 'note',
-      topic: 'Scalars, Vectors & Machines',
-      title: 'Mechanical Advantage, Velocity Ratio & Efficiency',
-      summary: 'How pulley systems, inclined planes, and screw jacks score easy marks.',
-      formulaExpression:
-        'Efficiency η = (MA / VR) × 100% = (Work output / Work input) × 100%\nInclined plane: VR = 1 / sinθ   |   Screw jack: VR = 2πr / p   |   Wheel & axle: VR = R / r',
-      variablesNote: 'Velocity Ratio (VR) depends strictly on machine geometry (never friction); MA decreases with friction.',
-      examTrap: 'For a block-and-tackle pulley system, VR equals the total number of pulleys (ropes supporting the load).',
-      difficulty: 'core',
-      createdAt: now,
-    },
     {
       id: 'rev-phy-fc-1',
       subjectId: 'subj-physics',
@@ -259,38 +90,6 @@ export function getDefaultRevisionItems(now = new Date().toISOString()): Revisio
         'hf = Φ + KE_max = hf₀ + ½mv²_max. Increasing light FREQUENCY increases KE_max; increasing light INTENSITY only increases the NUMBER of electrons emitted per second (current).',
       memoryHook: 'Frequency boosts Energy (KE); Intensity boosts Quantity (Current).',
       difficulty: 'tricky',
-      createdAt: now,
-    },
-
-    // =====================================
-    // CHEMISTRY (subj-chemistry)
-    // =====================================
-    {
-      id: 'rev-chem-form-1',
-      subjectId: 'subj-chemistry',
-      type: 'formula',
-      topic: 'Stoichiometry, Molarity & Gas Laws',
-      title: 'Mole Concept, Titration & Faraday Formulas',
-      summary: 'Essential calculations for Quantitative Analysis & Electrolysis in UTME.',
-      formulaExpression:
-        'n = mass / Mr = C × V(dm³) = V_gas(dm³) / 22.4 (at STP)\nTitration: (Ca Va) / (Cb Vb) = na / nb\npH = -log10[H⁺]   |   pH + pOH = 14\nElectrolysis: m = (M × I × t) / (z × F), where F = 96,500 C mol⁻¹',
-      variablesNote: '1 dm³ = 1000 cm³. Convert cm³ to dm³ by dividing by 1000.',
-      examTrap: 'In electrolysis of Cu²⁺ -> Cu, z = 2 electrons (2 Faradays deposit 1 mole = 63.5 g Cu); for Al³⁺, z = 3.',
-      difficulty: 'high_yield',
-      createdAt: now,
-    },
-    {
-      id: 'rev-chem-note-1',
-      subjectId: 'subj-chemistry',
-      type: 'note',
-      topic: 'Chemical Equilibrium & Periodic Trends',
-      title: 'Le Chatelier’s Principle & Periodic Table Cheat Sheet',
-      summary: 'Predict equilibrium shifts and periodic trends instantaneously.',
-      formulaExpression:
-        'Increase P -> shifts to side with FEWER gas moles\nIncrease T -> shifts in ENDOTHERMIC direction (ΔH > 0)\nCatalyst -> speeds up BOTH forward & reverse equally (NO shift in equilibrium position)\nAcross Period (L->R): Atomic radius DECREASES; Ionization energy & Electronegativity INCREASE',
-      variablesNote: 'Acidic oxides = non-metal oxides (SO2, NO2, CO2); Amphoteric = Al2O3, ZnO, PbO ("ZAP").',
-      examTrap: 'Changing pressure has ZERO effect if total gas moles on left equals total gas moles on right (e.g. H2 + I2 ⇌ 2HI).',
-      difficulty: 'core',
       createdAt: now,
     },
     {
@@ -321,38 +120,6 @@ export function getDefaultRevisionItems(now = new Date().toISOString()): Revisio
       difficulty: 'tricky',
       createdAt: now,
     },
-
-    // =====================================
-    // BIOLOGY (subj-biology)
-    // =====================================
-    {
-      id: 'rev-bio-note-1',
-      subjectId: 'subj-biology',
-      type: 'note',
-      topic: 'Cell Biology, Enzymes & Transport',
-      title: 'Cell Organelles, Osmosis & Mitosis vs Meiosis',
-      summary: 'Core cellular functions and transport contrasts asked annually in JAMB Biology.',
-      formulaExpression:
-        'Plant cell ONLY: Cellulose cell wall, Chloroplasts, Large central vacuole\nAnimal cell ONLY: Centrioles (in most), Small temporary vacuoles\nMitosis: 2 identical diploid (2n) somatic cells | Meiosis: 4 genetically varied haploid (n) gametes',
-      variablesNote: 'Plasmolysis occurs when a plant cell is placed in a HYPERTONIC solution and water leaves by osmosis.',
-      examTrap: 'Red blood cells BURST (haemolysis) in hypotonic solution because they lack a cell wall; plant cells merely become turgid.',
-      difficulty: 'core',
-      createdAt: now,
-    },
-    {
-      id: 'rev-bio-note-2',
-      subjectId: 'subj-biology',
-      type: 'note',
-      topic: 'Genetics, Ecology & Hormones',
-      title: 'Mendelian Ratios, Blood Groups & Plant Hormones',
-      summary: 'High-yield genetics crosses, ABO inheritance, and tropisms.',
-      formulaExpression:
-        'Monohybrid F2 (Tt × Tt): Phenotypic 3:1 | Genotypic 1:2:1\nDihybrid F2 (TtRr × TtRr): Phenotypic 9:3:3:1\nTest Cross (Tt × tt): 1:1 ratio\nBlood Group O = universal donor (no A/B antigens); AB = universal recipient (no anti-A/anti-B antibodies)',
-      variablesNote: 'Auxins promote cell elongation & phototropism; Gibberellins stimulate stem elongation & seed germination; Abscisic acid induces dormancy.',
-      examTrap: 'Colour blindness & haemophilia are X-linked RECESSIVE traits — fathers pass them to daughters (carriers), never to sons!',
-      difficulty: 'high_yield',
-      createdAt: now,
-    },
     {
       id: 'rev-bio-fc-1',
       subjectId: 'subj-biology',
@@ -367,54 +134,18 @@ export function getDefaultRevisionItems(now = new Date().toISOString()): Revisio
       difficulty: 'tricky',
       createdAt: now,
     },
-
-    // =====================================
-    // GOVERNMENT (subj-government)
-    // =====================================
-    {
-      id: 'rev-gov-note-1',
-      subjectId: 'subj-government',
-      type: 'note',
-      topic: 'Nigerian Constitutional Development',
-      title: '1922 Clifford to 1999 Constitution Key Milestones',
-      summary: 'Every landmark constitutional feature JAMB Government asks repeatedly.',
-      formulaExpression:
-        '1922 Clifford: First elective principle (Lagos 3, Calabar 1); NNDP formed\n1946 Richards: Regionalism introduced (North, West, East)\n1951 Macpherson: Quasi-federalism; central Council of Ministers\n1954 Lyttleton: True federalism established\n1963 Republican: Nigerian President (Azikiwe) replaced Queen; Privy Council abolished\n1979 & 1999: Presidential system, bicameral NASS (Senate + Reps)',
-      variablesNote: '1976 Local Government Reform (Obasanjo) made LGAs a uniform third tier of government nationwide.',
-      examTrap: 'Nigeria’s FIRST executive President was Alhaji Shehu Shagari (1979), while Dr. Nnamdi Azikiwe was the 1963 Ceremonial President.',
-      difficulty: 'high_yield',
-      createdAt: now,
-    },
     {
       id: 'rev-gov-fc-1',
       subjectId: 'subj-government',
       type: 'flashcard',
-      topic: 'Pre-Colonial Administration & International Orgs',
+      topic: 'Pre-Colonial Administration',
       title: 'Hausa/Fulani vs Igbo vs Yoruba Pre-Colonial Systems',
       summary: 'Contrast pre-colonial Nigerian political structures.',
       flashcardFront: 'Compare the Hausa/Fulani Emirate, Yoruba Oyo Empire, and Igbo pre-colonial systems.',
       flashcardBack:
-        'Hausa/Fulani: Highly centralized theocratic emirate (Emir, Sharia law, Galadima/Waziri/Madawaki). Yoruba (Oyo): Constitutional monarchy with checks & balances (Alaafin checked by Oyomesi led by Bashorun & Ogboni). Igbo: Decentralized/acephalous ("segmentary") village democracy (Ohanaeze / Age grades / Ozo).',
+        'Hausa/Fulani: Highly centralized theocratic emirate (Emir, Sharia law). Yoruba (Oyo): Constitutional monarchy with checks & balances (Alaafin checked by Oyomesi & Ogboni). Igbo: Decentralized/acephalous village democracy (Ohanaeze / Age grades).',
       memoryHook: 'Hausa = Centralized, Yoruba = Checks & Balances, Igbo = Village Democracy.',
       difficulty: 'core',
-      createdAt: now,
-    },
-
-    // =====================================
-    // ECONOMICS (subj-economics)
-    // =====================================
-    {
-      id: 'rev-eco-form-1',
-      subjectId: 'subj-economics',
-      type: 'formula',
-      topic: 'Elasticity, Cost Curves & National Income',
-      title: 'Essential Economics Calculations Sheet',
-      summary: 'Formulas tested in UTME Economics numerical & graph problems.',
-      formulaExpression:
-        'PED = (%ΔQd) / (%ΔP) = (ΔQ / Q1) ÷ (ΔP / P1)\nTC = TFC + TVC   |   AC = TC / Q   |   MC = ΔTC / ΔQ\nMultiplier k = 1 / (1 - MPC) = 1 / MPS\nGDP at market price + Net Factor Income from Abroad = GNP\nDependency Ratio = (Ages 0–14 + 65+) / Working Population (15–64) × 100%',
-      variablesNote: 'Perfectly inelastic demand (PED = 0): vertical line. Unitary elastic (PED = 1): rectangular hyperbola.',
-      examTrap: 'Marginal Cost (MC) always cuts Average Total Cost (ATC) and Average Variable Cost (AVC) at their MINIMUM points.',
-      difficulty: 'high_yield',
       createdAt: now,
     },
     {
@@ -428,24 +159,6 @@ export function getDefaultRevisionItems(now = new Date().toISOString()): Revisio
       flashcardBack:
         'Contractionary monetary policy: 1) Raise Bank Rate / MPR, 2) Sell government securities via Open Market Operations (OMO), 3) Raise Cash Reserve Ratio (CRR) to shrink commercial banks’ lending.',
       memoryHook: 'To fight Inflation: CBN SELLS securities (sucks cash out) & RAISES rates.',
-      difficulty: 'core',
-      createdAt: now,
-    },
-
-    // =====================================
-    // LITERATURE IN ENGLISH (subj-literature)
-    // =====================================
-    {
-      id: 'rev-lit-note-1',
-      subjectId: 'subj-literature',
-      type: 'note',
-      topic: 'Literary Devices & Prosody',
-      title: 'Poetic Devices, Figures of Speech & Drama Terms',
-      summary: 'High-yield literary appreciation definitions for unseen prose/poetry.',
-      formulaExpression:
-        'Oxymoron: Two contradictory words side-by-side ("open secret")\nParadox: Contradictory statement revealing a deeper truth ("The child is father of the man")\nSynecdoche: Part represents whole ("All hands on deck") | Metonymy: Associated object ("The Crown" for King)\nEnjambment: Run-on poetic line without punctuation at the end',
-      variablesNote: 'Dramatic irony: audience knows a vital truth that the character on stage does not know.',
-      examTrap: 'Distinguish Euphemism (mild expression for harsh reality: "passed away") from Hyperbole (deliberate exaggeration).',
       difficulty: 'core',
       createdAt: now,
     },
@@ -463,24 +176,6 @@ export function getDefaultRevisionItems(now = new Date().toISOString()): Revisio
       difficulty: 'high_yield',
       createdAt: now,
     },
-
-    // =====================================
-    // GEOGRAPHY (subj-geography)
-    // =====================================
-    {
-      id: 'rev-geo-form-1',
-      subjectId: 'subj-geography',
-      type: 'formula',
-      topic: 'Map Reading, Time & Gradient',
-      title: 'Scale, Time Zone, Gradient & Temperature Lapse Rate',
-      summary: 'Every calculation JAMB Geography tests on topographic maps and longitude.',
-      formulaExpression:
-        'Longitude Time: 15° = 1 hour (4 minutes per 1°). East = ADD (+), West = SUBTRACT (-)\nGradient = Vertical Interval (VI) / Horizontal Equivalent (HE) -> expressed as 1 : x\nMap Area Scale: If Linear scale = 1 : S, Area ratio = 1 : S²\nEnvironmental Lapse Rate: Temperature drops ~6.5°C per 1000 m ascent',
-      variablesNote: 'Convert map distance using RF (e.g. 1:50,000 means 1 cm on map = 0.5 km on ground).',
-      examTrap: 'Gradient numerator MUST be converted to the SAME unit as denominator (e.g. metres to metres) before simplifying to 1 : x.',
-      difficulty: 'high_yield',
-      createdAt: now,
-    },
     {
       id: 'rev-geo-fc-1',
       subjectId: 'subj-geography',
@@ -492,24 +187,6 @@ export function getDefaultRevisionItems(now = new Date().toISOString()): Revisio
       flashcardBack:
         'Limestone -> Marble. Sandstone -> Quartzite. Shale/Clay -> Slate. Granite -> Gneiss. Coal -> Graphite.',
       memoryHook: 'Li-Ma, Sa-Qu, Sh-Sl, Gr-Gn.',
-      difficulty: 'core',
-      createdAt: now,
-    },
-
-    // =====================================
-    // AGRICULTURAL SCIENCE (subj-agric)
-    // =====================================
-    {
-      id: 'rev-agr-note-1',
-      subjectId: 'subj-agric',
-      type: 'note',
-      topic: 'Soil Science, Fertilizers & Crop Protection',
-      title: 'NPK Nutrients, Soil pH & Crop Disease Vectors',
-      summary: 'Essential Agronomy & Animal Husbandry revision.',
-      formulaExpression:
-        'Nitrogen (N): Leafy/vegetative growth (deficiency -> chlorosis / yellowing of lower leaves)\nPhosphorus (P): Root development & flowering/fruiting\nPotassium (K): Stalk strength, disease resistance & tuber formation\nSoil Acidity Correction: Apply Agricultural Lime (CaCO3 / CaO)',
-      variablesNote: 'Viral crop diseases & vectors: Cassava Mosaic -> Whitefly; Groundnut Rosette -> Aphids; Cocoa Swollen Shoot -> Mealybugs.',
-      examTrap: 'Ammonium sulphate ((NH4)2SO4) increases soil ACIDITY over time; limestone reduces acidity.',
       difficulty: 'core',
       createdAt: now,
     },
@@ -527,24 +204,6 @@ export function getDefaultRevisionItems(now = new Date().toISOString()): Revisio
       difficulty: 'high_yield',
       createdAt: now,
     },
-
-    // =====================================
-    // CHRISTIAN RELIGIOUS STUDIES (subj-crs)
-    // =====================================
-    {
-      id: 'rev-crs-note-1',
-      subjectId: 'subj-crs',
-      type: 'note',
-      topic: 'Sovereignty, Leadership & Synoptic Gospels',
-      title: 'Key Old Testament Prophets, Kings & New Testament Themes',
-      summary: 'Connect scriptural episodes to moral lessons and governance tested in UTME CRS.',
-      formulaExpression:
-        'Saul’s Rejection: Spared King Agag & best Amalekite livestock (1 Sam 15) — "To obey is better than sacrifice"\nElijah on Mt Carmel: Confronted 450 prophets of Baal under Ahab & Jezebel\nAmos: Social justice prophet in Northern Kingdom (Israel) under Jeroboam II\nHosea: Steadfast love despite spiritual unfaithfulness (symbolized by marriage to Gomer)',
-      variablesNote: 'Synoptic Gospels = Matthew, Mark, Luke (share similar narrative outline; Mark is shortest/earliest).',
-      examTrap: 'King Rehoboam’s harsh refusal of tax/labour relief caused the division of Israel (10 northern tribes under Jeroboam I).',
-      difficulty: 'core',
-      createdAt: now,
-    },
     {
       id: 'rev-crs-fc-1',
       subjectId: 'subj-crs',
@@ -559,24 +218,6 @@ export function getDefaultRevisionItems(now = new Date().toISOString()): Revisio
       difficulty: 'high_yield',
       createdAt: now,
     },
-
-    // =====================================
-    // COMMERCE (subj-commerce)
-    // =====================================
-    {
-      id: 'rev-com-note-1',
-      subjectId: 'subj-commerce',
-      type: 'note',
-      topic: 'Business Units, Trade & Banking',
-      title: 'Documents of Foreign Trade, Cheques & Insurance',
-      summary: 'Essential commercial law, marine insurance, and business ownership facts.',
-      formulaExpression:
-        'Bill of Lading: Document of title + receipt for goods shipped by sea\nLetter of Credit: Bank guarantee of payment to exporter\nPrinciples of Insurance: Utmost Good Faith (Uberrimae Fidei), Insurable Interest, Indemnity, Subrogation, Contribution, Proximate Cause',
-      variablesNote: 'Assurance covers events certain to happen (life/death); Insurance covers risks that may or may not happen (fire, burglary).',
-      examTrap: 'Endorsement of a cheque turns an order cheque transferable; crossing ("A/C Payee Only") restricts payment to a bank account.',
-      difficulty: 'core',
-      createdAt: now,
-    },
     {
       id: 'rev-com-fc-1',
       subjectId: 'subj-commerce',
@@ -588,24 +229,6 @@ export function getDefaultRevisionItems(now = new Date().toISOString()): Revisio
       flashcardBack:
         'Working Capital = Current Assets - Current Liabilities.\nRate of Stock Turnover = Cost of Goods Sold ÷ Average Stock (where Average Stock = [Opening + Closing] / 2).',
       memoryHook: 'Working Capital = Liquid Assets minus Short-term Debts.',
-      difficulty: 'high_yield',
-      createdAt: now,
-    },
-
-    // =====================================
-    // PRINCIPLES OF ACCOUNTING (subj-accounting)
-    // =====================================
-    {
-      id: 'rev-acc-form-1',
-      subjectId: 'subj-accounting',
-      type: 'formula',
-      topic: 'Final Accounts, Depreciation & Ratios',
-      title: 'Accounting Equation, Depreciation & Financial Ratios',
-      summary: 'Core formulas for Ledger, Partnership, Manufacturing & Ratio analysis.',
-      formulaExpression:
-        'Assets = Capital + Liabilities\nCOGS = Opening Stock + Purchases + Carriage Inwards - Returns Outwards - Closing Stock\nStraight-Line Depreciation = (Cost - Scrap Value) / Useful Life\nCurrent Ratio = Current Assets / Current Liabilities   |   Acid-Test = (CA - Stock) / CL',
-      variablesNote: 'Carriage INWARDS adds to Purchases (Trading A/c); Carriage OUTWARDS is an Expense (Profit & Loss A/c).',
-      examTrap: 'Provision for Bad Debts INCREASE is debited to P&L (expense); DECREASE is credited to P&L (income).',
       difficulty: 'high_yield',
       createdAt: now,
     },
@@ -625,7 +248,11 @@ export function getDefaultRevisionItems(now = new Date().toISOString()): Revisio
     },
   ];
 
-  return items;
+  return [
+    ...getExpandedStickyNotes(now),
+    ...legacyFlashcards,
+    ...getExpandedFlashcards(now),
+  ];
 }
 
 export function getDefaultUtmeAnnouncements(now = new Date().toISOString()): Announcement[] {
@@ -757,6 +384,38 @@ export const BRAINSTORMING_TEMPLATES: Array<{
   },
 ];
 
+export interface PreviousStudySubjectSlot {
+  subjectId: string;
+  subjectName: string;
+  nightTaughtLabel: string;
+}
+
+/**
+ * Matches the Mon–Sat 8:00 PM cooperative tutorial timetable so the 8:00 AM
+ * Brainstorming 50-MCQ challenge tests the exact subject taught the night before.
+ *  - Mon (1) -> Sat night: Use of English
+ *  - Tue (2) -> Mon night: Physics
+ *  - Wed (3) -> Tue night: Chemistry
+ *  - Thu (4) -> Wed night: Biology
+ *  - Fri (5) -> Thu night: Mathematics
+ *  - Sat (6) -> Fri night: Government
+ */
+export const PREVIOUS_NIGHT_SUBJECT_BY_DAY: Record<number, PreviousStudySubjectSlot> = {
+  1: { subjectId: 'subj-english', subjectName: 'Use of English', nightTaughtLabel: 'Saturday Night Tutorial' },
+  2: { subjectId: 'subj-physics', subjectName: 'Physics', nightTaughtLabel: 'Monday Night Tutorial' },
+  3: { subjectId: 'subj-chemistry', subjectName: 'Chemistry', nightTaughtLabel: 'Tuesday Night Tutorial' },
+  4: { subjectId: 'subj-biology', subjectName: 'Biology', nightTaughtLabel: 'Wednesday Night Tutorial' },
+  5: { subjectId: 'subj-math', subjectName: 'Mathematics', nightTaughtLabel: 'Thursday Night Tutorial' },
+  6: { subjectId: 'subj-government', subjectName: 'Government', nightTaughtLabel: 'Friday Night Tutorial' },
+};
+
+export function getPreviousStudySubjectSlot(dayOfWeekIndex: number): PreviousStudySubjectSlot {
+  return (
+    PREVIOUS_NIGHT_SUBJECT_BY_DAY[dayOfWeekIndex] ??
+    PREVIOUS_NIGHT_SUBJECT_BY_DAY[1]
+  );
+}
+
 export function createBrainstormingSessionForDate(
   dateKey: string,
   dayIndexNum: number,
@@ -771,6 +430,7 @@ export function createBrainstormingSessionForDate(
     title: tpl.title,
     prompt: tpl.prompt,
     guidancePoints: tpl.guidancePoints,
+    mode: 'discussion',
     status: 'live',
     responses: [],
     createdAt: now,

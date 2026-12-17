@@ -16,6 +16,8 @@ import {
   Play,
   RotateCcw,
   Search,
+  Video,
+  WifiOff,
 } from 'lucide-react';
 import bioCellImg from '../assets/images/bio_cell_structure_1797072186711.jpg';
 import bioEcologyImg from '../assets/images/bio_ecology_foodweb_1797072188521.jpg';
@@ -105,7 +107,10 @@ function getBiologyDiagram(lesson: Lesson): BiologyFigure {
   };
 }
 
-function renderInlineFormatting(str: string, strongClass = 'font-bold text-slate-900') {
+function renderInlineFormatting(
+  str: string,
+  strongClass = 'font-bold text-slate-900 dark:text-slate-100',
+) {
   const tokens = str.split(/(\*\*[^*]+\*\*)/g);
   return tokens.map((part, i) => {
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
@@ -159,7 +164,7 @@ function renderMarkdownContent(
       elements.push(
         <div
           key={`wx-${exampleCounter}-${elements.length}`}
-          className="my-5 border-l-4 border-emerald-600 bg-emerald-50/35 pl-4 pr-3 py-3 rounded-r-xl space-y-2"
+          className="my-5 border-l-4 border-emerald-600 bg-emerald-50/40 dark:bg-emerald-950/30 pl-4 pr-3 py-3 rounded-r-xl space-y-2"
         >
           {workedExampleBuffer}
         </div>,
@@ -174,7 +179,10 @@ function renderMarkdownContent(
     const text = paragraphBuffer.join(' ');
     paragraphBuffer = [];
     pushElement(
-      <p key={`p-${elements.length}-${workedExampleBuffer.length}`} className={`text-slate-700 ${bodySizeClass}`}>
+      <p
+        key={`p-${elements.length}-${workedExampleBuffer.length}`}
+        className={`text-slate-700 dark:text-slate-300 ${bodySizeClass}`}
+      >
         {renderInlineFormatting(text)}
       </p>,
     );
@@ -187,7 +195,7 @@ function renderMarkdownContent(
       pushElement(
         <ul
           key={`ul-${elements.length}-${workedExampleBuffer.length}`}
-          className={`my-2.5 ml-5 list-disc space-y-2 text-slate-700 ${bodySizeClass}`}
+          className={`my-2.5 ml-5 list-disc space-y-2 text-slate-700 dark:text-slate-300 ${bodySizeClass}`}
         >
           {items.map((item, idx) => (
             <li key={idx} className="pl-1">
@@ -203,7 +211,7 @@ function renderMarkdownContent(
       pushElement(
         <ol
           key={`ol-${elements.length}-${workedExampleBuffer.length}`}
-          className={`my-2.5 ml-5 list-decimal space-y-2 text-slate-700 ${bodySizeClass}`}
+          className={`my-2.5 ml-5 list-decimal space-y-2 text-slate-700 dark:text-slate-300 ${bodySizeClass}`}
         >
           {items.map((item, idx) => (
             <li key={idx} className="pl-1">
@@ -235,7 +243,7 @@ function renderMarkdownContent(
       elements.push(
         <h2
           key={`h1-${i}`}
-          className="font-display text-xl sm:text-2xl font-bold text-slate-900 pt-2 pb-2.5 border-b border-slate-200 tracking-tight"
+          className="font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-white pt-2 pb-2.5 border-b border-slate-200 dark:border-slate-700 tracking-tight"
         >
           {renderInlineFormatting(trimmed.slice(2))}
         </h2>,
@@ -249,7 +257,7 @@ function renderMarkdownContent(
       elements.push(
         <h3
           key={`h2-${i}`}
-          className="font-display text-lg sm:text-xl font-bold text-emerald-950 pt-4 pb-1"
+          className="font-display text-lg sm:text-xl font-bold text-emerald-950 dark:text-emerald-300 pt-4 pb-1"
         >
           {renderInlineFormatting(trimmed.slice(3))}
         </h3>,
@@ -260,7 +268,10 @@ function renderMarkdownContent(
     if (trimmed.startsWith('### ')) {
       flushAll();
       elements.push(
-        <h4 key={`h3-${i}`} className="font-display text-base sm:text-lg font-bold text-slate-900 pt-3">
+        <h4
+          key={`h3-${i}`}
+          className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 pt-3"
+        >
           {renderInlineFormatting(trimmed.slice(4))}
         </h4>,
       );
@@ -279,7 +290,7 @@ function renderMarkdownContent(
       workedExampleBuffer.push(
         <div
           key={`wh-${i}`}
-          className="font-display text-sm sm:text-base font-bold text-emerald-900 border-b border-emerald-200/70 pb-1.5"
+          className="font-display text-sm sm:text-base font-bold text-emerald-900 dark:text-emerald-300 border-b border-emerald-200/70 dark:border-emerald-800/60 pb-1.5"
         >
           {cleanHeading}
         </div>,
@@ -302,7 +313,10 @@ function renderMarkdownContent(
       if (isMinorLabel) {
         flushAll();
         pushElement(
-          <div key={`lbl-${i}`} className="font-bold text-slate-900 text-sm sm:text-base pt-1">
+          <div
+            key={`lbl-${i}`}
+            className="font-bold text-slate-900 dark:text-slate-100 text-sm sm:text-base pt-1"
+          >
             {inner}
           </div>,
         );
@@ -312,7 +326,7 @@ function renderMarkdownContent(
         elements.push(
           <h3
             key={`bh-${i}`}
-            className="font-display text-base sm:text-lg font-bold text-slate-900 pt-5 pb-1 border-b border-slate-100"
+            className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white pt-5 pb-1 border-b border-slate-100 dark:border-slate-800"
           >
             {inner}
           </h3>,
@@ -348,20 +362,20 @@ function renderMarkdownContent(
   return (
     <div className="space-y-3">
       {bioFigure && (
-        <figure className="my-4 rounded-xl border border-emerald-200 bg-white overflow-hidden">
-          <div className="bg-emerald-50/70 px-4 py-2.5 border-b border-emerald-100 flex items-center gap-2 text-emerald-950 font-bold text-xs sm:text-sm">
-            <BookOpen className="w-4 h-4 text-emerald-700 shrink-0" />
+        <figure className="my-4 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-900 overflow-hidden">
+          <div className="bg-emerald-50/70 dark:bg-emerald-950/40 px-4 py-2.5 border-b border-emerald-100 dark:border-emerald-900/60 flex items-center gap-2 text-emerald-950 dark:text-emerald-200 font-bold text-xs sm:text-sm">
+            <BookOpen className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
             <span>{bioFigure.title}</span>
           </div>
-          <div className="p-3 sm:p-4 bg-white flex justify-center">
+          <div className="p-3 sm:p-4 bg-white dark:bg-slate-900 flex justify-center">
             <img
               src={bioFigure.src}
               alt={bioFigure.alt}
-              className="w-full max-w-2xl rounded-lg object-contain max-h-[380px] border border-slate-100"
+              className="w-full max-w-2xl rounded-lg object-contain max-h-[380px] border border-slate-100 dark:border-slate-800"
               loading="lazy"
             />
           </div>
-          <figcaption className="px-4 py-3 bg-slate-50 border-t border-slate-100 text-xs sm:text-sm text-slate-600 leading-relaxed">
+          <figcaption className="px-4 py-3 bg-slate-50 dark:bg-slate-800/70 border-t border-slate-100 dark:border-slate-800 text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
             {bioFigure.caption}
           </figcaption>
         </figure>
@@ -740,7 +754,7 @@ export function LessonsSection({
 
   if (loading) {
     return (
-      <div className="bg-white border border-slate-200 rounded-2xl p-8 text-sm text-slate-500">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-sm text-slate-500 dark:text-slate-400">
         Loading study library...
       </div>
     );
@@ -762,22 +776,24 @@ export function LessonsSection({
           idx: clampedPage * QUESTIONS_PER_PAGE + localIdx,
         }));
 
+  const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
+
   return (
     <div className="space-y-6" ref={readerTopRef}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
-          <h1 className="font-display text-2xl font-bold text-slate-900">
+          <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
             Lessons &amp; IBASS Curriculum Library
           </h1>
-          <p className="text-sm text-slate-600">
-            Structured SS3 textbook chapters, worked calculation examples, and 20-question mastery checks across all syllabus topics.
+          <p className="text-sm text-slate-600 dark:text-slate-400">
+            Structured SS3 textbook chapters, worked calculation examples, embedded &lt;5 min videos on hard topics, and 20-question mastery checks.
           </p>
         </div>
         <button
           type="button"
           disabled={savingOffline}
           onClick={handleSaveSubjectOffline}
-          className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-60"
+          className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 px-3.5 py-2 text-xs font-bold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950 disabled:opacity-60"
         >
           <Download className="h-4 w-4" />
           {savingOffline ? 'Saving Offline...' : 'Save Lessons Offline'}
@@ -785,7 +801,7 @@ export function LessonsSection({
       </div>
 
       {offlineNotice && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-900">
+        <div className="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 px-4 py-2.5 text-xs font-medium text-emerald-900 dark:text-emerald-200">
           {offlineNotice}
         </div>
       )}
@@ -804,8 +820,8 @@ export function LessonsSection({
               }}
               className={`min-h-[42px] px-4 py-2 rounded-xl text-sm font-semibold whitespace-nowrap shrink-0 transition-colors border ${
                 isActive
-                  ? 'bg-slate-900 text-white border-slate-900'
-                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                  ? 'bg-slate-900 dark:bg-emerald-600 text-white border-slate-900 dark:border-emerald-600'
+                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800'
               }`}
             >
               {subj.name}
@@ -816,19 +832,19 @@ export function LessonsSection({
 
       {activeLesson ? (
         /* Textbook Reader View */
-        <article className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-8 space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+        <article className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-8 space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
             <button
               type="button"
               onClick={() => setSelectedLessonId(null)}
-              className="min-h-[40px] px-3 py-1.5 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50 flex items-center gap-1.5"
+              className="min-h-[40px] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-1.5"
             >
               <ArrowLeft className="w-4 h-4" />
               <span>Back to {currentSubject?.name}</span>
             </button>
 
             <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs">
+              <div className="inline-flex items-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-1 text-xs">
                 {(['compact', 'standard', 'large'] as const).map((sz) => (
                   <button
                     key={sz}
@@ -836,8 +852,8 @@ export function LessonsSection({
                     onClick={() => setTextScale(sz)}
                     className={`px-2.5 py-1 rounded-lg font-semibold ${
                       textScale === sz
-                        ? 'bg-white text-slate-900 shadow-sm'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     {sz === 'compact' ? 'A-' : sz === 'standard' ? 'A' : 'A+'}
@@ -848,9 +864,9 @@ export function LessonsSection({
               <button
                 type="button"
                 onClick={() => setReadingTheme((t) => (t === 'paper' ? 'warm' : 'paper'))}
-                className="min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                className="min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700"
               >
-                {readingTheme === 'paper' ? 'Warm Paper' : 'Crisp White'}
+                {readingTheme === 'paper' ? 'Warm Paper' : 'Crisp Paper'}
               </button>
 
               {activeLesson.syllabusTopicId && onPracticeTopic && (
@@ -873,7 +889,7 @@ export function LessonsSection({
               <button
                 type="button"
                 onClick={() => handleToggleBookmark(activeLesson.id)}
-                className="min-h-[42px] px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5"
+                className="min-h-[42px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 flex items-center gap-1.5"
               >
                 <Bookmark
                   className={`w-4 h-4 ${
@@ -890,7 +906,7 @@ export function LessonsSection({
                 className={`min-h-[42px] px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 transition-colors ${
                   activeLesson.completed
                     ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                    : 'bg-slate-100 text-slate-900 hover:bg-slate-200'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100 hover:bg-slate-200 dark:hover:bg-slate-700'
                 }`}
               >
                 {activeLesson.completed ? (
@@ -908,42 +924,89 @@ export function LessonsSection({
             </div>
           </div>
 
-          <header className="space-y-2 border-b border-slate-100 pb-5">
-            <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-emerald-700 tabular-nums">
+          <header className="space-y-2 border-b border-slate-100 dark:border-slate-800 pb-5">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-emerald-700 dark:text-emerald-400 tabular-nums">
               <span>
                 Chapter {activeLessonIndex >= 0 ? activeLessonIndex + 1 : 1} of{' '}
                 {allSubjectLessons.length} · {currentSubject?.name} · {activeLesson.topic} ·{' '}
                 {activeLesson.durationMinutes} min
               </span>
               {activeTopicMastery && (
-                <span className="rounded bg-slate-100 px-2 py-0.5 text-slate-700 font-semibold">
+                <span className="rounded bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-slate-700 dark:text-slate-200 font-semibold">
                   CBT Mastery: {activeTopicMastery.accuracy}% ({activeTopicMastery.correct}/
                   {activeTopicMastery.attempts})
                 </span>
               )}
             </div>
-            <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">
+            <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">
               {activeLesson.title}
             </h2>
-            <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
+            <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
               {renderInlineFormatting(activeLesson.summary)}
             </p>
           </header>
+
+          {/* Embedded Quick Video Explainer (< 5 minutes) for Hard Maths / Chemistry / Physics */}
+          {activeLesson.videoEmbed && (
+            <section className="max-w-3xl mx-auto rounded-2xl border border-indigo-200 dark:border-indigo-900/70 bg-indigo-50/40 dark:bg-indigo-950/25 overflow-hidden">
+              <div className="px-4 py-3 border-b border-indigo-200/70 dark:border-indigo-900/60 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                    <Video className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+                      Quick Concept Video · {activeLesson.videoEmbed.durationLabel} (&lt; 5 min) ·{' '}
+                      {activeLesson.videoEmbed.channelName}
+                    </div>
+                    <h3 className="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
+                      {activeLesson.videoEmbed.title}
+                    </h3>
+                  </div>
+                </div>
+              </div>
+
+              {isOnline ? (
+                <div className="aspect-video w-full bg-slate-950">
+                  <iframe
+                    src={`https://www.youtube-nocookie.com/embed/${activeLesson.videoEmbed.youtubeId}?rel=0`}
+                    title={activeLesson.videoEmbed.title}
+                    className="w-full h-full border-0"
+                    loading="lazy"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                  />
+                </div>
+              ) : (
+                <div className="p-6 text-center space-y-2 bg-slate-900 text-slate-200">
+                  <WifiOff className="w-6 h-6 mx-auto text-amber-400" />
+                  <p className="text-xs sm:text-sm font-medium">
+                    Connect briefly to play this {activeLesson.videoEmbed.durationLabel} video explainer. Your textbook chapter and 20 mastery checks below work 100% offline.
+                  </p>
+                </div>
+              )}
+
+              <div className="px-4 py-3 bg-white/80 dark:bg-slate-900/70 border-t border-indigo-200/70 dark:border-indigo-900/60 text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                <strong className="text-indigo-800 dark:text-indigo-300">Key Video Takeaway:</strong>{' '}
+                {activeLesson.videoEmbed.keyTakeaway}
+              </div>
+            </section>
+          )}
 
           {/* Continuous Textbook Reading Column */}
           <div
             className={`max-w-3xl mx-auto rounded-2xl border p-5 sm:p-8 ${
               readingTheme === 'warm'
-                ? 'bg-[#fcfaf2] border-amber-200/70'
-                : 'bg-slate-50/70 border-slate-200'
+                ? 'bg-[#fcfaf2] dark:bg-stone-900/90 border-amber-200/70 dark:border-amber-900/50'
+                : 'bg-slate-50/70 dark:bg-slate-950/70 border-slate-200 dark:border-slate-800'
             }`}
           >
             {loadingLessonId === activeLesson.id && !activeLesson.content ? (
               <div className="space-y-3 animate-pulse py-4">
-                <div className="h-5 w-2/3 bg-slate-200 rounded" />
-                <div className="h-4 w-full bg-slate-200 rounded" />
-                <div className="h-4 w-5/6 bg-slate-200 rounded" />
-                <div className="h-24 w-full bg-slate-100 rounded-xl" />
+                <div className="h-5 w-2/3 bg-slate-200 dark:bg-slate-800 rounded" />
+                <div className="h-4 w-full bg-slate-200 dark:bg-slate-800 rounded" />
+                <div className="h-4 w-5/6 bg-slate-200 dark:bg-slate-800 rounded" />
+                <div className="h-24 w-full bg-slate-100 dark:bg-slate-800/70 rounded-xl" />
               </div>
             ) : (
               renderMarkdownContent(
@@ -957,15 +1020,15 @@ export function LessonsSection({
 
           {/* 20-Question Lesson Mastery Check with 15/20 Threshold & Continue Flow */}
           {totalChecks > 0 && (
-            <section className="max-w-3xl mx-auto space-y-5 rounded-2xl border border-emerald-200 bg-emerald-50/35 p-4 sm:p-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-emerald-200/70 pb-4">
+            <section className="max-w-3xl mx-auto space-y-5 rounded-2xl border border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/35 dark:bg-emerald-950/20 p-4 sm:p-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-emerald-200/70 dark:border-emerald-900/60 pb-4">
                 <div className="flex items-start gap-2.5">
-                  <HelpCircle className="h-5 w-5 text-emerald-700 shrink-0 mt-0.5" />
+                  <HelpCircle className="h-5 w-5 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
                   <div>
-                    <h3 className="font-display text-base font-bold text-slate-900">
+                    <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
                       Lesson Mastery Test ({totalChecks} Questions · {passThreshold}/{totalChecks} to Pass)
                     </h3>
-                    <p className="text-xs text-slate-600 mt-0.5">
+                    <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
                       Score at least {passThreshold} out of {totalChecks} (75%) to confirm you learned this lesson and continue to the next chapter.
                     </p>
                   </div>
@@ -976,7 +1039,7 @@ export function LessonsSection({
                     className={`rounded-lg px-3 py-1.5 text-xs font-bold tabular-nums border ${
                       checkStats.passed
                         ? 'bg-emerald-600 text-white border-emerald-600'
-                        : 'bg-white text-slate-900 border-slate-200'
+                        : 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border-slate-200 dark:border-slate-700'
                     }`}
                   >
                     Score: {checkStats.correct} / {totalChecks} · Answered {checkStats.answered}/
@@ -985,7 +1048,7 @@ export function LessonsSection({
                   <button
                     type="button"
                     onClick={() => setShowAllChecks((v) => !v)}
-                    className="min-h-[34px] px-3 py-1 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    className="min-h-[34px] px-3 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700"
                   >
                     {showAllChecks ? 'Paged (5 / view)' : `Show All ${totalChecks}`}
                   </button>
@@ -994,7 +1057,7 @@ export function LessonsSection({
 
               {/* Progress Bar */}
               <div className="space-y-1.5">
-                <div className="h-2.5 w-full rounded-full bg-white border border-emerald-100 overflow-hidden">
+                <div className="h-2.5 w-full rounded-full bg-white dark:bg-slate-800 border border-emerald-100 dark:border-emerald-900 overflow-hidden">
                   <div
                     className={`h-full transition-all duration-300 ${
                       checkStats.passed ? 'bg-emerald-600' : 'bg-emerald-500'
@@ -1004,7 +1067,7 @@ export function LessonsSection({
                     }}
                   />
                 </div>
-                <div className="flex items-center justify-between text-[11px] font-medium text-slate-600 tabular-nums">
+                <div className="flex items-center justify-between text-[11px] font-medium text-slate-600 dark:text-slate-400 tabular-nums">
                   <span>
                     {checkStats.passed
                       ? `Mastery threshold reached (${checkStats.correct}/${totalChecks})`
@@ -1030,8 +1093,8 @@ export function LessonsSection({
                           onClick={() => setCheckPage(pIdx)}
                           className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold border transition ${
                             isCurrent
-                              ? 'bg-slate-900 text-white border-slate-900'
-                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                              ? 'bg-slate-900 dark:bg-emerald-600 text-white border-slate-900 dark:border-emerald-600'
+                              : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
                           }`}
                         >
                           Q{startNum}–{endNum}
@@ -1053,9 +1116,9 @@ export function LessonsSection({
                   return (
                     <div
                       key={check.id}
-                      className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3"
+                      className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-3"
                     >
-                      <p className="text-sm font-bold text-slate-900 leading-relaxed">
+                      <p className="text-sm font-bold text-slate-900 dark:text-white leading-relaxed">
                         {idx + 1}. {renderInlineFormatting(check.questionText)}
                       </p>
                       <div className="grid gap-2 sm:grid-cols-2">
@@ -1063,14 +1126,17 @@ export function LessonsSection({
                           const isChosen = chosen === optIdx;
                           const isCorrect = optIdx === check.correctIndex;
                           let style =
-                            'border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100';
+                            'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700';
                           if (answered) {
                             if (isCorrect && answerRevealed) {
-                              style = 'border-emerald-500 bg-emerald-50 text-emerald-950 font-semibold';
+                              style =
+                                'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-950 dark:text-emerald-200 font-semibold';
                             } else if (isChosen && !isCorrect) {
-                              style = 'border-rose-400 bg-rose-50 text-rose-950 font-semibold';
+                              style =
+                                'border-rose-400 bg-rose-50 dark:bg-rose-950/60 text-rose-950 dark:text-rose-200 font-semibold';
                             } else if (answerRevealed) {
-                              style = 'border-slate-200 bg-white text-slate-400';
+                              style =
+                                'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-400 dark:text-slate-500';
                             }
                           }
                           return (
@@ -1093,12 +1159,12 @@ export function LessonsSection({
                       </div>
 
                       {answered && !isCorrectChoice && !answerRevealed && (
-                        <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-3 space-y-2 text-xs text-slate-800">
-                          <div className="font-semibold text-amber-900">
+                        <div className="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/40 p-3 space-y-2 text-xs text-slate-800 dark:text-amber-100">
+                          <div className="font-semibold text-amber-900 dark:text-amber-200">
                             Not quite right — use the step hint below and retry before checking the answer key.
                           </div>
                           {showAlt && (
-                            <div className="rounded bg-white border border-amber-200 p-2.5 text-slate-700 leading-relaxed">
+                            <div className="rounded bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800 p-2.5 text-slate-700 dark:text-slate-200 leading-relaxed">
                               <strong>Hint:</strong>{' '}
                               {renderInlineFormatting(check.reexplanation || check.explanation)}
                             </div>
@@ -1110,7 +1176,7 @@ export function LessonsSection({
                                 onClick={() =>
                                   setShowAltExplanationIds((prev) => ({ ...prev, [check.id]: true }))
                                 }
-                                className="min-h-[34px] px-3 py-1 rounded-lg border border-amber-300 bg-white text-amber-900 font-semibold hover:bg-amber-100"
+                                className="min-h-[34px] px-3 py-1 rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-800 text-amber-900 dark:text-amber-200 font-semibold hover:bg-amber-100 dark:hover:bg-slate-700"
                               >
                                 Show Step Hint
                               </button>
@@ -1124,7 +1190,7 @@ export function LessonsSection({
                                   return next;
                                 });
                               }}
-                              className="min-h-[34px] px-3 py-1 rounded-lg bg-slate-900 text-white font-semibold inline-flex items-center gap-1"
+                              className="min-h-[34px] px-3 py-1 rounded-lg bg-slate-900 dark:bg-emerald-600 text-white font-semibold inline-flex items-center gap-1"
                             >
                               <RotateCcw className="w-3 h-3" />
                               Retry Question
@@ -1134,7 +1200,7 @@ export function LessonsSection({
                               onClick={() =>
                                 setRevealedAnswerIds((prev) => ({ ...prev, [check.id]: true }))
                               }
-                              className="min-h-[34px] px-3 py-1 rounded-lg border border-slate-200 bg-white text-slate-700 font-semibold"
+                              className="min-h-[34px] px-3 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold"
                             >
                               Reveal Solution
                             </button>
@@ -1143,10 +1209,14 @@ export function LessonsSection({
                       )}
 
                       {answerRevealed && (
-                        <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-xs sm:text-sm text-slate-700 leading-relaxed space-y-2">
+                        <div className="rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 p-3 text-xs sm:text-sm text-slate-700 dark:text-slate-200 leading-relaxed space-y-2">
                           <div>
                             <strong
-                              className={isCorrectChoice ? 'text-emerald-700' : 'text-rose-700'}
+                              className={
+                                isCorrectChoice
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : 'text-rose-700 dark:text-rose-400'
+                              }
                             >
                               {isCorrectChoice ? 'Correct: ' : 'Worked Explanation: '}
                             </strong>
@@ -1175,19 +1245,19 @@ export function LessonsSection({
                     type="button"
                     disabled={clampedPage === 0}
                     onClick={() => setCheckPage((p) => Math.max(0, p - 1))}
-                    className="min-h-[42px] px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 flex items-center gap-1.5"
+                    className="min-h-[42px] px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-40 flex items-center gap-1.5"
                   >
                     <ChevronLeft className="w-4 h-4" />
                     <span>Previous 5</span>
                   </button>
-                  <span className="text-xs font-medium text-slate-600 tabular-nums">
+                  <span className="text-xs font-medium text-slate-600 dark:text-slate-300 tabular-nums">
                     Set {clampedPage + 1} of {totalCheckPages}
                   </span>
                   <button
                     type="button"
                     disabled={clampedPage >= totalCheckPages - 1}
                     onClick={() => setCheckPage((p) => Math.min(totalCheckPages - 1, p + 1))}
-                    className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-40 flex items-center gap-1.5"
+                    className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-900 dark:bg-emerald-600 text-white text-xs font-semibold hover:bg-slate-800 dark:hover:bg-emerald-500 disabled:opacity-40 flex items-center gap-1.5"
                   >
                     <span>Next 5 Questions</span>
                     <ChevronRight className="w-4 h-4" />
@@ -1197,15 +1267,15 @@ export function LessonsSection({
 
               {/* Completion Outcome Banner + Continue to Next Lesson */}
               {checkStats.passed ? (
-                <div className="rounded-xl border border-emerald-300 bg-white p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="rounded-xl border border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-900 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="space-y-1">
-                    <div className="flex items-center gap-2 text-emerald-700 font-bold text-sm sm:text-base">
+                    <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400 font-bold text-sm sm:text-base">
                       <CheckCircle2 className="w-5 h-5" />
                       <span>
                         Lesson Mastered! ({checkStats.correct}/{totalChecks} Correct)
                       </span>
                     </div>
-                    <p className="text-xs sm:text-sm text-slate-600">
+                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
                       You achieved the {passThreshold}/{totalChecks} mastery requirement. This chapter has been marked learned.
                     </p>
                   </div>
@@ -1223,19 +1293,19 @@ export function LessonsSection({
                     <button
                       type="button"
                       onClick={() => setSelectedLessonId(null)}
-                      className="min-h-[44px] px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold flex items-center justify-center gap-2 shrink-0"
+                      className="min-h-[44px] px-5 py-2.5 rounded-xl bg-slate-900 dark:bg-emerald-600 hover:bg-slate-800 text-white text-sm font-bold flex items-center justify-center gap-2 shrink-0"
                     >
                       <span>Back to {currentSubject?.name} Topics</span>
                     </button>
                   )}
                 </div>
               ) : checkStats.answered >= totalChecks ? (
-                <div className="rounded-xl border border-amber-300 bg-white p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-white dark:bg-slate-900 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="space-y-1">
-                    <div className="font-bold text-sm sm:text-base text-amber-900">
+                    <div className="font-bold text-sm sm:text-base text-amber-900 dark:text-amber-300">
                       Score: {checkStats.correct}/{totalChecks} — Minimum {passThreshold}/{totalChecks} Needed to Pass
                     </div>
-                    <p className="text-xs sm:text-sm text-slate-600">
+                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
                       Review the worked solutions above and retry the missed questions to unlock mastery completion.
                     </p>
                   </div>
@@ -1253,12 +1323,12 @@ export function LessonsSection({
           )}
 
           {/* Bottom Chapter Navigation */}
-          <div className="max-w-3xl mx-auto pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          <div className="max-w-3xl mx-auto pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
             {prevLesson ? (
               <button
                 type="button"
                 onClick={() => openLesson(prevLesson.id)}
-                className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs sm:text-sm font-semibold text-slate-700 flex items-center gap-2"
+                className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-2"
               >
                 <ArrowLeft className="w-4 h-4" />
                 <span className="truncate max-w-[200px] sm:max-w-[260px]">
@@ -1276,7 +1346,7 @@ export function LessonsSection({
                 className={`min-h-[44px] px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 ${
                   checkStats.passed || activeLesson.completed
                     ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                    : 'border border-slate-200 bg-white hover:bg-slate-50 text-slate-800'
+                    : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200'
                 }`}
               >
                 <span className="truncate max-w-[200px] sm:max-w-[260px]">
@@ -1287,22 +1357,24 @@ export function LessonsSection({
             )}
           </div>
 
-          {activeLesson.materialUrl && (
-            <div className="max-w-3xl mx-auto p-4 rounded-xl border border-slate-200 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          {activeLesson.materialUrl && !activeLesson.videoEmbed && (
+            <div className="max-w-3xl mx-auto p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <FileText className="w-5 h-5 text-emerald-600 shrink-0" />
                 <div>
-                  <div className="text-sm font-semibold text-slate-900">
+                  <div className="text-sm font-semibold text-slate-900 dark:text-white">
                     {activeLesson.materialTitle || 'Attached Study Material'}
                   </div>
-                  <div className="text-xs text-slate-500">External learning resource</div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    External learning resource
+                  </div>
                 </div>
               </div>
               <a
                 href={activeLesson.materialUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="min-h-[40px] px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap"
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-slate-900 dark:bg-emerald-600 text-white text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap"
               >
                 <span>Open Material</span>
                 <ExternalLink className="w-3.5 h-3.5" />
@@ -1312,28 +1384,30 @@ export function LessonsSection({
         </article>
       ) : (
         /* Subject Lessons & IBASS Topic Explorer */
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-5">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-5">
           {currentSubject && (
-            <div className="border-b border-slate-100 pb-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="border-b border-slate-100 dark:border-slate-800 pb-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div className="space-y-1">
-                <h2 className="font-display text-xl font-bold text-slate-900">
+                <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">
                   {currentSubject.name}
                 </h2>
-                <p className="text-sm text-slate-600">{currentSubject.description}</p>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-sm text-slate-600 dark:text-slate-400">
+                  {currentSubject.description}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
                   Score at least 15/20 on each lesson&apos;s concept check to mark it learned and advance cleanly.
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1">
+                <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-1">
                   <button
                     type="button"
                     onClick={() => setViewMode('lessons')}
                     className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
                       viewMode === 'lessons'
-                        ? 'bg-white text-slate-900 shadow-sm'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     Textbook Chapters ({subjectLessons.length})
@@ -1343,8 +1417,8 @@ export function LessonsSection({
                     onClick={() => setViewMode('syllabus')}
                     className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition inline-flex items-center gap-1 ${
                       viewMode === 'syllabus'
-                        ? 'bg-white text-slate-900 shadow-sm'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     <Layers className="w-3.5 h-3.5" />
@@ -1359,7 +1433,7 @@ export function LessonsSection({
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Filter topics or notes..."
-                    className="min-h-[38px] pl-8 pr-3 rounded-xl border border-slate-200 text-xs w-48"
+                    className="min-h-[38px] pl-8 pr-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs w-48"
                   />
                 </div>
               </div>
@@ -1368,11 +1442,11 @@ export function LessonsSection({
 
           {viewMode === 'syllabus' ? (
             subjectTopics.length === 0 ? (
-              <div className="py-10 text-center text-sm text-slate-500">
+              <div className="py-10 text-center text-sm text-slate-500 dark:text-slate-400">
                 No syllabus topics match your filter.
               </div>
             ) : (
-              <div className="divide-y divide-slate-100">
+              <div className="divide-y divide-slate-100 dark:divide-slate-800">
                 {subjectTopics.map((topic, idx) => {
                   const linkedLesson = lessonByTopicId.get(topic.id) ?? null;
                   const mastery = topicMastery[topic.id];
@@ -1382,7 +1456,7 @@ export function LessonsSection({
                       className="py-4 first:pt-1 last:pb-1 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                     >
                       <div className="space-y-1 flex-1 min-w-0">
-                        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
                           <span className="font-mono">
                             Topic {String(idx + 1).padStart(2, '0')} · {topic.section}
                           </span>
@@ -1390,23 +1464,29 @@ export function LessonsSection({
                             <span
                               className={`rounded px-2 py-0.5 text-[10px] font-bold tabular-nums ${
                                 mastery.accuracy >= 70
-                                  ? 'bg-emerald-50 text-emerald-700'
-                                  : 'bg-amber-50 text-amber-800'
+                                  ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                                  : 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
                               }`}
                             >
                               Mastery: {mastery.accuracy}% ({mastery.correct}/{mastery.attempts})
                             </span>
                           ) : (
-                            <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500">
+                            <span className="rounded bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-medium text-slate-500 dark:text-slate-400">
                               Not quizzed yet
                             </span>
                           )}
+                          {linkedLesson?.videoEmbed && (
+                            <span className="inline-flex items-center gap-1 rounded bg-indigo-50 dark:bg-indigo-950/60 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300">
+                              <Video className="w-3 h-3" />
+                              {linkedLesson.videoEmbed.durationLabel} Video
+                            </span>
+                          )}
                         </div>
-                        <div className="font-display font-semibold text-base text-slate-900">
+                        <div className="font-display font-semibold text-base text-slate-900 dark:text-white">
                           {topic.title}
                         </div>
                         {topic.objectives.length > 0 && (
-                          <p className="text-xs text-slate-600 line-clamp-2">
+                          <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2">
                             {topic.objectives[0]}
                           </p>
                         )}
@@ -1419,7 +1499,7 @@ export function LessonsSection({
                             onClick={() =>
                               onPracticeTopic(topic.subjectId, topic.id, topic.title)
                             }
-                            className="min-h-[40px] px-3.5 py-2 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold flex items-center gap-1.5"
+                            className="min-h-[40px] px-3.5 py-2 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300 text-xs font-semibold flex items-center gap-1.5"
                           >
                             <Play className="w-3.5 h-3.5" />
                             <span>Practice</span>
@@ -1429,7 +1509,7 @@ export function LessonsSection({
                           <button
                             type="button"
                             onClick={() => openLesson(linkedLesson.id)}
-                            className="min-h-[40px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center gap-1.5"
+                            className="min-h-[40px] px-4 py-2 rounded-xl bg-slate-900 dark:bg-emerald-600 hover:bg-slate-800 dark:hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5"
                           >
                             <BookOpen className="w-3.5 h-3.5" />
                             <span>Open Chapter</span>
@@ -1442,11 +1522,11 @@ export function LessonsSection({
               </div>
             )
           ) : subjectLessons.length === 0 ? (
-            <div className="py-10 text-center text-sm text-slate-500">
+            <div className="py-10 text-center text-sm text-slate-500 dark:text-slate-400">
               No lessons match your filter.
             </div>
           ) : (
-            <div className="divide-y divide-slate-100">
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
               {subjectLessons.map((lesson, idx) => {
                 const mastery = lesson.syllabusTopicId
                   ? topicMastery[lesson.syllabusTopicId]
@@ -1461,22 +1541,28 @@ export function LessonsSection({
                       onClick={() => openLesson(lesson.id)}
                       className="text-left flex-1 space-y-1 group"
                     >
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 tabular-nums">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                         <span>
                           Chapter {String(idx + 1).padStart(2, '0')} · {lesson.topic} ·{' '}
                           {lesson.durationMinutes} min
                         </span>
                         {(lesson.conceptCheckCount ?? lesson.conceptChecks?.length ?? 0) > 0 && (
-                          <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                          <span className="rounded bg-emerald-50 dark:bg-emerald-950/60 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
                             {lesson.conceptCheckCount ?? lesson.conceptChecks?.length} questions
+                          </span>
+                        )}
+                        {lesson.videoEmbed && (
+                          <span className="inline-flex items-center gap-1 rounded bg-indigo-50 dark:bg-indigo-950/60 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300">
+                            <Video className="w-3 h-3" />
+                            Video {lesson.videoEmbed.durationLabel}
                           </span>
                         )}
                         {mastery && (
                           <span
                             className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
                               mastery.accuracy >= 70
-                                ? 'bg-emerald-50 text-emerald-700'
-                                : 'bg-amber-50 text-amber-800'
+                                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                                : 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
                             }`}
                           >
                             Mastery {mastery.accuracy}%
@@ -1486,10 +1572,12 @@ export function LessonsSection({
                           <Bookmark className="h-3.5 w-3.5 fill-amber-500 text-amber-500" />
                         )}
                       </div>
-                      <div className="font-display font-semibold text-base text-slate-900 group-hover:text-emerald-700 transition-colors">
+                      <div className="font-display font-semibold text-base text-slate-900 dark:text-white group-hover:text-emerald-700 dark:group-hover:text-emerald-400 transition-colors">
                         {lesson.title}
                       </div>
-                      <p className="text-sm text-slate-600 line-clamp-2">{lesson.summary}</p>
+                      <p className="text-sm text-slate-600 dark:text-slate-400 line-clamp-2">
+                        {lesson.summary}
+                      </p>
                     </button>
 
                     <div className="flex items-center gap-2 shrink-0">
@@ -1499,12 +1587,12 @@ export function LessonsSection({
                         onClick={() => setLessonCompletion(lesson.id)}
                         className={`min-h-[42px] px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors flex items-center gap-1.5 ${
                           lesson.completed
-                            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                            : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+                            : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
                         }`}
                       >
                         {lesson.completed ? (
-                          <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                         ) : (
                           <Circle className="w-4 h-4" />
                         )}
@@ -1521,7 +1609,7 @@ export function LessonsSection({
                               lesson.syllabusTopicTitle ?? lesson.title,
                             )
                           }
-                          className="min-h-[42px] px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold flex items-center gap-1"
+                          className="min-h-[42px] px-3 py-2 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300 text-xs font-semibold flex items-center gap-1"
                         >
                           <Play className="w-3.5 h-3.5" />
                           <span>Drill</span>
@@ -1531,7 +1619,7 @@ export function LessonsSection({
                       <button
                         type="button"
                         onClick={() => openLesson(lesson.id)}
-                        className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center gap-1.5"
+                        className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-900 dark:bg-emerald-600 hover:bg-slate-800 dark:hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5"
                       >
                         <BookOpen className="w-3.5 h-3.5" />
                         <span>Read</span>
