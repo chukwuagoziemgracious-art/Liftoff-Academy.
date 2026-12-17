@@ -207,8 +207,7 @@ function WorkspaceLoader() {
 }
 
 function isAdminPath(pathname: string): boolean {
-  const normalized = pathname.replace(/\/+$/, '') || '/';
-  return normalized === '/admin';
+  return false;
 }
 
 function isUserAccessExpired(currentUser: UserProfile | null): boolean {
@@ -225,7 +224,7 @@ function isUserAccessExpired(currentUser: UserProfile | null): boolean {
 
 export default function App() {
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? isAdminPath(window.location.pathname) : false,
+    false,
   );
   const [settings, setSettings] = useState<PublicSettings>(DEFAULT_SETTINGS);
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -506,7 +505,7 @@ export default function App() {
 
   useEffect(() => {
     const handlePopState = () => {
-      setIsAdminRoute(isAdminPath(window.location.pathname));
+      setIsAdminRoute(false);
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
