@@ -827,21 +827,48 @@ export class LiftOffStore {
   }
 
   // --- Users ---
+  private async loadAuthUsers(): Promise<StoredUser[]> {
+    if (!this.supabase) return (await this.loadState()).users;
+
+    // Fetch only the users JSON path. Never download or rewrite the academy document
+    // just to authenticate a person.
+    const { data, error } = await this.supabase
+      .from('app_documents')
+      .select('users:payload->users')
+      .eq('key', 'liftoff_state')
+      .maybeSingle();
+
+    if (error) {
+      console.error('[LiftOff Auth] User lookup query failed:', {
+        code: error.code,
+        message: error.message,
+        details: error.details,
+        hint: error.hint,
+      });
+      throw new StoreError(`Account database lookup failed: ${error.message}`, 503);
+    }
+    if (!data) {
+      throw new StoreError('Academy database record was not found. Existing data was not changed.', 503);
+    }
+
+    // PostgREST versions may represent a JSON-path projection under its alias
+    // or preserve the source-column wrapper. Accept both shapes.
+    const row = data as Record<string, unknown>;
+    const payload = row.payload && typeof row.payload === 'object'
+      ? (row.payload as Record<string, unknown>)
+      : null;
+    const usersValue = row.users ?? payload?.users;
+    if (!Array.isArray(usersValue)) {
+      console.error('[LiftOff Auth] User lookup returned an unexpected data shape:', Object.keys(row));
+      throw new StoreError('Account records could not be read from the academy database.', 503);
+    }
+    return usersValue as StoredUser[];
+  }
+
   async findUserByEmail(email: string): Promise<StoredUser | null> {
     const normalized = email.trim().toLowerCase();
-    if (this.supabase) {
-      // Authentication must not download and normalize the multi-megabyte academy state.
-      // Select only the users array from the existing JSON document.
-      const { data, error } = await this.supabase
-        .from('app_documents')
-        .select('users:payload->users')
-        .eq('key', 'liftoff_state')
-        .maybeSingle();
-      if (error) throw new StoreError(`Database user lookup failed: ${error.message}`, 500);
-      const users = Array.isArray(data?.users) ? (data.users as StoredUser[]) : [];
-      return users.find((u) => u.email?.trim().toLowerCase() === normalized) ?? null;
-    }
-    return (await this.loadState()).users.find((u) => u.email === normalized) ?? null;
+    const users = await this.loadAuthUsers();
+    return users.find((u) => u.email?.trim().toLowerCase() === normalized) ?? null;
   }
 
   async findUserById(id: string): Promise<StoredUser | null> {
@@ -849,18 +876,8 @@ export class LiftOffStore {
   }
 
   async findAdminAccount(): Promise<StoredUser | null> {
-    if (this.supabase) {
-      // Admin status and sign-in need only the users array, not the entire learning database.
-      const { data, error } = await this.supabase
-        .from('app_documents')
-        .select('users:payload->users')
-        .eq('key', 'liftoff_state')
-        .maybeSingle();
-      if (error) throw new StoreError(`Database administrator lookup failed: ${error.message}`, 500);
-      const users = Array.isArray(data?.users) ? (data.users as StoredUser[]) : [];
-      return users.find((u) => u.role === 'admin') ?? null;
-    }
-    return (await this.loadState()).users.find((u) => u.role === 'admin') ?? null;
+    const users = await this.loadAuthUsers();
+    return users.find((u) => u.role === 'admin') ?? null;
   }
 
   async createAdminOnce(input: {
