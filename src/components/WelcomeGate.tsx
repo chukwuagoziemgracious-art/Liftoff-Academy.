@@ -31,7 +31,7 @@ export function WelcomeGate({
   onOpenPrivateAdmin,
 }: WelcomeGateProps) {
   const [view, setView] = useState<GateView>(sessionNotice ? 'login' : 'welcome');
-  const privateTapRef = useRef<{ count: number; lastTapAt: number }>({ count: 0, lastTapAt: 0 });
+  const privateTapRef = useRef<{ count: number; windowStartedAt: number }>({ count: 0, windowStartedAt: 0 });
   const accessCodeSectionRef = useRef<HTMLDivElement | null>(null);
   const accessCodeInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -253,17 +253,6 @@ export function WelcomeGate({
           </button>
 
           <div className="flex items-center gap-2 shrink-0">
-            {onOpenPrivateAdmin && (
-              <button
-                type="button"
-                onClick={onOpenPrivateAdmin}
-                className="min-h-[42px] px-3 sm:px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5"
-                title="Open Administrator Console"
-              >
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                <span>Admin</span>
-              </button>
-            )}
             <button
               type="button"
               onClick={openNewStudentRegistration}
@@ -730,16 +719,7 @@ export function WelcomeGate({
               >
                 New student registration →
               </button>
-              {onOpenPrivateAdmin && (
-                <button
-                  type="button"
-                  onClick={onOpenPrivateAdmin}
-                  className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 flex items-center gap-1.5"
-                >
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  <span>Admin Console</span>
-                </button>
-              )}
+
             </div>
           </div>
         )}
@@ -911,16 +891,16 @@ export function WelcomeGate({
         onClick={() => {
           if (!onOpenPrivateAdmin) return;
           const now = Date.now();
-          if (now - privateTapRef.current.lastTapAt > 2000) {
-            privateTapRef.current = { count: 1, lastTapAt: now };
+          if (privateTapRef.current.count === 0 || now - privateTapRef.current.windowStartedAt > 2500) {
+            privateTapRef.current = { count: 1, windowStartedAt: now };
           } else {
             privateTapRef.current = {
               count: privateTapRef.current.count + 1,
-              lastTapAt: now,
+              windowStartedAt: privateTapRef.current.windowStartedAt,
             };
           }
           if (privateTapRef.current.count >= 7) {
-            privateTapRef.current = { count: 0, lastTapAt: 0 };
+            privateTapRef.current = { count: 0, windowStartedAt: 0 };
             onOpenPrivateAdmin();
           }
         }}
