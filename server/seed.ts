@@ -94,6 +94,8 @@ export interface StoredUser {
   notificationsEnabled: boolean;
   showOnLeaderboard?: boolean;
   communityDisplayMode?: 'full_name' | 'first_name_only';
+  lastLoginAt?: string | null;
+  lastActiveAt?: string | null;
   recoveryCodeHash: string | null;
   recoveryExpiresAt: string | null;
   recoveryRequestedAt: string | null;
@@ -378,7 +380,20 @@ export interface StoredNotification {
   title: string;
   body: string;
   dedupeKey?: string;
+  templateId?: string;
+  slot?: 'routine' | 'save' | 'social' | 'sunday' | 'admin';
   readByUserIds: string[];
+  createdAt: string;
+}
+
+export interface StoredPeerEvent {
+  id: string;
+  userId: string;
+  kind: 'login' | 'quiz_drill' | 'practice_drill' | 'brainstorm_submit' | 'mock_submit' | 'reading_start';
+  subjectId?: string;
+  subjectName?: string;
+  percentage?: number;
+  scoreOver400?: number;
   createdAt: string;
 }
 
@@ -418,6 +433,7 @@ export interface DatabaseState {
   mockAttempts: StoredMockAttempt[];
   weeklyLeaderboards: StoredWeeklyLeaderboard[];
   biblePassages: StoredBiblePassage[];
+  recentPeerEvents?: StoredPeerEvent[];
   notifications: StoredNotification[];
   announcements: StoredAnnouncement[];
   revisionItems?: RevisionItem[];

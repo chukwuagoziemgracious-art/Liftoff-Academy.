@@ -5,16 +5,14 @@ import {
 } from './ai.ts';
 import {
   buildDailyBrainstormingMcqSession,
-  buildDuolingoDailyReminder,
   DUOLINGO_REMINDER_DAYS,
+  evaluateDuolingoTwoSlotNotification,
   finalizeStaleReadingSessions,
   getLagosClock,
   getSaturdayWeekKey,
   getTimetableForDay,
   gradeAndPublishBrainstormingSession,
   gradeMockAttempt,
-  hasSentDailyStudyReminderForUser,
-  isDailyStudyReminderDue,
   isStudentAccessExpired,
   publishSundayBiblePassageToGeneralClass,
   pushNotification,
@@ -100,7 +98,6 @@ export async function runScheduledTick(store: LiftOffStore, dateOverride?: Date)
       const hasMcqToday = (state.brainstormingSessions ?? []).some(
         (b) => b.dateKey === clock.dateKey && b.mode === 'mcq_timed',
       );
-      const brainstormDedupeKey = `brainstorm:${clock.dateKey}`;
       if (!hasMcqToday) {
         await store.mutate((draft) => {
           if (!draft.brainstormingSessions) {
@@ -138,15 +135,6 @@ export async function runScheduledTick(store: LiftOffStore, dateOverride?: Date)
               createdAt: clock.isoNow,
             });
           }
-
-          pushNotification(draft, {
-            userId: 'all',
-            type: 'announcement',
-            title: `8:00 AM Brainstorming: ${session.subjectName} (${session.questionCount ?? 50} MCQs)`,
-            body: `1-hour challenge on last night's tutorial is open until 6:00 PM WAT.`,
-            dedupeKey: brainstormDedupeKey,
-            createdAt: clock.isoNow,
-          });
 
           draft.schedulerRuns.unshift({
             id: crypto.randomUUID(),
@@ -256,18 +244,6 @@ export async function runScheduledTick(store: LiftOffStore, dateOverride?: Date)
 
           draft.tutorialSessions.unshift(session);
 
-          pushNotification(draft, {
-            userId: 'all',
-            type: 'tutorial',
-            title: aiResult.ok
-              ? `8:00 PM Tutorial Live: ${slot.subjectName}`
-              : `8:00 PM ${slot.subjectName} Tutorial Notice`,
-            body: aiResult.ok
-              ? `Join the interactive cooperative lesson on "${topicTitle}" now. Tomorrow at 8:00 AM features 50 ${slot.subjectName} MCQs in Brainstorming.`
-              : aiResult.status.message,
-            dedupeKey: `tut:${clock.dateKey}`,
-          });
-
           draft.schedulerRuns.unshift({
             id: crypto.randomUUID(),
             taskName: 'cooperative_tutorial_launch',
@@ -283,42 +259,10 @@ export async function runScheduledTick(store: LiftOffStore, dateOverride?: Date)
       }
     }
 
-    // 3. Reminder 30 minutes before 8 PM tutorial (Mon–Sat)
-    if (!slot.isSunday && clock.hour === 19 && clock.minute >= 30) {
-      const dedupeKey = `tut-rem:${clock.dateKey}`;
-      if (!hasDedupeKey(dedupeKey)) {
-        await store.mutate((draft) => {
-          pushNotification(draft, {
-            userId: 'all',
-            type: 'tutorial',
-            title: `Upcoming 8:00 PM Tutorial: ${slot.subjectName}`,
-            body: `Tonight's cooperative tutorial begins at 8:00 PM WAT. Open the Cooperative Tutorials tab to join.`,
-            dedupeKey,
-          });
-        });
-        tickActions.push('Pre-tutorial reminder');
-      }
-    }
-
-    // 4. Saturday Weekly Mock Exam Notifications & 6:00 PM Window Close (including Sunday/weekday catchup if server missed 6 PM Saturday)
+    // 3. Saturday Weekly Mock Window Close (6:00 PM WAT) + catch-up close if server restarted past 6 PM Saturday
+    // (Morning Brainstorming, 7:30 PM pre-tutorial, 8:00 PM live, and Mock-Open alerts are folded into the max-2/day Duolingo engine instead of separate broadcasts.)
     const currentWeekKey = getSaturdayWeekKey(clock);
     if (clock.dayOfWeekIndex === 6) {
-      if (clock.hour >= 8 && clock.hour < 18) {
-        const dedupeKey = `mock-open:${currentWeekKey}`;
-        if (!hasDedupeKey(dedupeKey)) {
-          await store.mutate((draft) => {
-            pushNotification(draft, {
-              userId: 'all',
-              type: 'mock_exam',
-              title: 'Weekly Mock Exam is Open (8 AM – 6 PM)',
-              body: 'Begin your 120-minute JAMB CBT mock examination before 6:00 PM today.',
-              dedupeKey,
-            });
-          });
-          tickActions.push('Saturday mock open notice');
-        }
-      }
-
       if (clock.hour >= 18) {
         const existingLb = state.weeklyLeaderboards.find((lb) => lb.weekKey === currentWeekKey);
         if (!existingLb || !existingLb.isPublished) {
@@ -341,36 +285,32 @@ export async function runScheduledTick(store: LiftOffStore, dateOverride?: Date)
       }
     }
 
-    // 5. Duolingo-Style Study Reminders — strictly once per study day (Mon–Sat · Africa/Lagos, never Sunday)
+    // 5. Duolingo-Style Two-Slot Study Reminders (max 2/day, Mon–Sat · Africa/Lagos, never Sunday)
+    // Slot 1: daytime/habit window (social peer pull or routine nudge).
+    // Slot 2: urgent 8:00–10:45 PM streak saver (only if student hasn't studied today & not fatigued).
     if (DUOLINGO_REMINDER_DAYS.includes(clock.dayOfWeekIndex)) {
-      const usersDueDailyReminder = state.users.filter((u) => {
+      const pendingUsers = state.users.filter((u) => {
         if (u.role !== 'student') return false;
         if (isStudentAccessExpired(u, state, nowMs)) return false;
-        if (hasSentDailyStudyReminderForUser(state, u.id, clock.dateKey)) {
-          return false;
-        }
-        return isDailyStudyReminderDue({
-          clock,
-          preferredReadingTimes: u.preferredReadingTimes,
-        });
+        return evaluateDuolingoTwoSlotNotification(state, u, clock) !== null;
       });
 
-      if (usersDueDailyReminder.length > 0) {
+      if (pendingUsers.length > 0) {
         await store.mutate((draft) => {
           let sentCount = 0;
-          for (const candidate of usersDueDailyReminder) {
+          for (const candidate of pendingUsers) {
             const u = draft.users.find((item) => item.id === candidate.id);
             if (!u) continue;
-            if (hasSentDailyStudyReminderForUser(draft, u.id, clock.dateKey)) {
-              continue;
-            }
-            const reminder = buildDuolingoDailyReminder(draft, u, clock);
+            const reminder = evaluateDuolingoTwoSlotNotification(draft, u, clock);
+            if (!reminder) continue;
             const added = pushNotification(draft, {
               userId: u.id,
               type: 'reading_reminder',
               title: reminder.title,
               body: reminder.body,
               dedupeKey: reminder.dedupeKey,
+              templateId: reminder.templateId,
+              slot: reminder.slot,
               createdAt: clock.isoNow,
             });
             if (added) {
@@ -380,15 +320,15 @@ export async function runScheduledTick(store: LiftOffStore, dateOverride?: Date)
           if (sentCount > 0) {
             draft.schedulerRuns.unshift({
               id: crypto.randomUUID(),
-              taskName: 'duolingo_daily_reminders',
+              taskName: 'duolingo_two_slot_reminders',
               status: 'ok',
-              message: `Sent ${sentCount} Duolingo-style daily reminder(s) for ${clock.dayName} (${clock.dateKey} WAT)`,
+              message: `Sent ${sentCount} Duolingo-style two-slot reminder(s) for ${clock.dayName} (${clock.dateKey} WAT)`,
               ranAt: clock.isoNow,
             });
             draft.schedulerRuns = draft.schedulerRuns.slice(0, 40);
           }
         });
-        tickActions.push(`Sent ${usersDueDailyReminder.length} Duolingo-style daily study reminder(s)`);
+        tickActions.push(`Sent ${pendingUsers.length} Duolingo-style two-slot reminder(s)`);
       }
     }
 

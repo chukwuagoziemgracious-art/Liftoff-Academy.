@@ -36,12 +36,14 @@ import {
   getTimetableForDay,
   gradeAndPublishBrainstormingSession,
   gradeMockAttempt,
+  isProactiveStudyReminder,
   isStudentAccessExpired,
   MOCK_SCORING_NOTICE,
   orderSubjectIdsEnglishFirst,
   publishSundayBiblePassageToGeneralClass,
   pushNotification,
   rebuildMockPaperQuestions,
+  recordPeerActivityEvent,
   recordQuestionOutcomesForUser,
   sanitizeBrainstormingSessionForUser,
   selectAdaptivePracticeQuestions,
@@ -577,6 +579,11 @@ app.post('/api/auth/login', async (req, res) => {
     if (!user || !verifyPassword(password, user.passwordHash)) {
       res.status(401).json({ error: 'Invalid email or password.' });
       return;
+    }
+
+    if (user.role === 'student') {
+      // Lightweight in-memory login timestamp & peer event update (never triggers a full Supabase load)
+      store.recordLoginIfLoaded(user.id);
     }
 
     const sessionToken = signToken(
@@ -1366,6 +1373,13 @@ app.post('/api/student/reading/start', requireAuth, async (req: AuthenticatedReq
         endedAt: null,
         dateKey: clock.dateKey,
       });
+      const subjName = state.subjects.find((s) => s.id === subjectId)?.name;
+      recordPeerActivityEvent(state, {
+        userId: user.id,
+        kind: 'reading_start',
+        subjectId,
+        subjectName: subjName,
+      });
       const computed = computeReadingStats(state, user);
       if (computed.todaySeconds >= computed.dailyTargetMinutes * 60 && clock.dayOfWeekIndex !== 0) {
         pushNotification(state, {
@@ -1803,6 +1817,14 @@ app.post('/api/quizzes/:id/submit', requireAuth, async (req: AuthenticatedReques
           isCorrect: ar.isCorrect,
         })),
       );
+      const subjName = draft.subjects.find((s) => s.id === quiz.subjectId)?.name ?? quiz.title;
+      recordPeerActivityEvent(draft, {
+        userId: req.authUser!.id,
+        kind: 'quiz_drill',
+        subjectId: quiz.subjectId,
+        subjectName: subjName,
+        percentage: Math.round((score / questions.length) * 100),
+      });
     });
 
     res.json({
@@ -2640,6 +2662,11 @@ app.post('/api/mock-exam/submit', requireAuth, async (req: AuthenticatedRequest,
           };
         }),
       );
+      recordPeerActivityEvent(state, {
+        userId: att.userId,
+        kind: 'mock_submit',
+        scoreOver400: graded.scoreOver400,
+      });
       return att;
     });
 
@@ -2864,14 +2891,51 @@ app.get('/api/notifications/background-feed', requireAuth, async (req: Authentic
     const sinceParam = typeof req.query.since === 'string' ? Date.parse(req.query.since) : 0;
     const sinceMs = Number.isFinite(sinceParam) && sinceParam > 0 ? sinceParam : 0;
 
+    const suppressedAutoPrefixes = [
+      'brainstorm:',
+      'brainstorm-grade:',
+      'tut:',
+      'tut-rem:',
+      'mock-open:',
+      'read-target:',
+    ];
+    let proactiveCountToday = 0;
+
     const unreadNotifications = latest.notifications
-      .filter(
-        (n) =>
-          (n.userId === 'all' || n.userId === userId) &&
-          !n.readByUserIds.includes(userId) &&
-          Date.parse(n.createdAt) >= sinceMs,
-      )
-      .slice(0, 20)
+      .filter((n) => {
+        if (n.userId !== 'all' && n.userId !== userId) return false;
+        if (n.readByUserIds.includes(userId)) return false;
+        const createdMs = Date.parse(n.createdAt);
+        if (!Number.isFinite(createdMs) || createdMs < sinceMs) return false;
+
+        // Always allow Sunday Bible passage notifications (on Sundays) and explicit admin/leaderboard updates
+        if (n.dedupeKey?.startsWith('sunday-bible:')) {
+          return clock.dayOfWeekIndex === 0;
+        }
+        if (n.dedupeKey?.startsWith('sunday:')) {
+          return clock.dayOfWeekIndex === 0;
+        }
+        if (n.slot === 'admin' || n.dedupeKey?.startsWith('mock-lb:')) {
+          return true;
+        }
+        // Filter out legacy redundant automated broadcast spam so installed APKs stay quiet immediately
+        if (
+          n.type === 'reading_target' ||
+          (n.dedupeKey && suppressedAutoPrefixes.some((prefix) => n.dedupeKey!.startsWith(prefix)))
+        ) {
+          return false;
+        }
+        // Hard cap proactive study notifications returned to phone OS at max 2 per WAT day
+        if (isProactiveStudyReminder(n)) {
+          const nDateKey = getLagosClock(new Date(createdMs)).dateKey;
+          if (nDateKey === clock.dateKey) {
+            if (proactiveCountToday >= 2) return false;
+            proactiveCountToday += 1;
+          }
+        }
+        return true;
+      })
+      .slice(0, 6)
       .map((n) => ({
         id: n.id,
         type: n.type,
@@ -2893,33 +2957,61 @@ app.get('/api/notifications/background-feed', requireAuth, async (req: Authentic
     );
     const channelMap = new Map(accessibleChannels.map((c) => [c.id, c]));
     const lookbackCutoff = Math.max(sinceMs, Date.now() - 24 * 60 * 60 * 1000);
+    const userFullLower = (userRecord?.fullName ?? '').trim().toLowerCase();
+    const userFirstLower = userFullLower.split(/\s+/)[0] ?? '';
+    const myMessageIds = new Set(
+      latest.messages.filter((m) => m.userId === userId).map((m) => m.id),
+    );
 
-    const recentGroupMessages = latest.messages
-      .filter((m) => {
-        if (!channelMap.has(m.channelId)) return false;
-        if (m.userId === userId) return false;
-        if (m.messageType === 'system') return false;
-        return Date.parse(m.createdAt) >= lookbackCutoff;
-      })
-      .slice(-15)
-      .map((m) => {
-        const ch = channelMap.get(m.channelId);
-        return {
-          id: m.id,
-          channelId: m.channelId,
-          channelName: ch?.name ?? 'General Class',
-          authorName: m.authorName,
-          messageType: m.messageType ?? 'chat',
-          content: m.content.slice(0, 200),
-          hasAttachment: Boolean(m.attachmentDataUrl),
-          createdAt: m.createdAt,
-        };
-      });
+    const eligibleMessages = latest.messages.filter((m) => {
+      if (!channelMap.has(m.channelId)) return false;
+      if (m.userId === userId) return false;
+      if (m.messageType === 'system' || m.messageType === 'brainstorm_results') return false;
+      return Date.parse(m.createdAt) >= lookbackCutoff;
+    });
+
+    const priorityGroupMsgs = eligibleMessages.filter((m) => {
+      if (m.messageType === 'sunday_bible' && clock.dayOfWeekIndex === 0) return true;
+      if (m.replyToId && myMessageIds.has(m.replyToId)) return true;
+      if (Array.isArray(m.mentions) && m.mentions.includes(userId)) return true;
+      if (userFirstLower.length >= 2) {
+        const lowerContent = m.content.toLowerCase();
+        if (
+          lowerContent.includes(`@${userFirstLower}`) ||
+          (userFullLower && lowerContent.includes(`@${userFullLower}`))
+        ) {
+          return true;
+        }
+      }
+      return false;
+    });
+
+    const priorityIds = new Set(priorityGroupMsgs.map((m) => m.id));
+    const regularChatter = eligibleMessages.filter((m) => !priorityIds.has(m.id));
+    // Throttle ordinary group chatter to at most 1 latest message per poll window to prevent Android notification floods
+    const selectedMessages = [
+      ...priorityGroupMsgs.slice(-3),
+      ...(regularChatter.length > 0 ? [regularChatter[regularChatter.length - 1]] : []),
+    ].sort((a, b) => (Date.parse(a.createdAt) || 0) - (Date.parse(b.createdAt) || 0));
+
+    const recentGroupMessages = selectedMessages.map((m) => {
+      const ch = channelMap.get(m.channelId);
+      return {
+        id: m.id,
+        channelId: m.channelId,
+        channelName: ch?.name ?? 'General Class',
+        authorName: m.authorName,
+        messageType: m.messageType ?? 'chat',
+        content: m.content.slice(0, 200),
+        hasAttachment: Boolean(m.attachmentDataUrl),
+        createdAt: m.createdAt,
+      };
+    });
 
     const generalChannel =
       latest.channels.find((c) => c.isGeneral || c.id === 'chan-general') ?? latest.channels[0];
     const recentGeneralMessages = generalChannel
-      ? recentGroupMessages.filter((m) => m.channelId === generalChannel.id).slice(-10)
+      ? recentGroupMessages.filter((m) => m.channelId === generalChannel.id).slice(-2)
       : [];
 
     const sundayPassage =
@@ -3549,6 +3641,7 @@ app.post('/api/admin/students/:id/notify', requireAuth, requireAdmin, async (req
       pushNotification(state, {
         userId: student.id,
         type: 'reading_reminder',
+        slot: 'admin',
         title,
         body,
       });
@@ -5202,6 +5295,17 @@ app.post('/api/practice/submit', requireAuth, async (req: AuthenticatedRequest, 
         });
 
       recordQuestionOutcomesForUser(state, req.authUser!.id, outcomes);
+      const firstSubjId = breakdown[0]?.subjectId;
+      const firstSubjName = firstSubjId
+        ? state.subjects.find((s) => s.id === firstSubjId)?.name
+        : undefined;
+      recordPeerActivityEvent(state, {
+        userId: req.authUser!.id,
+        kind: 'practice_drill',
+        subjectId: firstSubjId,
+        subjectName: firstSubjName,
+        percentage: breakdown.length > 0 ? Math.round((score / breakdown.length) * 100) : 0,
+      });
       return {
         score,
         totalQuestions: breakdown.length,
@@ -5598,6 +5702,12 @@ app.post('/api/community/brainstorming/:id/submit', requireAuth, async (req: Aut
         attempt.durationSeconds = Number.isFinite(startMs)
           ? Math.max(1, Math.min(3600, Math.round((Date.now() - startMs) / 1000)))
           : undefined;
+        recordPeerActivityEvent(state, {
+          userId: req.authUser!.id,
+          kind: 'brainstorm_submit',
+          subjectId: session.subjectId,
+          subjectName: session.subjectName,
+        });
       }
 
       return sanitizeBrainstormingSessionForUser(session, req.authUser!.id, isAdmin);

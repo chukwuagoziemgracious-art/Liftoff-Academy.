@@ -126,6 +126,8 @@ export class LiftOffStore {
       notificationsEnabled: Boolean(u.notificationsEnabled),
       showOnLeaderboard: u.showOnLeaderboard ?? true,
       communityDisplayMode: u.communityDisplayMode === 'first_name_only' ? 'first_name_only' : 'full_name',
+      lastLoginAt: typeof u.lastLoginAt === 'string' ? u.lastLoginAt : null,
+      lastActiveAt: typeof u.lastActiveAt === 'string' ? u.lastActiveAt : null,
       accessActivatedAt: u.accessActivatedAt ?? null,
       accessExpiresAt: u.accessExpiresAt ?? null,
     }));
@@ -541,6 +543,7 @@ export class LiftOffStore {
           ? raw.topicMasteryByUser
           : {},
       processedSyncIds: Array.isArray(raw.processedSyncIds) ? raw.processedSyncIds : [],
+      recentPeerEvents: Array.isArray(raw.recentPeerEvents) ? raw.recentPeerEvents.slice(0, 80) : [],
       schedulerRuns: Array.isArray(raw.schedulerRuns) ? raw.schedulerRuns : [],
       systemErrors: Array.isArray(raw.systemErrors) ? raw.systemErrors : [],
       lastBackupAt: typeof raw.lastBackupAt === 'string' ? raw.lastBackupAt : null,
@@ -687,6 +690,36 @@ export class LiftOffStore {
     );
     await task;
     return result;
+  }
+
+  recordLoginIfLoaded(userId: string, nowIso?: string): void {
+    if (!this.state) return;
+    const user = this.state.users.find((u) => u.id === userId);
+    if (!user || user.role !== 'student') return;
+
+    const tsIso = nowIso ?? new Date().toISOString();
+    const tsMs = Date.parse(tsIso) || Date.now();
+    user.lastLoginAt = tsIso;
+    user.lastActiveAt = tsIso;
+
+    const events = Array.isArray(this.state.recentPeerEvents) ? this.state.recentPeerEvents : [];
+    const twoHoursMs = 2 * 60 * 60 * 1000;
+    const hasRecentLogin = events.some(
+      (ev) =>
+        ev.userId === userId &&
+        ev.kind === 'login' &&
+        Math.abs(tsMs - Date.parse(ev.createdAt)) < twoHoursMs,
+    );
+    if (!hasRecentLogin) {
+      events.unshift({
+        id: crypto.randomUUID(),
+        userId,
+        kind: 'login',
+        createdAt: tsIso,
+      });
+      this.state.recentPeerEvents = events.slice(0, 80);
+    }
+    this.triggerPersist();
   }
 
   async getDbFileSizeBytes(): Promise<number> {

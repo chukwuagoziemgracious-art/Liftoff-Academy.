@@ -5,6 +5,7 @@ import {
   type StoredBiblePassage,
   type StoredMockPaper,
   type StoredNotification,
+  type StoredPeerEvent,
   type StoredReadingSession,
   type StoredSubject,
   type StoredUser,
@@ -2671,12 +2672,83 @@ export function formatStepByStepExplanation(params: {
 }
 
 // ==========================================
-// ONCE-DAILY DUOLINGO-STYLE STUDY REMINDERS (MON–SAT · AFRICA/LAGOS)
+// DUOLINGO-STYLE TWO-SLOT DAILY NOTIFICATION ENGINE (MAX 2/DAY, MON–SAT · AFRICA/LAGOS)
 // ==========================================
 
-// Monday (1) through Saturday (6) in Africa/Lagos — strictly 1 reminder per study day, never Sunday
+// Monday (1) through Saturday (6) in Africa/Lagos — never on Sunday (rest day + Bible reflection only)
 export const DUOLINGO_REMINDER_DAYS: readonly number[] = [1, 2, 3, 4, 5, 6];
-export const MAX_DAILY_STUDY_REMINDERS = 1;
+export const MAX_DAILY_STUDY_REMINDERS = 2;
+const MIN_SLOT_SPACING_MS = 150 * 60 * 1000; // 2.5 hours minimum gap between Slot 1 and Slot 2
+const FATIGUE_UNREAD_THRESHOLD = 5; // Drop to 1/day low-pressure comeback nudge after 5+ consecutive unread pushes
+const MAX_PEER_EVENTS = 80;
+
+export function recordPeerActivityEvent(
+  state: DatabaseState,
+  input: {
+    userId: string;
+    kind: StoredPeerEvent['kind'];
+    subjectId?: string;
+    subjectName?: string;
+    percentage?: number;
+    scoreOver400?: number;
+    createdAt?: string;
+  },
+): boolean {
+  const user = state.users.find((u) => u.id === input.userId);
+  if (!user || user.role !== 'student') return false;
+
+  const tsIso = input.createdAt ?? new Date().toISOString();
+  const tsMs = Date.parse(tsIso) || Date.now();
+  user.lastActiveAt = tsIso;
+  if (input.kind === 'login') {
+    user.lastLoginAt = tsIso;
+  }
+
+  if (!Array.isArray(state.recentPeerEvents)) {
+    state.recentPeerEvents = [];
+  }
+
+  // Throttle repetitive login / reading_start events to once every 2 hours per student
+  if (input.kind === 'login' || input.kind === 'reading_start') {
+    const twoHoursMs = 2 * 60 * 60 * 1000;
+    const duplicateRecent = state.recentPeerEvents.some(
+      (ev) =>
+        ev.userId === input.userId &&
+        ev.kind === input.kind &&
+        Math.abs(tsMs - (Date.parse(ev.createdAt) || 0)) < twoHoursMs,
+    );
+    if (duplicateRecent) return false;
+  }
+
+  state.recentPeerEvents.unshift({
+    id: crypto.randomUUID(),
+    userId: input.userId,
+    kind: input.kind,
+    subjectId: input.subjectId,
+    subjectName: input.subjectName,
+    percentage:
+      typeof input.percentage === 'number' && Number.isFinite(input.percentage)
+        ? Math.max(0, Math.min(100, Math.round(input.percentage)))
+        : undefined,
+    scoreOver400:
+      typeof input.scoreOver400 === 'number' && Number.isFinite(input.scoreOver400)
+        ? Math.max(0, Math.min(400, Math.round(input.scoreOver400)))
+        : undefined,
+    createdAt: tsIso,
+  });
+  if (state.recentPeerEvents.length > MAX_PEER_EVENTS) {
+    state.recentPeerEvents = state.recentPeerEvents.slice(0, MAX_PEER_EVENTS);
+  }
+  return true;
+}
+
+export function getVisiblePeerFirstName(peer: StoredUser | undefined): string | null {
+  if (!peer || peer.role !== 'student') return null;
+  if (peer.showOnLeaderboard === false) return null;
+  const first = (peer.fullName || '').trim().split(/\s+/)[0] || '';
+  if (!first) return null;
+  return first.slice(0, 24);
+}
 
 export function parseReminderMinutes(preferredReadingTimes: string[] | undefined): number {
   const first = Array.isArray(preferredReadingTimes) ? preferredReadingTimes[0] : undefined;
@@ -2693,6 +2765,130 @@ export function parseReminderMinutes(preferredReadingTimes: string[] | undefined
   return 16 * 60; // Default 16:00 WAT
 }
 
+export function isProactiveStudyReminder(n: StoredNotification): boolean {
+  if (n.slot === 'admin' || n.slot === 'sunday') return false;
+  if (n.slot === 'routine' || n.slot === 'save' || n.slot === 'social') return true;
+  if (
+    n.dedupeKey?.startsWith('duo-slot1:') ||
+    n.dedupeKey?.startsWith('duo-slot2:') ||
+    n.dedupeKey?.startsWith('duo-daily:') ||
+    n.dedupeKey?.startsWith('duo-rem:')
+  ) {
+    return true;
+  }
+  return n.type === 'reading_reminder';
+}
+
+function getProactiveRemindersSentToday(
+  state: DatabaseState,
+  userId: string,
+  dateKey: string,
+): StoredNotification[] {
+  return state.notifications
+    .filter((n) => {
+      if (n.userId !== userId || !isProactiveStudyReminder(n)) return false;
+      if (
+        n.dedupeKey === `duo-slot1:${userId}:${dateKey}` ||
+        n.dedupeKey === `duo-slot2:${userId}:${dateKey}` ||
+        n.dedupeKey === `duo-daily:${userId}:${dateKey}`
+      ) {
+        return true;
+      }
+      const createdMs = Date.parse(n.createdAt);
+      if (!Number.isFinite(createdMs)) return false;
+      return getLagosClock(new Date(createdMs)).dateKey === dateKey;
+    })
+    .sort((a, b) => (Date.parse(a.createdAt) || 0) - (Date.parse(b.createdAt) || 0));
+}
+
+export function countProactiveRemindersSentToday(
+  state: DatabaseState,
+  userId: string,
+  dateKey: string,
+): number {
+  return getProactiveRemindersSentToday(state, userId, dateKey).length;
+}
+
+export function getConsecutiveUnreadProactiveCount(
+  state: DatabaseState,
+  userId: string,
+): number {
+  let unreadStreak = 0;
+  for (const n of state.notifications) {
+    if (n.userId !== userId || !isProactiveStudyReminder(n)) continue;
+    if (n.readByUserIds.includes(userId)) break;
+    unreadStreak += 1;
+  }
+  return unreadStreak;
+}
+
+export function getRecentTemplateIdsForUser(
+  state: DatabaseState,
+  userId: string,
+  limit = 6,
+): Set<string> {
+  const recent = new Set<string>();
+  for (const n of state.notifications) {
+    if (n.userId !== userId || !isProactiveStudyReminder(n)) continue;
+    if (n.templateId) {
+      recent.add(n.templateId);
+      if (recent.size >= limit) break;
+    }
+  }
+  return recent;
+}
+
+export function hasStudentStudiedToday(
+  state: DatabaseState,
+  user: StoredUser,
+  dateKey: string,
+  nowMs: number,
+): boolean {
+  const stats = computeReadingStats(state, user, nowMs);
+  if (stats.todaySeconds >= 60) return true;
+
+  const isSameDay = (iso?: string | null) => {
+    if (!iso) return false;
+    const ms = Date.parse(iso);
+    if (!Number.isFinite(ms)) return false;
+    return getLagosClock(new Date(ms)).dateKey === dateKey;
+  };
+
+  if (state.quizAttempts.some((a) => a.userId === user.id && isSameDay(a.completedAt))) {
+    return true;
+  }
+  if (state.lessonProgress.some((lp) => lp.userId === user.id && isSameDay(lp.completedAt))) {
+    return true;
+  }
+  if (
+    state.mockAttempts.some(
+      (ma) => ma.userId === user.id && ma.status === 'submitted' && isSameDay(ma.submittedAt),
+    )
+  ) {
+    return true;
+  }
+  if (
+    (state.brainstormingSessions ?? []).some((s) => {
+      const attempt = s.attemptsByUser?.[user.id];
+      if (!attempt) return false;
+      return isSameDay(attempt.submittedAt) || isSameDay(attempt.startedAt);
+    })
+  ) {
+    return true;
+  }
+  if (
+    (state.recentPeerEvents ?? []).some(
+      (ev) =>
+        ev.userId === user.id &&
+        ev.kind !== 'login' &&
+        isSameDay(ev.createdAt),
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export function isDailyStudyReminderDue(params: {
   clock: LagosClock;
   preferredReadingTimes: string[] | undefined;
@@ -2703,8 +2899,7 @@ export function isDailyStudyReminderDue(params: {
   }
   const targetMinutes = parseReminderMinutes(preferredReadingTimes);
   const nowMinutes = clock.hour * 60 + clock.minute;
-  // Trigger at the student's chosen WAT hour with a catch-up window until 23:50 WAT so restarts never skip the day
-  const cutoffMinutes = Math.max(22 * 60 + 30, Math.min(23 * 60 + 50, targetMinutes + 180));
+  const cutoffMinutes = Math.max(22 * 60 + 30, Math.min(22 * 60 + 45, targetMinutes + 180));
   return nowMinutes >= targetMinutes && nowMinutes <= cutoffMinutes;
 }
 
@@ -2713,23 +2908,7 @@ export function hasSentDailyStudyReminderForUser(
   userId: string,
   dateKey: string,
 ): boolean {
-  return state.notifications.some((n) => {
-    if (n.userId !== userId) return false;
-    if (
-      n.dedupeKey === `duo-daily:${userId}:${dateKey}` ||
-      n.dedupeKey?.startsWith(`duo-rem:${userId}:`)
-    ) {
-      if (n.dedupeKey === `duo-daily:${userId}:${dateKey}`) return true;
-      const createdMs = Date.parse(n.createdAt);
-      if (Number.isFinite(createdMs)) {
-        return getLagosClock(new Date(createdMs)).dateKey === dateKey;
-      }
-    }
-    if (n.type !== 'reading_reminder') return false;
-    const createdMs = Date.parse(n.createdAt);
-    if (!Number.isFinite(createdMs)) return false;
-    return getLagosClock(new Date(createdMs)).dateKey === dateKey;
-  });
+  return countProactiveRemindersSentToday(state, userId, dateKey) >= MAX_DAILY_STUDY_REMINDERS;
 }
 
 function deterministicHashInt(input: string): number {
@@ -2740,15 +2919,201 @@ function deterministicHashInt(input: string): number {
   return h;
 }
 
-export function buildDuolingoDailyReminder(
+interface NotificationTemplateCandidate {
+  templateId: string;
+  slot: 'routine' | 'save' | 'social';
+  title: string;
+  body: string;
+}
+
+function pickNovelTemplate(
+  candidates: NotificationTemplateCandidate[],
+  recentIds: Set<string>,
+  seed: number,
+): NotificationTemplateCandidate {
+  const fresh = candidates.filter((c) => !recentIds.has(c.templateId));
+  const pool = fresh.length > 0 ? fresh : candidates;
+  return pool[seed % pool.length];
+}
+
+interface RealPeerSignals {
+  recentDrill: {
+    peerName: string;
+    kind: StoredPeerEvent['kind'];
+    subjectName: string;
+    percentage?: number;
+    scoreOver400?: number;
+  } | null;
+  recentLogin: {
+    peerName: string;
+  } | null;
+  standingAhead: {
+    peerName: string;
+    context: 'brainstorm' | 'mock';
+    scoreLabel: string;
+  } | null;
+  studiedTodayPeerName: string | null;
+}
+
+function getRealPeerSignals(
   state: DatabaseState,
   user: StoredUser,
   clock: LagosClock,
-): { title: string; body: string; dedupeKey: string } {
+  nowMs: number,
+): RealPeerSignals {
+  const userSubjects = new Set(user.selectedSubjectIds ?? []);
+  const userMap = new Map(state.users.map((u) => [u.id, u]));
+  const events = Array.isArray(state.recentPeerEvents) ? state.recentPeerEvents : [];
+  const sixHoursMs = 6 * 60 * 60 * 1000;
+  const fourHoursMs = 4 * 60 * 60 * 1000;
+
+  let recentDrill: RealPeerSignals['recentDrill'] = null;
+  let recentDrillSharedSubject = false;
+  let recentLogin: RealPeerSignals['recentLogin'] = null;
+  let studiedTodayPeerName: string | null = null;
+
+  for (const ev of events) {
+    if (ev.userId === user.id) continue;
+    const peer = userMap.get(ev.userId);
+    const peerName = getVisiblePeerFirstName(peer);
+    if (!peerName) continue;
+
+    const evMs = Date.parse(ev.createdAt);
+    if (!Number.isFinite(evMs) || evMs > nowMs + 60_000) continue;
+    const ageMs = nowMs - evMs;
+    const isToday = getLagosClock(new Date(evMs)).dateKey === clock.dateKey;
+
+    if (ev.kind === 'login') {
+      if (!recentLogin && isToday && ageMs <= fourHoursMs) {
+        recentLogin = { peerName };
+      }
+      continue;
+    }
+
+    if (isToday && !studiedTodayPeerName && ev.kind !== 'reading_start') {
+      studiedTodayPeerName = peerName;
+    }
+
+    if (
+      ageMs <= sixHoursMs &&
+      isToday &&
+      (ev.kind === 'quiz_drill' ||
+        ev.kind === 'practice_drill' ||
+        ev.kind === 'brainstorm_submit' ||
+        ev.kind === 'mock_submit')
+    ) {
+      const sharesSubject = Boolean(ev.subjectId && userSubjects.has(ev.subjectId));
+      if (!recentDrill || (!recentDrillSharedSubject && sharesSubject)) {
+        recentDrill = {
+          peerName,
+          kind: ev.kind,
+          subjectName: ev.subjectName || 'UTME Practice',
+          percentage: ev.percentage,
+          scoreOver400: ev.scoreOver400,
+        };
+        recentDrillSharedSubject = sharesSubject;
+      }
+    }
+  }
+
+  // Fallback to user.lastLoginAt if no login event recorded yet in recentPeerEvents
+  if (!recentLogin) {
+    let newestMs = 0;
+    for (const peer of state.users) {
+      if (peer.id === user.id) continue;
+      const peerName = getVisiblePeerFirstName(peer);
+      if (!peerName || !peer.lastLoginAt) continue;
+      const loginMs = Date.parse(peer.lastLoginAt);
+      if (!Number.isFinite(loginMs) || loginMs > nowMs + 60_000) continue;
+      if (nowMs - loginMs > fourHoursMs) continue;
+      if (getLagosClock(new Date(loginMs)).dateKey !== clock.dateKey) continue;
+      if (loginMs > newestMs) {
+        newestMs = loginMs;
+        recentLogin = { peerName };
+      }
+    }
+  }
+
+  // Real standing signal: today's brainstorming leader or latest published weekly mock leader
+  let standingAhead: RealPeerSignals['standingAhead'] = null;
+  const latestBrainstorm = (state.brainstormingSessions ?? []).find(
+    (b) => b.dateKey === clock.dateKey && b.mode === 'mcq_timed',
+  );
+  if (latestBrainstorm && latestBrainstorm.rankings && latestBrainstorm.rankings.length > 0) {
+    const myRankIdx = latestBrainstorm.rankings.findIndex((r) => r.userId === user.id);
+    const leader = latestBrainstorm.rankings[0];
+    if (leader && leader.userId !== user.id && (myRankIdx === -1 || myRankIdx > 0)) {
+      const peer = userMap.get(leader.userId);
+      const peerName = getVisiblePeerFirstName(peer);
+      if (peerName && leader.score > 0) {
+        standingAhead = {
+          peerName,
+          context: 'brainstorm',
+          scoreLabel: `${leader.score}/${leader.totalQuestions}`,
+        };
+      }
+    }
+  }
+
+  if (!standingAhead) {
+    const latestPublishedLb = state.weeklyLeaderboards.find((lb) => lb.isPublished);
+    if (latestPublishedLb) {
+      const weekAttempts = state.mockAttempts
+        .filter((a) => a.weekKey === latestPublishedLb.weekKey && a.status === 'submitted')
+        .sort((a, b) => (b.scoreOver400 ?? 0) - (a.scoreOver400 ?? 0));
+      const myIdx = weekAttempts.findIndex((a) => a.userId === user.id);
+      const topAhead =
+        myIdx > 0 ? weekAttempts[myIdx - 1] : myIdx === -1 ? weekAttempts[0] : null;
+      if (topAhead && topAhead.userId !== user.id && (topAhead.scoreOver400 ?? 0) > 0) {
+        const peer = userMap.get(topAhead.userId);
+        const peerName = getVisiblePeerFirstName(peer);
+        if (peerName) {
+          standingAhead = {
+            peerName,
+            context: 'mock',
+            scoreLabel: `${topAhead.scoreOver400}/400`,
+          };
+        }
+      }
+    }
+  }
+
+  return { recentDrill, recentLogin, standingAhead, studiedTodayPeerName };
+}
+
+export interface EvaluatedDuolingoNotification {
+  title: string;
+  body: string;
+  dedupeKey: string;
+  templateId: string;
+  slot: 'routine' | 'save' | 'social';
+}
+
+export function evaluateDuolingoTwoSlotNotification(
+  state: DatabaseState,
+  user: StoredUser,
+  clock: LagosClock,
+): EvaluatedDuolingoNotification | null {
+  // Never send proactive study nudges on Sunday (rest day + Sunday Bible passage only)
+  if (!DUOLINGO_REMINDER_DAYS.includes(clock.dayOfWeekIndex)) {
+    return null;
+  }
+
   const nowMs = Date.parse(clock.isoNow) || Date.now();
+  const consecutiveUnread = getConsecutiveUnreadProactiveCount(state, user.id);
+  const maxDaily =
+    consecutiveUnread >= FATIGUE_UNREAD_THRESHOLD ? 1 : MAX_DAILY_STUDY_REMINDERS;
+
+  const sentToday = getProactiveRemindersSentToday(state, user.id, clock.dateKey);
+  if (sentToday.length >= maxDaily) {
+    return null;
+  }
+
   const stats = computeReadingStats(state, user, nowMs);
   const todayMinutes = Math.round(stats.todaySeconds / 60);
   const dailyTargetMinutes = Math.max(180, user.availableReadingMinutes || 180);
+  const studiedToday = hasStudentStudiedToday(state, user, clock.dateKey, nowMs);
+  const nowMinutes = clock.hour * 60 + clock.minute;
 
   const dueRevisionCount = (state.spacedRepetitionByUser[user.id] ?? []).filter(
     (item) => Date.parse(item.dueAt) <= nowMs,
@@ -2760,7 +3125,7 @@ export function buildDuolingoDailyReminder(
   const subjectMap = new Map(state.subjects.map((s) => [s.id, s.name]));
   const timetableSlot = getTimetableForDay(clock.dayOfWeekIndex);
   const nonEnglishSubjects = (user.selectedSubjectIds ?? []).filter((id) => id !== 'subj-english');
-  const seed = deterministicHashInt(`${clock.dateKey}:${user.id}`);
+  const seed = deterministicHashInt(`${clock.dateKey}:${user.id}:${sentToday.length}`);
 
   let focusSubject = 'Use of English';
   if (
@@ -2776,122 +3141,330 @@ export function buildDuolingoDailyReminder(
   }
 
   const firstName = user.fullName.trim().split(/\s+/)[0] || 'Scholar';
-  const dedupeKey = `duo-daily:${user.id}:${clock.dateKey}`;
-  const variant = seed % 5;
+  const recentTemplateIds = getRecentTemplateIdsForUser(state, user.id, 6);
+  const peerSignals = getRealPeerSignals(state, user, clock, nowMs);
 
-  // 1. Duolingo Celebratory Lock-In: daily goal already met
-  if (todayMinutes >= dailyTargetMinutes) {
-    return {
-      dedupeKey,
-      title: `Streak locked in, ${firstName}! 🔥`,
-      body: `You hit ${todayMinutes} mins today${
-        stats.streakDays > 1 ? ` (${stats.streakDays}-day streak!)` : ''
-      }. Rest easy—your UTME edge is safe for tonight.`,
-    };
-  }
+  const liveBrainstorm = (state.brainstormingSessions ?? []).find(
+    (b) => b.dateKey === clock.dateKey && b.mode === 'mcq_timed' && b.status === 'live',
+  );
+  const hasDoneBrainstormToday = Boolean(liveBrainstorm?.attemptsByUser?.[user.id]?.submittedAt);
 
-  // 2. Mid-progress nudge: already opened their desk today
-  if (todayMinutes >= 15) {
-    const remaining = Math.max(10, dailyTargetMinutes - todayMinutes);
-    return {
-      dedupeKey,
-      title: `Keep that momentum rolling, ${firstName}!`,
-      body: `You already logged ${todayMinutes} mins today${
-        dueRevisionCount > 0
-          ? ` and have ${dueRevisionCount} flashcard${dueRevisionCount === 1 ? '' : 's'} due`
-          : ''
-      }. Swipe 10 sticky notes on ${focusSubject} or add ${Math.min(30, remaining)} more minutes.`,
-    };
-  }
+  // =========================================================================
+  // SLOT 1: DAYTIME / HABIT WINDOW (Social Pull or Routine/Habit Nudge)
+  // =========================================================================
+  if (sentToday.length === 0) {
+    // Already completed full daily reading target — stay quiet
+    if (todayMinutes >= dailyTargetMinutes) {
+      return null;
+    }
 
-  // 3. Duolingo Classic Late-Evening Streak Saver (20:00+ WAT, 0 minutes logged yet)
-  if (clock.hour >= 20) {
+    const habitPreferred = parseReminderMinutes(user.preferredReadingTimes);
+    const habitWindowStart = Math.max(10 * 60, Math.min(18 * 60, habitPreferred));
+    const slot1Cutoff = 18 * 60 + 30;
+    const hasSocialTriggerNow =
+      !studiedToday &&
+      nowMinutes >= 9 * 60 + 30 &&
+      Boolean(peerSignals.recentDrill || peerSignals.recentLogin);
+
+    const isHabitWindowDue = nowMinutes >= habitWindowStart && nowMinutes <= slot1Cutoff;
+    if (!hasSocialTriggerNow && !isHabitWindowDue) {
+      return null;
+    }
+
+    const dedupeKey = `duo-slot1:${user.id}:${clock.dateKey}`;
+
+    // Fatigue / habituation backoff: gentle low-pressure comeback nudge (max 1/day)
+    if (consecutiveUnread >= FATIGUE_UNREAD_THRESHOLD) {
+      const comeback = pickNovelTemplate(
+        [
+          {
+            templateId: 'comeback_gentle_1',
+            slot: 'routine',
+            title: `Quick 3-minute check-in, ${firstName}?`,
+            body: `No pressure — even 5 ${focusSubject} flashcards keep your UTME prep moving today.`,
+          },
+          {
+            templateId: 'comeback_gentle_2',
+            slot: 'routine',
+            title: `Ready when you are, ${firstName}`,
+            body: `Pick up one short ${focusSubject} note whenever you have a spare moment today.`,
+          },
+          {
+            templateId: 'comeback_gentle_3',
+            slot: 'routine',
+            title: `We saved your desk for you, ${firstName}`,
+            body: `Come back for just 5 minutes on ${focusSubject} today — small wins compound fast.`,
+          },
+        ],
+        recentTemplateIds,
+        seed,
+      );
+      return { ...comeback, dedupeKey };
+    }
+
+    // Priority A: Real classmate just completed a quiz / practice / brainstorming / mock drill
+    if (peerSignals.recentDrill) {
+      const { peerName, kind, subjectName, percentage, scoreOver400 } = peerSignals.recentDrill;
+      const drillLabel =
+        kind === 'brainstorm_submit'
+          ? `today's ${subjectName} Brainstorming`
+          : kind === 'mock_submit'
+            ? 'the Weekly Mock Exam'
+            : `a ${subjectName} test drill`;
+      const scoreSnippet =
+        kind === 'mock_submit' && typeof scoreOver400 === 'number' && scoreOver400 > 0
+          ? ` (${scoreOver400}/400)`
+          : typeof percentage === 'number' && percentage >= 50
+            ? ` (${percentage}%)`
+            : '';
+
+      const chosen = pickNovelTemplate(
+        [
+          {
+            templateId: 'social_drill_left_behind',
+            slot: 'social',
+            title: `${peerName} just finished ${drillLabel}!`,
+            body: `Don't get left behind, ${firstName} — ${peerName} already put in the work${scoreSnippet}. Jump in for 5 mins on ${subjectName}.`,
+          },
+          {
+            templateId: 'social_drill_match',
+            slot: 'social',
+            title: `Can you match ${peerName} in ${subjectName}?`,
+            body: `${peerName} just completed ${drillLabel}${scoreSnippet}. Open LiftOff Academy and take your turn today!`,
+          },
+          {
+            templateId: 'social_drill_pace',
+            slot: 'social',
+            title: `Your classmate ${peerName} is ahead today 👀`,
+            body: `${peerName} knocked out ${drillLabel}${scoreSnippet}. Keep pace with a quick ${subjectName} drill right now.`,
+          },
+        ],
+        recentTemplateIds,
+        seed,
+      );
+      return { ...chosen, dedupeKey };
+    }
+
+    // Priority B: Real classmate logged in within the last 4 hours
+    if (peerSignals.recentLogin) {
+      const { peerName } = peerSignals.recentLogin;
+      const chosen = pickNovelTemplate(
+        [
+          {
+            templateId: 'social_login_join',
+            slot: 'social',
+            title: `${peerName} just logged in to study`,
+            body: `Come join ${peerName} at the desk, ${firstName}! A quick ${focusSubject} session keeps you both on track.`,
+          },
+          {
+            templateId: 'social_login_check',
+            slot: 'social',
+            title: `Your friend ${peerName} is online studying 📚`,
+            body: `Log in too, ${firstName} — knock out 5 ${focusSubject} flashcards or today's drill together.`,
+          },
+        ],
+        recentTemplateIds,
+        seed,
+      );
+      return { ...chosen, dedupeKey };
+    }
+
+    // Priority C: Real classmate ahead on Brainstorming or latest Weekly Mock leaderboard
+    if (peerSignals.standingAhead) {
+      const { peerName, context, scoreLabel } = peerSignals.standingAhead;
+      const boardLabel = context === 'brainstorm' ? "Brainstorming board" : 'Weekly Mock leaderboard';
+      const chosen = pickNovelTemplate(
+        [
+          {
+            templateId: 'social_rank_chase',
+            slot: 'social',
+            title: `${peerName} is leading on the ${boardLabel}`,
+            body: `Current mark: ${scoreLabel}. Practice ${focusSubject} today so you're ready to climb past ${peerName}!`,
+          },
+          {
+            templateId: 'social_rank_spark',
+            slot: 'social',
+            title: `Race you to the top, ${firstName} 🎯`,
+            body: `${peerName} sits ahead (${scoreLabel}) on the ${boardLabel}. Five focused minutes on ${focusSubject} sharpens your edge.`,
+          },
+        ],
+        recentTemplateIds,
+        seed,
+      );
+      return { ...chosen, dedupeKey };
+    }
+
+    // Priority D: Routine / habit window (folds in Saturday Mock, live Brainstorming, flashcards, mistakes, streak)
+    const routinePool: NotificationTemplateCandidate[] = [];
+
+    if (clock.dayOfWeekIndex === 6) {
+      routinePool.push(
+        {
+          templateId: 'routine_sat_mock_1',
+          slot: 'routine',
+          title: `Saturday Mock is open, ${firstName}! 🎯`,
+          body: `Warm up with ${focusSubject} sticky notes, then submit your 400-mark CBT Mock before 6:00 PM WAT.`,
+        },
+        {
+          templateId: 'routine_sat_mock_2',
+          slot: 'routine',
+          title: `Ready for your 400-mark check, ${firstName}?`,
+          body: `The Saturday Mock Exam closes at 6:00 PM WAT. Lock in your seat early and protect your weekly rank!`,
+        },
+      );
+    } else if (liveBrainstorm && !hasDoneBrainstormToday && clock.hour >= 8 && clock.hour < 18) {
+      routinePool.push(
+        {
+          templateId: 'routine_brainstorm_1',
+          slot: 'routine',
+          title: `${liveBrainstorm.subjectName} Brainstorming is live (${liveBrainstorm.questionCount ?? 50} MCQs)`,
+          body: `Hi ${firstName}! Take your 1-hour challenge before 6:00 PM WAT when results get marked in General Class.`,
+        },
+        {
+          templateId: 'routine_brainstorm_2',
+          slot: 'routine',
+          title: `50 ${liveBrainstorm.subjectName} MCQs waiting for you`,
+          body: `Test last night's lesson before 6:00 PM WAT — just click your options whenever you come online.`,
+        },
+      );
+    }
+
     if (stats.streakDays >= 2) {
-      return {
-        dedupeKey,
-        title: `⏳ Your ${stats.streakDays}-day streak expires at midnight, ${firstName}!`,
-        body: `Don't lose ${stats.streakDays} days of hard work! Just 5 quick minutes on ${focusSubject} or a few flashcards rescues today's flame.`,
-      };
+      routinePool.push(
+        {
+          templateId: 'routine_streak_keep_1',
+          slot: 'routine',
+          title: `Keep your ${stats.streakDays}-day streak rolling, ${firstName} 🔥`,
+          body: `Quick win today: swipe ${focusSubject} sticky notes${
+            dueRevisionCount > 0
+              ? ` and clear ${Math.min(5, dueRevisionCount)} due flashcard${dueRevisionCount === 1 ? '' : 's'}`
+              : ''
+          }.`,
+        },
+        {
+          templateId: 'routine_streak_keep_2',
+          slot: 'routine',
+          title: `Your ${stats.streakDays}-day flame is waiting 🔥`,
+          body: `Five minutes on ${focusSubject} keeps your streak glowing strong ahead of tonight's 8:00 PM tutorial.`,
+        },
+      );
+    } else if (todayMinutes >= 15) {
+      routinePool.push({
+        templateId: 'routine_momentum_1',
+        slot: 'routine',
+        title: `Nice momentum today, ${firstName}!`,
+        body: `You've logged ${todayMinutes} mins so far. Add one short ${focusSubject} drill to stay ahead.`,
+      });
+    } else {
+      routinePool.push(
+        {
+          templateId: 'routine_spark_1',
+          slot: 'routine',
+          title: `5 minutes today > panic before JAMB, ${firstName}`,
+          body: `Start your flame right now: review ${
+            unresolvedMistakeCount > 0
+              ? `${Math.min(4, unresolvedMistakeCount)} past mistake${unresolvedMistakeCount === 1 ? '' : 's'} in `
+              : ''
+          }${focusSubject} or swipe 5 sticky notes.`,
+        },
+        {
+          templateId: 'routine_spark_2',
+          slot: 'routine',
+          title: `Hi, it's LiftOff! Time for your daily 5 minutes`,
+          body: `Ready for a fast win, ${firstName}? ${
+            dueRevisionCount > 0
+              ? `${dueRevisionCount} flashcard${dueRevisionCount === 1 ? ' is' : 's are'} due for recall.`
+              : `Open ${focusSubject} and claim today's streak flame.`
+          }`,
+        },
+        {
+          templateId: 'routine_spark_3',
+          slot: 'routine',
+          title: `Psst ${firstName}... ${focusSubject} misses you 😉`,
+          body: `One quick session now makes tonight's 8:00 PM tutorial twice as easy to follow.`,
+        },
+      );
     }
-    return {
-      dedupeKey,
-      title: `Before midnight hits, ${firstName} 👀`,
-      body: `You're 5 minutes away from lighting today's reading flame. Open ${focusSubject} sticky notes or knock out 1 quick CBT drill now.`,
-    };
+
+    const chosen = pickNovelTemplate(routinePool, recentTemplateIds, seed);
+    return { ...chosen, dedupeKey };
   }
 
-  // 4. Saturday Mock Day morning/afternoon boost
-  if (clock.dayOfWeekIndex === 6) {
-    return {
-      dedupeKey,
-      title: `Saturday Mock Day is here, ${firstName}! 🎯`,
-      body: `Warm up with 10 ${focusSubject} sticky notes${
-        dueRevisionCount > 0 ? ` or ${Math.min(5, dueRevisionCount)} due flashcards` : ''
-      }, then crush your 400-mark Mock before 6:00 PM WAT.`,
-    };
-  }
-
-  // 5. Active Streak Maintenance (Mon–Fri daytime)
-  if (stats.streakDays >= 2) {
-    if (variant % 2 === 0) {
-      return {
-        dedupeKey,
-        title: `Keep your ${stats.streakDays}-day streak alive, ${firstName}! 🔥`,
-        body: `Today's quick win: swipe through ${focusSubject} sticky notes${
-          dueRevisionCount > 0
-            ? ` and clear ${Math.min(5, dueRevisionCount)} due flashcard${dueRevisionCount === 1 ? '' : 's'}`
-            : ''
-        }. Five minutes beats breaking the chain.`,
-      };
+  // =========================================================================
+  // SLOT 2: URGENT EVENING STREAK SAVER (20:00–22:45 WAT · Silent if studied today!)
+  // =========================================================================
+  if (sentToday.length === 1 && maxDaily === 2) {
+    // Only send Slot 2 between 8:00 PM and 10:45 PM WAT
+    if (nowMinutes < 20 * 60 || nowMinutes > 22 * 60 + 45) {
+      return null;
     }
-    return {
-      dedupeKey,
-      title: `Your ${stats.streakDays}-day flame is waiting on you 🔥`,
-      body: `Hi ${firstName}! Start your reading desk timer or flip 5 ${focusSubject} flashcards—keep that ${stats.streakDays}-day streak glowing.`,
-    };
+    // Enforce >= 2.5 hours spacing from Slot 1
+    const lastSentMs = Date.parse(sentToday[0].createdAt) || 0;
+    if (lastSentMs > 0 && nowMs - lastSentMs < MIN_SLOT_SPACING_MS) {
+      return null;
+    }
+    // Duolingo golden rule: stay completely silent if the student already studied today
+    if (studiedToday) {
+      return null;
+    }
+
+    const dedupeKey = `duo-slot2:${user.id}:${clock.dateKey}`;
+    const peerBonus = peerSignals.studiedTodayPeerName
+      ? ` ${peerSignals.studiedTodayPeerName} already locked in today.`
+      : '';
+
+    const saveCandidates: NotificationTemplateCandidate[] =
+      stats.streakDays >= 2
+        ? [
+            {
+              templateId: 'save_streak_midnight_1',
+              slot: 'save',
+              title: `⏳ Your ${stats.streakDays}-day streak expires at midnight, ${firstName}!`,
+              body: `Don't lose ${stats.streakDays} days of hard work! 5 quick minutes on ${focusSubject} saves your flame.${peerBonus}`,
+            },
+            {
+              templateId: 'save_streak_midnight_2',
+              slot: 'save',
+              title: `Final call to save your ${stats.streakDays}-day streak 🔥`,
+              body: `Open ${focusSubject} sticky notes or 1 quick drill before midnight.${peerBonus}`,
+            },
+          ]
+        : [
+            {
+              templateId: 'save_habit_waiting_1',
+              slot: 'save',
+              title: `Your streak is waiting, ${firstName} 👀`,
+              body: `5 minutes before midnight lights today's flame on ${focusSubject}.${peerBonus}`,
+            },
+            {
+              templateId: 'save_habit_waiting_2',
+              slot: 'save',
+              title: `Last chance today — join tonight's push!`,
+              body: `Wrap up with a quick ${focusSubject} review or tonight's 8:00 PM lesson before midnight.${peerBonus}`,
+            },
+          ];
+
+    const chosen = pickNovelTemplate(saveCandidates, recentTemplateIds, seed);
+    return { ...chosen, dedupeKey };
   }
 
-  // 6. Duolingo-Style Playful Nudges when streak is 0 (re-sparking daily habit)
-  if (variant === 0) {
-    return {
-      dedupeKey,
-      title: `These reminders don't seem to be working... 👀`,
-      body: `Just kidding, ${firstName}—we still believe in your 300+ UTME goal! Take 5 minutes with ${focusSubject} sticky notes right now.`,
-    };
-  }
-  if (variant === 1) {
-    return {
-      dedupeKey,
-      title: `5 minutes today > 3 hours of panic later, ${firstName}`,
-      body: `Light a fresh Day-1 streak flame right now: review ${
-        unresolvedMistakeCount > 0
-          ? `${Math.min(4, unresolvedMistakeCount)} past mistake${unresolvedMistakeCount === 1 ? '' : 's'} in `
-          : ''
-      }${focusSubject} or run your study timer.`,
-    };
-  }
-  if (variant === 2) {
-    return {
-      dedupeKey,
-      title: `Psst ${firstName}... ${focusSubject} misses you 😉`,
-      body: `Only 1 short session needed today! Swipe through ${focusSubject} sticky notes so formulas stick ahead of 8:00 PM tutorial.`,
-    };
-  }
-  if (variant === 3) {
-    return {
-      dedupeKey,
-      title: `Hi, it's LiftOff! Time for your daily 5 minutes`,
-      body: `Ready for a fast win, ${firstName}? ${
-        dueRevisionCount > 0
-          ? `${dueRevisionCount} flashcard${dueRevisionCount === 1 ? ' is' : 's are'} ready for recall.`
-          : `Open ${focusSubject} and claim today's streak flame.`
-      }`,
-    };
-  }
+  return null;
+}
+
+export function buildDuolingoDailyReminder(
+  state: DatabaseState,
+  user: StoredUser,
+  clock: LagosClock,
+): { title: string; body: string; dedupeKey: string; templateId?: string; slot?: 'routine' | 'save' | 'social' } {
+  const evaluated = evaluateDuolingoTwoSlotNotification(state, user, clock);
+  if (evaluated) return evaluated;
+  const firstName = user.fullName.trim().split(/\s+/)[0] || 'Scholar';
   return {
-    dedupeKey,
-    title: `Future you on JAMB results day will thank you 🎯`,
-    body: `Build today's streak in 5 minutes, ${firstName}: pick up ${focusSubject} at your reading desk right now.`,
+    dedupeKey: `duo-slot1:${user.id}:${clock.dateKey}`,
+    templateId: 'routine_fallback',
+    slot: 'routine',
+    title: `Your study streak is waiting, ${firstName} 🔥`,
+    body: `Take 5 quick minutes at your reading desk today to keep your UTME momentum alive.`,
   };
 }
 
@@ -3074,18 +3647,6 @@ export function gradeAndPublishBrainstormingSession(
     session.resultsPostedToGroup = true;
     postedMessage = true;
   }
-
-  pushNotification(draft, {
-    userId: 'all',
-    type: 'announcement',
-    title: `6:00 PM Brainstorming Results: ${session.subjectName}`,
-    body:
-      rankings.length > 0
-        ? `${rankings.length} score(s) marked & posted in General Class. Top score: ${rankings[0].score}/${rankings[0].totalQuestions}.`
-        : `${session.subjectName} 50-MCQ answers & explanations are now unlocked in Brainstorming.`,
-    dedupeKey: `brainstorm-grade:${session.dateKey}`,
-    createdAt: clock.isoNow,
-  });
 
   return { gradedCount, postedMessage };
 }
