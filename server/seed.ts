@@ -22,6 +22,11 @@ import {
   getAdditionalClassicQuizzes,
   upgradeMockQuestionExplanation,
 } from './syllabus-lessons.ts';
+import {
+  cleanOptionsList,
+  cleanPlainQuestionText,
+  stripUnrenderedMarkdownStars,
+} from './lessons/index.ts';
 import { attachLessonVideoEmbeds } from './lesson-videos.ts';
 import {
   createWoundsToWingsPrescribedNovel,
@@ -469,7 +474,16 @@ export interface DatabaseState {
 }
 
 export function createDefaultPrescribedNovel(now = new Date().toISOString()): PrescribedNovelMetadata {
-  return createWoundsToWingsPrescribedNovel(now);
+  const novel = createWoundsToWingsPrescribedNovel(now);
+  return {
+    ...novel,
+    chapters: novel.chapters.map((ch) => ({
+      ...ch,
+      title: cleanPlainQuestionText(ch.title),
+      summary: cleanPlainQuestionText(ch.summary),
+      content: stripUnrenderedMarkdownStars(ch.content),
+    })),
+  };
 }
 
 export function getRecognisedJambSubjects(): StoredSubject[] {
@@ -690,7 +704,7 @@ export function getInitialMockQuestions(
   const existingIds = new Set(mapped.map((q) => q.id));
   for (const nq of novelQuestions) {
     if (!existingIds.has(nq.id)) {
-      mapped.push(nq);
+      mapped.push(upgradeMockQuestionExplanation(nq));
     }
   }
   return mapped;
@@ -1398,6 +1412,15 @@ export function createInitialDatabaseState(): DatabaseState {
   const extraClassic = getAdditionalClassicQuizzes(now);
   quizzes.push(...extraClassic.quizzes);
   quizQuestions.push(...extraClassic.quizQuestions);
+  for (let i = 0; i < quizQuestions.length; i++) {
+    const qq = quizQuestions[i];
+    quizQuestions[i] = {
+      ...qq,
+      questionText: cleanPlainQuestionText(qq.questionText),
+      options: cleanOptionsList(qq.options),
+      explanation: cleanPlainQuestionText(qq.explanation),
+    };
+  }
 
   const channels = getInitialChannels();
 

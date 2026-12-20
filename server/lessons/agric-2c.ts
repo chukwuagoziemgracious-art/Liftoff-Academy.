@@ -111,7 +111,7 @@ Day-old chicks **cannot regulate their own body heat**!
   – **Tuberculosis**, **Fowl Cholera**, **Mastitis** (swollen hot udder, clotted milk!).
 • **Protozoan Diseases (Spread by vectors or wet litter!):**
   – **Trypanosomiasis (Nagana)** (*cattle*): **Vector = Tsetse fly (*Glossina*)!** Weakness, anaemia, emaciation, swollen lymph nodes, death! *Use trypanotolerant **N’Dama/Muturu** + clear bush + fly traps!*
-  – **Coccidiosis** (*poultry/rabbits — *Eimeria**): **Bloody diarrhoea**, drooping wings, wet litter! *Control:* **Coccidiostats (Amprolium)** + **dry litter!**
+• **Coccidiosis** (poultry/rabbits — Eimeria): **Bloody diarrhoea**, drooping wings, wet litter! **Control:** **Coccidiostats (Amprolium)** + **dry litter!**
   – **Babesiosis (Redwater)** (*cattle*): **Vector = Tick!** Reddish-brown urine, fever, anaemia!
 
 **3. Ectoparasites vs Endoparasites**

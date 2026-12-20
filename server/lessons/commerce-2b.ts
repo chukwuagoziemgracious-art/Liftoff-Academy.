@@ -199,7 +199,7 @@ Modern ICT transformed Nigeria into a rapid cashless-payments leader (**NIBSS**)
 • **Debit / Credit Cards & ATMs:** 24/7 withdrawals and online card checkout (*Verve, Mastercard, Visa*).
 • **POS (Point-of-Sale) Terminals:** Merchant card-swipe & tap terminals inside shops and agent kiosks (brings banking into rural villages!).
 • **Instant Bank Transfers (NIP):** Account-to-account mobile app transfers clearing in seconds!
-• **USSD Banking (*737#, *966#, *770#):** Works on basic feature phones **without internet data**!
+• **USSD Banking** (*737#, *966#, *770#): Works on basic feature phones **without internet data**!
 • **Mobile Wallets & Fintechs / QR Codes:** Apps like OPay, PalmPay, Kuda, Moniepoint enabling instant low-fee scan-to-pay checkout.
 
 **4. Benefits vs Risks & Cybersecurity**

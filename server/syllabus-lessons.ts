@@ -7,7 +7,15 @@ import type {
   StoredSyllabusTopic,
 } from './seed.ts';
 import { getMathPlaybook } from './math-playbooks.ts';
-import { getAuthoredLesson } from './lessons/index.ts';
+import {
+  buildSubjectBackMatterLesson,
+  buildSubjectFrontMatterLesson,
+  cleanPlainQuestionText,
+  getAuthoredLesson,
+  getFlagshipLesson,
+  sanitizeConceptCheck,
+  sanitizeLessonContentForReader,
+} from './lessons/index.ts';
 
 // 1. Starter inline concept checks for the 10 foundational lessons (les-eng-1..2 .. les-bio-1..2)
 export const STARTER_CONCEPT_CHECKS: Record<string, LessonConceptCheck[]> = {
@@ -566,9 +574,9 @@ function formatWorkedExampleBlock(
   index: number,
   levelLabel: string,
 ): string {
-  const cleanPrompt = cleanCalculatorLanguage(q.questionText);
-  const answerText = q.options[q.correctIndex] ?? '';
-  const steps = formatStepBreakdown(q.explanation);
+  const cleanPrompt = cleanPlainQuestionText(cleanCalculatorLanguage(q.questionText));
+  const answerText = cleanPlainQuestionText(q.options[q.correctIndex] ?? '');
+  const steps = formatStepBreakdown(cleanPlainQuestionText(q.explanation));
   return (
     `**Worked Example ${index} — ${levelLabel}**\n` +
     `**Problem:** ${cleanPrompt}\n\n` +
@@ -733,8 +741,14 @@ export function buildCompleteSyllabusLessons(
     }
   }
 
-  // 1. Upgrade existing lessons: ensure clean textbook formatting, pure solving guides for Math, & 20 concept checks
-  const upgradedExisting: StoredLesson[] = existingLessons.map((lesson) => {
+  // Strip any previously synthesized Front/Back Matter so it is rebuilt cleanly against final chapter numbering
+  const coreExistingLessons = existingLessons.filter(
+    (l) => !l.id.startsWith('les-front-') && !l.id.startsWith('les-back-'),
+  );
+  const topicOrderOccurrence = new Map<string, number>();
+
+  // 1. Upgrade existing lessons: flagship 2,000+w textbook chapters, authored IBASS chapters, Math solving guides, & 20 checks
+  const upgradedExisting: StoredLesson[] = coreExistingLessons.map((lesson) => {
     const matchedTopic = findBestTopicForLesson(lesson, validTopics);
     const topicTitle = matchedTopic?.title ?? lesson.topic;
     const subjName =
@@ -754,6 +768,7 @@ export function buildCompleteSyllabusLessons(
       lesson.syllabusTopicId ??
       undefined;
     const authoredEntry = isAutoTopicLesson ? getAuthoredLesson(resolvedTopicId) : undefined;
+    const flagshipEntry = !isCustomAdmin ? getFlagshipLesson(lesson.id) : undefined;
 
     const hasOldTemplateBoilerplate =
       !lesson.content ||
@@ -773,7 +788,21 @@ export function buildCompleteSyllabusLessons(
     let upgradedSummaryOverride: string | undefined;
     let workedPrompts = new Set<string>();
 
-    if (
+    if (flagshipEntry) {
+      const flagshipParts: string[] = [
+        `# ${flagshipEntry.title.toUpperCase()}`,
+        `**Outline:** ${flagshipEntry.outline}`,
+        flagshipEntry.body.trim(),
+      ];
+      if (flagshipEntry.traps && flagshipEntry.traps.length > 0) {
+        flagshipParts.push(
+          `**Exam Traps (Quick Focus)**\n${flagshipEntry.traps.map((t) => `• ${t}`).join('\n')}`,
+        );
+      }
+      upgradedContent = flagshipParts.join('\n\n');
+      upgradedTitle = flagshipEntry.title;
+      upgradedSummaryOverride = flagshipEntry.outline;
+    } else if (
       !isCustomAdmin &&
       (lesson.subjectId === 'subj-math' ||
         (isAutoTopicLesson && (Boolean(authoredEntry) || hasOldTemplateBoilerplate)) ||
@@ -800,23 +829,30 @@ export function buildCompleteSyllabusLessons(
       }
     } else if (
       !isCustomAdmin &&
-      !lesson.content.includes('Worked Example') &&
-      !lesson.content.includes('Worked Calculation')
+      !lesson.content.includes('Worked Examples & Step-by-Step Solutions') &&
+      !lesson.content.includes('UTME Practice Breakdown')
     ) {
-      // Curated non-math starter lesson (e.g. les-eng-1..4, les-bio-1..4): preserve crisp curated notes and append worked examples
-      const worked = selectWorkedExamples(lesson.subjectId, topicPool, subjectPool, 3);
+      // Non-flagship starter lesson: preserve concise notes and append topic-specific objectives & worked examples
+      const worked = selectWorkedExamples(
+        lesson.subjectId,
+        topicPool,
+        topicPool.length >= 2 ? [] : subjectPool,
+        4,
+      );
       workedPrompts = new Set(worked.map((w) => w.questionText.trim().toLowerCase()));
+      const extraSections: string[] = [cleanCalculatorLanguage(lesson.content)];
+      if (objectives.length > 0) {
+        extraSections.push(
+          `**Syllabus Mastery Objectives**\n${objectives.map((o) => `• ${o}`).join('\n')}`,
+        );
+      }
       if (worked.length > 0) {
         const extraExamples = worked
           .map((w, idx) => formatWorkedExampleBlock(w, idx + 1, 'UTME Practice Breakdown'))
           .join('\n\n');
-        upgradedContent =
-          cleanCalculatorLanguage(lesson.content) +
-          '\n\n**Worked Examples & Step-by-Step Solutions**\n\n' +
-          extraExamples;
-      } else {
-        upgradedContent = cleanCalculatorLanguage(lesson.content);
+        extraSections.push(`**Worked Examples & Step-by-Step Solutions**\n\n${extraExamples}`);
       }
+      upgradedContent = extraSections.join('\n\n');
     } else {
       upgradedContent = cleanCalculatorLanguage(lesson.content);
     }
@@ -892,20 +928,30 @@ export function buildCompleteSyllabusLessons(
       }
     }
 
-    const cleanSummary =
+    const cleanSummary = cleanPlainQuestionText(
       upgradedSummaryOverride ??
-      (lesson.subjectId === 'subj-math'
-        ? `Step-by-step solving methods, core formulas, and 7 tough worked examples for ${cleanTopicHeading(topicTitle)}.`
-        : cleanCalculatorLanguage(lesson.summary));
+        (lesson.subjectId === 'subj-math'
+          ? `Step-by-step solving methods, core formulas, and 7 tough worked examples for ${cleanTopicHeading(topicTitle)}.`
+          : cleanCalculatorLanguage(lesson.summary)),
+    );
+
+    const resolvedTopicIdFinal = matchedTopic?.id ?? lesson.syllabusTopicId ?? null;
+    let progressiveSortOrder = lesson.sortOrder;
+    if (!isCustomAdmin && matchedTopic) {
+      const occ = topicOrderOccurrence.get(matchedTopic.id) ?? 0;
+      topicOrderOccurrence.set(matchedTopic.id, occ + 1);
+      progressiveSortOrder = matchedTopic.sortOrder * 10 + occ * 5;
+    }
 
     return {
       ...lesson,
-      title: upgradedTitle,
+      title: cleanPlainQuestionText(upgradedTitle),
       summary: cleanSummary,
-      content: upgradedContent,
-      syllabusTopicId: matchedTopic?.id ?? lesson.syllabusTopicId ?? null,
+      content: sanitizeLessonContentForReader(upgradedContent),
+      syllabusTopicId: resolvedTopicIdFinal,
       syllabusTopicTitle: matchedTopic?.title ?? lesson.syllabusTopicTitle,
-      conceptChecks: enrichedChecks.slice(0, TARGET_CONCEPT_CHECKS),
+      sortOrder: progressiveSortOrder,
+      conceptChecks: enrichedChecks.slice(0, TARGET_CONCEPT_CHECKS).map(sanitizeConceptCheck),
     };
   });
 
@@ -969,17 +1015,47 @@ export function buildCompleteSyllabusLessons(
       syllabusTopicId: topic.id,
       syllabusTopicTitle: topic.title,
       topic: topic.section || 'Core Syllabus',
-      title: authoredTitle ?? topic.title,
-      summary,
-      content,
-      conceptChecks,
+      title: cleanPlainQuestionText(authoredTitle ?? topic.title),
+      summary: cleanPlainQuestionText(summary),
+      content: sanitizeLessonContentForReader(content),
+      conceptChecks: conceptChecks.map(sanitizeConceptCheck),
       durationMinutes: Math.max(18, Math.min(45, topic.recommendedMinutes || 25)),
-      sortOrder: 100 + topic.sortOrder,
+      sortOrder: topic.sortOrder * 10,
       createdAt: now,
     });
   }
 
-  return [...upgradedExisting, ...generatedLessons];
+  const coreLessons = [...upgradedExisting, ...generatedLessons].sort(
+    (a, b) => a.sortOrder - b.sortOrder,
+  );
+
+  // 4. Attach Textbook Front Matter (sortOrder 0) & Back Matter (sortOrder 9999) per subject
+  const subjectIdsInCatalog = Array.from(new Set(coreLessons.map((l) => l.subjectId)));
+  const frontMatterLessons: StoredLesson[] = [];
+  const backMatterLessons: StoredLesson[] = [];
+
+  for (const subjId of subjectIdsInCatalog) {
+    const subjName =
+      subjectNameById?.get(subjId) ?? subjId.replace('subj-', '').toUpperCase();
+    const subjTopics = validTopics.filter((t) => t.subjectId === subjId);
+    const subjLessons = coreLessons.filter((l) => l.subjectId === subjId);
+    const front = buildSubjectFrontMatterLesson(subjId, subjName, subjTopics, subjLessons, now);
+    const back = buildSubjectBackMatterLesson(subjId, subjName, subjTopics, subjLessons, now);
+    frontMatterLessons.push({
+      ...front,
+      title: cleanPlainQuestionText(front.title),
+      summary: cleanPlainQuestionText(front.summary),
+      content: sanitizeLessonContentForReader(front.content),
+    });
+    backMatterLessons.push({
+      ...back,
+      title: cleanPlainQuestionText(back.title),
+      summary: cleanPlainQuestionText(back.summary),
+      content: sanitizeLessonContentForReader(back.content),
+    });
+  }
+
+  return [...frontMatterLessons, ...coreLessons, ...backMatterLessons];
 }
 
 // 3. Classic Timed CBT Drills for the 8 subjects previously lacking classic CBT quizzes
@@ -1545,10 +1621,23 @@ export const SHORT_EXPLANATION_UPGRADES: Record<string, string> = {
   'mq-bank-agric-156': 'Since 1 hectare = 10,000 m², divide square metres by 10,000: 5,000 ÷ 10,000 = 0.5 hectares.',
 };
 
-export function upgradeMockQuestionExplanation<T extends { id: string; explanation: string }>(q: T): T {
+export function upgradeMockQuestionExplanation<
+  T extends { id: string; questionText?: string; options?: string[]; explanation: string },
+>(q: T): T {
   const upgraded = SHORT_EXPLANATION_UPGRADES[q.id];
-  if (upgraded && (!q.explanation || q.explanation.trim().length < 25)) {
-    return { ...q, explanation: upgraded };
-  }
-  return q;
+  const baseExplanation =
+    upgraded && (!q.explanation || q.explanation.trim().length < 25)
+      ? upgraded
+      : q.explanation;
+
+  return {
+    ...q,
+    ...(typeof q.questionText === 'string'
+      ? { questionText: cleanPlainQuestionText(q.questionText) }
+      : {}),
+    ...(Array.isArray(q.options)
+      ? { options: q.options.map((o) => cleanPlainQuestionText(o)) }
+      : {}),
+    explanation: cleanPlainQuestionText(baseExplanation),
+  };
 }

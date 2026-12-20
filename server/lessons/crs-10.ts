@@ -160,7 +160,7 @@ Scripture **does NOT call sex "dirty" or evil!** God designed human sexuality as
 
 **2. Why Christians Are Called to Purity (1 Cor. 6:18–20; 1 Thess. 4:3–8)**
 • **Body = Temple of the Holy Spirit (1 Cor. 6:19–20):** ***"Do you not know that your body is a temple of the Holy Spirit within you?... You are not your own, for you were bought with a price. So GLORIFY God in your body!"***
-• **Unique Command — *"FLEE!"* (1 Cor. 6:18):** Against other temptations we resist, **but for sexual immorality Paul commands: ***"FLEE from sexual immorality!"*** (*Don’t negotiate or test your willpower alone in a locked room!*)
+• **Unique Command — "FLEE!" (1 Cor. 6:18):** Against other temptations we resist, **but for sexual immorality Paul commands: "FLEE from sexual immorality!"** (Don’t negotiate or test your willpower alone in a locked room!)
 • **God’s Will = Sanctification (1 Thess. 4:3–5):** Control your own body in **"holiness and honour, NOT in the passion of lust"** — refusing to **wrong or exploit a brother/sister!**
 
 **3. Biblical Case Studies: Victory vs Ruin**

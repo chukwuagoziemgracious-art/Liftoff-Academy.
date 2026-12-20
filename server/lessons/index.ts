@@ -11,6 +11,18 @@ import { COMMERCE_LESSONS } from './commerce.ts';
 import { ACCOUNTING_LESSONS } from './accounting.ts';
 
 export type { AuthoredLesson } from './types.ts';
+export { FLAGSHIP_LESSONS_BY_ID, getFlagshipLesson } from './flagship.ts';
+export {
+  buildSubjectFrontMatterLesson,
+  buildSubjectBackMatterLesson,
+} from './textbook-matter.ts';
+export {
+  cleanOptionsList,
+  cleanPlainQuestionText,
+  sanitizeConceptCheck,
+  sanitizeLessonContentForReader,
+  stripUnrenderedMarkdownStars,
+} from './sanitizer.ts';
 
 export const AUTHORED_LESSONS_BY_TOPIC_ID: Record<string, AuthoredLesson> = {
   ...PHYSICS_LESSONS,

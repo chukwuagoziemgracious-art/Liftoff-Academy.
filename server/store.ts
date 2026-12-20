@@ -40,6 +40,11 @@ import {
   upgradeMockQuestionExplanation,
 } from './syllabus-lessons.ts';
 import {
+  cleanOptionsList,
+  cleanPlainQuestionText,
+  stripUnrenderedMarkdownStars,
+} from './lessons/index.ts';
+import {
   createBrainstormingSessionForDate,
   getDefaultRevisionItems,
   getDefaultUtmeAnnouncements,
@@ -384,7 +389,12 @@ export class LiftOffStore {
     const mergedQuizQuestions: StoredQuizQuestion[] = [
       ...existingQuizQuestions,
       ...defaults.quizQuestions.filter((qq) => !existingQqIds.has(qq.id)),
-    ];
+    ].map((qq) => ({
+      ...qq,
+      questionText: cleanPlainQuestionText(qq.questionText),
+      options: cleanOptionsList(qq.options),
+      explanation: cleanPlainQuestionText(qq.explanation),
+    }));
 
     const defaultNovel = createDefaultPrescribedNovel();
     const rawNovel = raw.prescribedNovel;
@@ -410,7 +420,12 @@ export class LiftOffStore {
       ? {
           ...defaultNovel,
           ...rawNovel,
-          chapters: rawChapters,
+          chapters: rawChapters.map((ch) => ({
+            ...ch,
+            title: cleanPlainQuestionText(ch.title),
+            summary: cleanPlainQuestionText(ch.summary),
+            content: stripUnrenderedMarkdownStars(ch.content),
+          })),
           characters:
             Array.isArray(rawNovel!.characters) && rawNovel!.characters.length > 0
               ? rawNovel!.characters
