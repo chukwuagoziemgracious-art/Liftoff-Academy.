@@ -7,6 +7,7 @@ import type {
   StoredSyllabusTopic,
 } from './seed.ts';
 import { getMathPlaybook } from './math-playbooks.ts';
+import { getAuthoredLesson } from './lessons/index.ts';
 
 // 1. Starter inline concept checks for the 10 foundational lessons (les-eng-1..2 .. les-bio-1..2)
 export const STARTER_CONCEPT_CHECKS: Record<string, LessonConceptCheck[]> = {
@@ -590,7 +591,8 @@ function generateComprehensiveTextbookChapter(
   objectives: string[],
   topicPool: StoredMockQuestion[],
   subjectPool: StoredMockQuestion[],
-): { content: string; workedPrompts: Set<string> } {
+  topicId?: string,
+): { content: string; workedPrompts: Set<string>; authoredTitle?: string; authoredOutline?: string } {
   const cleanTitle = cleanTopicHeading(topicTitle);
   const cleanSubtopics = subtopics
     .map((s) => s.replace(/^[a-z0-9()]+[.)]\s*/i, '').replace(/;$/, '').trim())
@@ -620,9 +622,14 @@ function generateComprehensiveTextbookChapter(
       )
       .join('\n\n');
 
+    const shortOutline =
+      cleanSubtopics.length > 0
+        ? cleanSubtopics.slice(0, 4).join(', ')
+        : cleanTitle;
+
     const content =
       `# ${cleanTitle.toUpperCase()} — STEP-BY-STEP SOLVING GUIDE\n\n` +
-      `**Subject:** ${subjectName} | **Section:** ${section || 'Core Mathematics'}\n\n` +
+      `**Outline:** ${shortOutline}\n\n` +
       `**1. Essential Formulas & Solving Rules**\n` +
       `${playbook.formulas.map((f) => `• ${f}`).join('\n')}\n\n` +
       `**2. Gradual Guide: How to Solve Questions Under ${cleanTitle}**\n` +
@@ -639,119 +646,68 @@ function generateComprehensiveTextbookChapter(
     return { content, workedPrompts };
   }
 
-  if (isCalcSubject) {
-    const worked = selectWorkedExamples(subjectId, topicPool, subjectPool, 5);
+  const authored = getAuthoredLesson(topicId);
+  if (authored) {
+    const workedCount = isCalcSubject ? 4 : 3;
+    const worked = selectWorkedExamples(subjectId, topicPool, subjectPool, workedCount);
     const workedPrompts = new Set(worked.map((w) => w.questionText.trim().toLowerCase()));
-    const labels = [
-      'Foundation Calculation',
-      'Standard Equation Application',
-      'Intermediate Problem',
-      'Multi-Step UTME Calculation',
-      'Tough Examination Challenge',
+    const labels = isCalcSubject
+      ? ['Foundation Calculation', 'Core Application', 'Intermediate Problem', 'UTME Challenge']
+      : ['Concept Application', 'Analytical Reasoning', 'UTME Standard'];
+
+    const parts: string[] = [
+      `# ${authored.title.toUpperCase()}`,
+      `**Outline:** ${authored.outline}`,
+      authored.body.trim(),
     ];
 
-    const subtopicSection =
-      cleanSubtopics.length > 0
-        ? cleanSubtopics
-            .map(
-              (st, idx) =>
-                `**2.${idx + 1} ${st.charAt(0).toUpperCase() + st.slice(1)}**\n` +
-                `Identify the governing quantities, exact SI units or financial classifications, and mathematical relationship defining ${st}. Convert all measurements into consistent units before substituting into the formula.`,
-            )
-            .join('\n\n')
-        : `**2.1 Core Analytical Principles**\nIdentify the governing quantities, verify unit consistency, and apply the primary equations defining ${cleanTitle}.`;
+    if (worked.length > 0) {
+      const examplesBlock = worked
+        .map((w, idx) => formatWorkedExampleBlock(w, idx + 1, labels[idx] ?? 'Worked Example'))
+        .join('\n\n');
+      parts.push(`**Worked Examples & Step-by-Step Solutions**\n\n${examplesBlock}`);
+    }
 
-    const objectivesBlock =
-      cleanObjectives.length > 0
-        ? cleanObjectives.map((o) => `• ${o}`).join('\n')
-        : `• Apply governing equations and solve multi-step numerical problems in ${cleanTitle}.`;
+    if (authored.traps && authored.traps.length > 0) {
+      const trapsBlock = authored.traps.map((t) => `• ${t}`).join('\n');
+      parts.push(`**Watch Out For**\n${trapsBlock}`);
+    }
 
-    const guidance = getSubjectPedagogyGuidance(subjectId, cleanTitle);
-    const examplesBlock = worked
-      .map((w, idx) => formatWorkedExampleBlock(w, idx + 1, labels[idx] ?? 'Worked Example'))
-      .join('\n\n');
-
-    const content =
-      `# ${cleanTitle.toUpperCase()}\n\n` +
-      `**Subject:** ${subjectName} | **Syllabus Section:** ${section || 'Core Syllabus'}\n\n` +
-      `**1. Learning Objectives**\n` +
-      `By the end of this chapter, you should be able to:\n` +
-      `${objectivesBlock}\n\n` +
-      `**2. Core Principles & Formula Framework**\n` +
-      `${guidance}\n\n` +
-      `${subtopicSection}\n\n` +
-      `**3. Worked Calculation Examples & Step-by-Step Solutions**\n\n` +
-      `${examplesBlock}\n\n` +
-      `**4. Common Errors & Examination Traps**\n` +
-      `1. **Unit & Sign Mismatches:** Failing to convert minutes to seconds, °C to Kelvin, or mixing debit/credit signs.\n` +
-      `2. **Premature Stopping:** Selecting an intermediate step value instead of finishing the final quantity requested.\n` +
-      `3. **Formula Misapplication:** Applying an identity outside its valid boundary conditions.\n\n` +
-      `**5. Chapter Review & Mastery Check**\n` +
-      `Attempt all **20 calculation-focused questions** below. Score at least **15/20** to confirm mastery and unlock the next lesson.`;
-
-    return { content, workedPrompts };
+    return {
+      content: parts.join('\n\n'),
+      workedPrompts,
+      authoredTitle: authored.title,
+      authoredOutline: authored.outline,
+    };
   }
 
-  // Non-calculation subjects (English, Biology, Government, Literature, Geography, Agric, CRS, Commerce)
-  const worked = selectWorkedExamples(subjectId, topicPool, subjectPool, 3);
+  // Fallback for any future custom syllabus topic without a dedicated authored entry yet
+  const worked = selectWorkedExamples(subjectId, topicPool, subjectPool, isCalcSubject ? 4 : 3);
   const workedPrompts = new Set(worked.map((w) => w.questionText.trim().toLowerCase()));
+  const shortOutline =
+    cleanSubtopics.length > 0
+      ? cleanSubtopics.slice(0, 5).join(', ')
+      : cleanObjectives[0] || cleanTitle;
+  const guidance = getSubjectPedagogyGuidance(subjectId, cleanTitle);
 
-  const objectivesBlock =
-    cleanObjectives.length > 0
-      ? cleanObjectives.map((o) => `• ${o}`).join('\n')
-      : `• Explain the core concepts, classifications, and exam applications of ${cleanTitle}.`;
-
-  const subtopicFramings = [
-    (st: string) =>
-      `Focus on the precise definition, distinguishing features, and functional significance of **${st}**. Examiners test whether you can separate its primary mechanism or rule from closely related concepts.`,
-    (st: string) =>
-      `Examine how **${st}** operates in real-world contexts and examination passages. Pay close attention to causal relationships, structural components, and exceptions to general rules.`,
-    (st: string) =>
-      `Compare **${st}** with contrasting categories in the syllabus. Notice specific qualifying criteria, historical or biological terms, and standard examples used in UTME questions.`,
-    (st: string) =>
-      `Synthesize how **${st}** connects to the broader framework of ${cleanTitle}, emphasizing practical applications, accurate terminology, and diagnostic clues.`,
+  const fallbackParts: string[] = [
+    `# ${cleanTitle.toUpperCase()}`,
+    `**Outline:** ${shortOutline}`,
+    guidance,
   ];
 
-  const subtopicSection =
-    cleanSubtopics.length > 0
-      ? cleanSubtopics
-          .map(
-            (st, idx) =>
-              `**3.${idx + 1} ${st.charAt(0).toUpperCase() + st.slice(1)}**\n` +
-              subtopicFramings[idx % subtopicFramings.length](st),
-          )
-          .join('\n\n')
-      : `**3.1 Core Concept Breakdown**\nStudy the defining traits, mechanisms, and classifications of ${cleanTitle} carefully before practicing objective questions.`;
+  if (cleanObjectives.length > 0) {
+    fallbackParts.push(`**Key Points**\n${cleanObjectives.map((o) => `• ${o}`).join('\n')}`);
+  }
 
-  const guidance = getSubjectPedagogyGuidance(subjectId, cleanTitle);
-  const examplesBlock = worked
-    .map((w, idx) =>
-      formatWorkedExampleBlock(
-        w,
-        idx + 1,
-        idx === 0 ? 'Concept Application' : idx === 1 ? 'Analytical Reasoning' : 'UTME Standard',
-      ),
-    )
-    .join('\n\n');
+  if (worked.length > 0) {
+    const examplesBlock = worked
+      .map((w, idx) => formatWorkedExampleBlock(w, idx + 1, `Worked Example ${idx + 1}`))
+      .join('\n\n');
+    fallbackParts.push(`**Worked Examples & Step-by-Step Solutions**\n\n${examplesBlock}`);
+  }
 
-  const content =
-    `# ${cleanTitle.toUpperCase()}\n\n` +
-    `**Subject:** ${subjectName} | **Syllabus Section:** ${section || 'Core Syllabus'}\n\n` +
-    `**1. Learning Objectives**\n` +
-    `${objectivesBlock}\n\n` +
-    `**2. Foundation & Exam Approach**\n` +
-    `${guidance}\n\n` +
-    `**3. Detailed Syllabus Concepts**\n\n` +
-    `${subtopicSection}\n\n` +
-    `**4. Worked Illustrative Examples**\n\n` +
-    `${examplesBlock}\n\n` +
-    `**5. Common Misconceptions & Exam Traps**\n` +
-    `1. **Confusing Similar Terms:** Read every qualifying word ("except", "primary", "only", "most likely") before selecting an option.\n` +
-    `2. **Surface Guessing:** Verify that your chosen option matches both the definition and the exact context in the stem.\n\n` +
-    `**6. Chapter Summary & 20-Question Check**\n` +
-    `Complete all **20 concept check questions** below and achieve at least **15/20 (75%)** to mark this chapter learned and move to the next topic.`;
-
-  return { content, workedPrompts };
+  return { content: fallbackParts.join('\n\n'), workedPrompts };
 }
 
 export function buildCompleteSyllabusLessons(
@@ -791,21 +747,38 @@ export function buildCompleteSyllabusLessons(
     const subtopics = matchedTopic?.subtopics ?? [lesson.topic];
     const objectives = matchedTopic?.objectives ?? [lesson.summary];
 
-    const hasOldGeneratorOrCalcBoilerplate =
+    const isAutoTopicLesson = lesson.id.startsWith('les-topic-');
+    const resolvedTopicId =
+      (isAutoTopicLesson ? lesson.id.slice('les-topic-'.length) : undefined) ??
+      matchedTopic?.id ??
+      lesson.syllabusTopicId ??
+      undefined;
+    const authoredEntry = isAutoTopicLesson ? getAuthoredLesson(resolvedTopicId) : undefined;
+
+    const hasOldTemplateBoilerplate =
       !lesson.content ||
-      lesson.content.length < 500 ||
+      lesson.content.length < 250 ||
       lesson.content.includes('1. IBASS Topic Scope') ||
       lesson.content.includes('# MATHEMATICS MASTERCLASS:') ||
       lesson.content.includes('# CHAPTER STUDY:') ||
       lesson.content.includes('Under this critical subtopic, candidates must understand') ||
-      /without a calculator|no-calculator|prohibits physical scientific|forbids scientific calculator/i.test(
-        lesson.content,
-      );
+      lesson.content.includes('Identify the governing quantities, exact SI units or financial classifications') ||
+      lesson.content.includes('Focus on the precise definition, distinguishing features, and functional significance of') ||
+      lesson.content.includes('Examine how **') ||
+      lesson.content.includes('Synthesize how **') ||
+      lesson.content.includes('with contrasting categories in the syllabus');
 
     let upgradedContent = lesson.content;
+    let upgradedTitle = lesson.title;
+    let upgradedSummaryOverride: string | undefined;
     let workedPrompts = new Set<string>();
 
-    if (!isCustomAdmin && (lesson.subjectId === 'subj-math' || hasOldGeneratorOrCalcBoilerplate)) {
+    if (
+      !isCustomAdmin &&
+      (lesson.subjectId === 'subj-math' ||
+        (isAutoTopicLesson && (Boolean(authoredEntry) || hasOldTemplateBoilerplate)) ||
+        (!isAutoTopicLesson && hasOldTemplateBoilerplate))
+    ) {
       const generated = generateComprehensiveTextbookChapter(
         topicTitle,
         subjName,
@@ -815,10 +788,21 @@ export function buildCompleteSyllabusLessons(
         objectives,
         topicPool,
         subjectPool,
+        isAutoTopicLesson ? resolvedTopicId : matchedTopic?.id,
       );
       upgradedContent = generated.content;
       workedPrompts = generated.workedPrompts;
-    } else if (!isCustomAdmin && !lesson.content.includes('Worked Example') && !lesson.content.includes('Worked Calculation')) {
+      if (isAutoTopicLesson && generated.authoredTitle) {
+        upgradedTitle = generated.authoredTitle;
+      }
+      if (isAutoTopicLesson && generated.authoredOutline) {
+        upgradedSummaryOverride = generated.authoredOutline;
+      }
+    } else if (
+      !isCustomAdmin &&
+      !lesson.content.includes('Worked Example') &&
+      !lesson.content.includes('Worked Calculation')
+    ) {
       // Curated non-math starter lesson (e.g. les-eng-1..4, les-bio-1..4): preserve crisp curated notes and append worked examples
       const worked = selectWorkedExamples(lesson.subjectId, topicPool, subjectPool, 3);
       workedPrompts = new Set(worked.map((w) => w.questionText.trim().toLowerCase()));
@@ -830,6 +814,8 @@ export function buildCompleteSyllabusLessons(
           cleanCalculatorLanguage(lesson.content) +
           '\n\n**Worked Examples & Step-by-Step Solutions**\n\n' +
           extraExamples;
+      } else {
+        upgradedContent = cleanCalculatorLanguage(lesson.content);
       }
     } else {
       upgradedContent = cleanCalculatorLanguage(lesson.content);
@@ -907,12 +893,14 @@ export function buildCompleteSyllabusLessons(
     }
 
     const cleanSummary =
-      lesson.subjectId === 'subj-math'
+      upgradedSummaryOverride ??
+      (lesson.subjectId === 'subj-math'
         ? `Step-by-step solving methods, core formulas, and 7 tough worked examples for ${cleanTopicHeading(topicTitle)}.`
-        : cleanCalculatorLanguage(lesson.summary);
+        : cleanCalculatorLanguage(lesson.summary));
 
     return {
       ...lesson,
+      title: upgradedTitle,
       summary: cleanSummary,
       content: upgradedContent,
       syllabusTopicId: matchedTopic?.id ?? lesson.syllabusTopicId ?? null,
@@ -946,23 +934,26 @@ export function buildCompleteSyllabusLessons(
     const cleanSubtopics = (topic.subtopics ?? []).filter(Boolean);
     const cleanObjectives = (topic.objectives ?? []).filter(Boolean);
 
-    const { content, workedPrompts } = generateComprehensiveTextbookChapter(
-      topic.title,
-      subjName,
-      topic.subjectId,
-      topic.section || 'Core Syllabus',
-      cleanSubtopics,
-      cleanObjectives,
-      topicPool,
-      subjectPool,
-    );
+    const { content, workedPrompts, authoredTitle, authoredOutline } =
+      generateComprehensiveTextbookChapter(
+        topic.title,
+        subjName,
+        topic.subjectId,
+        topic.section || 'Core Syllabus',
+        cleanSubtopics,
+        cleanObjectives,
+        topicPool,
+        subjectPool,
+        topic.id,
+      );
 
     const summary =
-      topic.subjectId === 'subj-math'
+      authoredOutline ??
+      (topic.subjectId === 'subj-math'
         ? `Step-by-step solving methods, core formulas, and worked examples for ${cleanTopicHeading(topic.title)}.`
         : cleanObjectives.length > 0
           ? `${cleanTopicHeading(topic.title)}: ${cleanCalculatorLanguage(cleanObjectives[0])}`
-          : `Complete syllabus study guide and worked examples for ${cleanTopicHeading(topic.title)}.`;
+          : `Complete syllabus study guide and worked examples for ${cleanTopicHeading(topic.title)}.`);
 
     const conceptChecks = buildFallbackConceptChecks(
       topic,
@@ -978,7 +969,7 @@ export function buildCompleteSyllabusLessons(
       syllabusTopicId: topic.id,
       syllabusTopicTitle: topic.title,
       topic: topic.section || 'Core Syllabus',
-      title: topic.title,
+      title: authoredTitle ?? topic.title,
       summary,
       content,
       conceptChecks,

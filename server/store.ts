@@ -326,18 +326,29 @@ export class LiftOffStore {
       ...existingLessons.map((l) => {
         const seedMatch = seedLessonMap.get(l.id);
         const isCustomAdminLesson = uuidPattern.test(l.id);
+        const isAutoTopicLesson = l.id.startsWith('les-topic-');
+        const hasOldBoilerplate =
+          !l.content ||
+          l.content.length < 300 ||
+          l.content.includes('1. IBASS Topic Scope') ||
+          l.content.includes('# CHAPTER STUDY:') ||
+          l.content.includes('MATHEMATICS MASTERCLASS') ||
+          l.content.includes('Under this critical subtopic, candidates must understand') ||
+          l.content.includes('Identify the governing quantities, exact SI units or financial classifications') ||
+          l.content.includes('Focus on the precise definition, distinguishing features, and functional significance of') ||
+          l.content.includes('Examine how **') ||
+          l.content.includes('Synthesize how **') ||
+          l.content.includes('with contrasting categories in the syllabus');
         const shouldUseSeedContent =
           !isCustomAdminLesson &&
           Boolean(seedMatch?.content) &&
-          (!l.content ||
-            l.content.length < 500 ||
-            l.content.includes('1. IBASS Topic Scope') ||
+          (hasOldBoilerplate ||
             l.content.includes('JAMB prohibits') ||
             l.content.includes('forbids scientific calculators') ||
-            l.content.includes('without a calculator') ||
-            l.content.includes('MATHEMATICS MASTERCLASS'));
+            l.content.includes('without a calculator'));
         return {
           ...l,
+          title: isAutoTopicLesson && seedMatch?.title ? seedMatch.title : l.title,
           summary: !isCustomAdminLesson && seedMatch?.summary ? seedMatch.summary : l.summary,
           content: shouldUseSeedContent && seedMatch?.content ? seedMatch.content : l.content,
           conceptChecks:
