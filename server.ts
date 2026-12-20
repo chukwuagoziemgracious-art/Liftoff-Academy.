@@ -210,6 +210,37 @@ function getClientIp(req: Request): string {
   return req.ip || req.socket.remoteAddress || 'unknown';
 }
 
+function normalizePhoneForms(raw: string): Set<string> {
+  const digits = raw.replace(/\D/g, '');
+  const forms = new Set<string>();
+  if (digits.length < 7) return forms;
+  forms.add(digits);
+  if (digits.startsWith('2340') && digits.length === 14) {
+    forms.add(digits.slice(3));
+    forms.add(digits.slice(4));
+  } else if (digits.startsWith('234') && digits.length === 13) {
+    forms.add(`0${digits.slice(3)}`);
+    forms.add(digits.slice(3));
+  } else if (digits.startsWith('0') && digits.length === 11) {
+    forms.add(digits.slice(1));
+    forms.add(`234${digits.slice(1)}`);
+  } else if (digits.length === 10 && /^[789]/.test(digits)) {
+    forms.add(`0${digits}`);
+    forms.add(`234${digits}`);
+  }
+  return forms;
+}
+
+function phonesMatch(a: string, b: string): boolean {
+  const formsA = normalizePhoneForms(a);
+  const formsB = normalizePhoneForms(b);
+  if (formsA.size === 0 || formsB.size === 0) return false;
+  for (const form of formsA) {
+    if (formsB.has(form)) return true;
+  }
+  return false;
+}
+
 function setAuthCookie(res: Response, req: Request, token: string) {
   res.setHeader('Set-Cookie', buildSessionCookieHeader(token, isRequestHttps(req), 7 * 24 * 60 * 60));
 }
@@ -613,7 +644,7 @@ app.post('/api/auth/login', async (req, res) => {
 
 app.post('/api/auth/recover/request', async (req, res) => {
   const ip = getClientIp(req);
-  if (!checkRateLimit(`rec:${ip}`, 8, 60_000)) {
+  if (!checkRateLimit(`rec:${ip}`, 15, 60_000)) {
     res.status(429).json({ error: 'Too many recovery requests. Please wait shortly.' });
     return;
   }
@@ -628,7 +659,7 @@ app.post('/api/auth/recover/request', async (req, res) => {
 
   try {
     const user = await store.findUserByEmail(email);
-    if (user && user.role === 'student' && user.phone.replace(/\D/g, '') === phone.replace(/\D/g, '')) {
+    if (user && user.role === 'student' && phonesMatch(user.phone, phone)) {
       await store.updateUserRecovery(user.id, {
         recoveryRequestedAt: new Date().toISOString(),
       });
@@ -638,24 +669,36 @@ app.post('/api/auth/recover/request', async (req, res) => {
       message:
         'If your email and phone match a student account, a recovery request has been logged. Message the administrator on WhatsApp to receive your 6-digit recovery code.',
     });
-  } catch {
+  } catch (err) {
+    console.error('[LiftOff API] /api/auth/recover/request failed:', err);
     res.status(500).json({ error: 'Could not process recovery request.' });
   }
 });
 
 app.post('/api/auth/recover/confirm', async (req, res) => {
   const ip = getClientIp(req);
-  if (!checkRateLimit(`recconf:${ip}`, 10, 60_000)) {
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  if (
+    !checkRateLimit(`recconf:${ip}:${email || 'unknown'}`, 10, 60_000) ||
+    !checkRateLimit(`recconf-ip:${ip}`, 40, 60_000)
+  ) {
     res.status(429).json({ error: 'Too many attempts. Please wait a minute.' });
     return;
   }
 
-  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-  const recoveryCode =
-    typeof req.body?.recoveryCode === 'string' ? req.body.recoveryCode.trim() : '';
+  const rawCodeInput =
+    typeof req.body?.recoveryCode === 'string'
+      ? req.body.recoveryCode
+      : typeof req.body?.pin === 'string'
+        ? req.body.pin
+        : typeof req.body?.code === 'string'
+          ? req.body.code
+          : '';
+  const rawRecoveryCode = rawCodeInput.trim();
+  const digitRecoveryCode = rawRecoveryCode.replace(/\D/g, '');
   const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
 
-  if (!email || !recoveryCode || newPassword.length < 8) {
+  if (!email || (!rawRecoveryCode && !digitRecoveryCode) || newPassword.length < 8) {
     res.status(400).json({
       error: 'Email, 6-digit recovery code, and a new password (8+ characters) are required.',
     });
@@ -664,20 +707,28 @@ app.post('/api/auth/recover/confirm', async (req, res) => {
 
   try {
     const user = await store.findUserByEmail(email);
-    if (
-      !user ||
-      user.role !== 'student' ||
-      !user.recoveryCodeHash ||
-      !user.recoveryExpiresAt ||
-      new Date(user.recoveryExpiresAt).getTime() <= Date.now()
-    ) {
+    if (!user || user.role !== 'student' || !user.recoveryCodeHash) {
       res.status(400).json({ error: 'Recovery code is invalid or expired.' });
       return;
     }
 
-    const incomingHash = hashAccessCode(recoveryCode);
-    if (!timingSafeEqualString(incomingHash, user.recoveryCodeHash)) {
+    const rawMatches =
+      rawRecoveryCode.length > 0 &&
+      timingSafeEqualString(hashAccessCode(rawRecoveryCode), user.recoveryCodeHash);
+    const digitMatches =
+      digitRecoveryCode.length > 0 &&
+      timingSafeEqualString(hashAccessCode(digitRecoveryCode), user.recoveryCodeHash);
+
+    if (!rawMatches && !digitMatches) {
       res.status(400).json({ error: 'Recovery code is invalid or expired.' });
+      return;
+    }
+
+    const expMs = user.recoveryExpiresAt ? Date.parse(user.recoveryExpiresAt) : NaN;
+    if (!Number.isFinite(expMs) || expMs <= Date.now()) {
+      res.status(400).json({
+        error: 'This recovery code has expired. Ask the administrator for a new 6-digit code.',
+      });
       return;
     }
 
@@ -689,7 +740,8 @@ app.post('/api/auth/recover/confirm', async (req, res) => {
     });
 
     res.json({ recovered: true, message: 'Password updated. You may now sign in.' });
-  } catch {
+  } catch (err) {
+    console.error('[LiftOff API] /api/auth/recover/confirm failed:', err);
     res.status(500).json({ error: 'Could not reset password.' });
   }
 });
@@ -3280,12 +3332,11 @@ app.post('/api/admin/recover/reset', async (req, res) => {
 
   try {
     const state = await store.loadState();
-    const cleanPhone = phone.replace(/\D/g, '');
     const admin = state.users.find(
       (u) =>
         u.role === 'admin' &&
-        u.email === email &&
-        u.phone.replace(/\D/g, '') === cleanPhone,
+        u.email?.trim().toLowerCase() === email &&
+        phonesMatch(u.phone, phone),
     );
 
     if (!admin) {
@@ -3295,11 +3346,11 @@ app.post('/api/admin/recover/reset', async (req, res) => {
       return;
     }
 
-    await store.mutate((draft) => {
-      const target = draft.users.find((u) => u.id === admin.id);
-      if (target) {
-        target.passwordHash = hashPassword(newPassword);
-      }
+    await store.updateUserRecovery(admin.id, {
+      passwordHash: hashPassword(newPassword),
+      recoveryCodeHash: null,
+      recoveryExpiresAt: null,
+      recoveryRequestedAt: null,
     });
 
     const token = signToken(
@@ -3694,7 +3745,7 @@ app.post('/api/admin/students/:id/reset-code', requireAuth, requireAdmin, async 
       return;
     }
     const recoveryCode = generateRecoveryCode();
-    const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
     await store.updateUserRecovery(student.id, {
       recoveryCodeHash: hashAccessCode(recoveryCode),
       recoveryExpiresAt: expiresAt,
@@ -3704,7 +3755,8 @@ app.post('/api/admin/students/:id/reset-code', requireAuth, requireAdmin, async 
       recoveryCode,
       expiresAt,
     });
-  } catch {
+  } catch (err) {
+    console.error('[LiftOff API] /api/admin/students/:id/reset-code failed:', err);
     res.status(500).json({ error: 'Unable to generate recovery code.' });
   }
 });

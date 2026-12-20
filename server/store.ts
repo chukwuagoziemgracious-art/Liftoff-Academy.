@@ -577,6 +577,112 @@ export class LiftOffStore {
     };
   }
 
+  private async loadAuthOverridesMap(): Promise<
+    Record<
+      string,
+      {
+        passwordHash?: string;
+        recoveryCodeHash?: string | null;
+        recoveryExpiresAt?: string | null;
+        recoveryRequestedAt?: string | null;
+        updatedAt: string;
+      }
+    >
+  > {
+    if (!this.supabase) return {};
+    try {
+      const { data, error } = await this.supabase
+        .from('app_documents')
+        .select('payload')
+        .eq('key', 'liftoff_auth_overrides')
+        .maybeSingle();
+      if (error || !data?.payload || typeof data.payload !== 'object') {
+        return {};
+      }
+      return data.payload as Record<
+        string,
+        {
+          passwordHash?: string;
+          recoveryCodeHash?: string | null;
+          recoveryExpiresAt?: string | null;
+          recoveryRequestedAt?: string | null;
+          updatedAt: string;
+        }
+      >;
+    } catch {
+      return {};
+    }
+  }
+
+  private applyAuthOverridesToUsers(
+    users: StoredUser[],
+    overrides: Record<
+      string,
+      {
+        passwordHash?: string;
+        recoveryCodeHash?: string | null;
+        recoveryExpiresAt?: string | null;
+        recoveryRequestedAt?: string | null;
+        updatedAt: string;
+      }
+    >,
+    docUpdatedAtMs: number,
+  ): StoredUser[] {
+    const entries = Object.entries(overrides);
+    if (entries.length === 0) return users;
+    return users.map((u) => {
+      const ov = overrides[u.id];
+      if (!ov) return u;
+      const ovMs = Date.parse(ov.updatedAt);
+      if (Number.isFinite(docUpdatedAtMs) && Number.isFinite(ovMs) && ovMs <= docUpdatedAtMs) {
+        return u;
+      }
+      return {
+        ...u,
+        ...(ov.passwordHash !== undefined ? { passwordHash: ov.passwordHash } : {}),
+        ...(ov.recoveryCodeHash !== undefined ? { recoveryCodeHash: ov.recoveryCodeHash } : {}),
+        ...(ov.recoveryExpiresAt !== undefined ? { recoveryExpiresAt: ov.recoveryExpiresAt } : {}),
+        ...(ov.recoveryRequestedAt !== undefined ? { recoveryRequestedAt: ov.recoveryRequestedAt } : {}),
+      };
+    });
+  }
+
+  private async saveAuthOverride(
+    userId: string,
+    patch: {
+      passwordHash?: string;
+      recoveryCodeHash?: string | null;
+      recoveryExpiresAt?: string | null;
+      recoveryRequestedAt?: string | null;
+    },
+  ): Promise<void> {
+    if (!this.supabase) return;
+    try {
+      const existing = await this.loadAuthOverridesMap();
+      const prev = existing[userId];
+      existing[userId] = {
+        ...(prev ?? {}),
+        ...patch,
+        updatedAt: new Date().toISOString(),
+      };
+      // Prune entries older than 7 days to keep override row tiny
+      const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
+      for (const [uid, entry] of Object.entries(existing)) {
+        const ts = Date.parse(entry.updatedAt);
+        if (uid !== userId && Number.isFinite(ts) && ts < cutoff) {
+          delete existing[uid];
+        }
+      }
+      await this.supabase.from('app_documents').upsert({
+        key: 'liftoff_auth_overrides',
+        payload: existing,
+        updated_at: new Date().toISOString(),
+      });
+    } catch (err) {
+      console.error('[LiftOff Store] Fast auth override write failed:', err);
+    }
+  }
+
   async loadState(): Promise<DatabaseState> {
     if (this.state) return this.state;
     if (this.loadPromise) return this.loadPromise;
@@ -585,14 +691,25 @@ export class LiftOffStore {
       if (this.supabase) {
         const { data, error } = await this.supabase
           .from('app_documents')
-          .select('payload')
+          .select('payload,updated_at')
           .eq('key', 'liftoff_state')
           .maybeSingle();
         if (error) {
           throw new StoreError(`Database read failed: ${error.message}`, 500);
         }
         if (data?.payload) {
-          this.state = this.normalizeState(data.payload as Partial<DatabaseState>);
+          const normalized = this.normalizeState(data.payload as Partial<DatabaseState>);
+          const overrides = await this.loadAuthOverridesMap();
+          const docUpdatedMs =
+            typeof (data as { updated_at?: unknown }).updated_at === 'string'
+              ? Date.parse((data as { updated_at: string }).updated_at)
+              : 0;
+          normalized.users = this.applyAuthOverridesToUsers(
+            normalized.users,
+            overrides,
+            docUpdatedMs,
+          );
+          this.state = normalized;
           return this.state;
         }
         const initial = createInitialDatabaseState();
@@ -688,7 +805,10 @@ export class LiftOffStore {
     if (!this.state) return;
     this.isPersisting = true;
     try {
-      await this.persistState(this.state);
+      do {
+        this.hasPendingPersist = false;
+        await this.persistState(this.state);
+      } while (this.hasPendingPersist);
     } catch (err) {
       console.error('[LiftOff Store] Background persist failed:', err);
     } finally {
@@ -696,10 +816,6 @@ export class LiftOffStore {
       const flushes = [...this.pendingFlushes];
       this.pendingFlushes = [];
       flushes.forEach((resolve) => resolve());
-      if (this.hasPendingPersist) {
-        this.hasPendingPersist = false;
-        void this.flushPersist();
-      }
     }
   }
 
@@ -887,13 +1003,15 @@ export class LiftOffStore {
 
   // --- Users ---
   private async loadAuthUsers(): Promise<StoredUser[]> {
+    // Always prefer the already-loaded in-memory state so recent recovery codes/password resets take effect immediately
+    if (this.state) return this.state.users;
     if (!this.supabase) return (await this.loadState()).users;
 
-    // Fetch only the users JSON path. Never download or rewrite the academy document
-    // just to authenticate a person.
+    // Fetch only the users JSON path on cold boot. Never download or rewrite the full academy document
+    // just to authenticate or verify a reset code, and overlay any fast auth overrides.
     const { data, error } = await this.supabase
       .from('app_documents')
-      .select('users:payload->users')
+      .select('users:payload->users,updated_at')
       .eq('key', 'liftoff_state')
       .maybeSingle();
 
@@ -921,7 +1039,9 @@ export class LiftOffStore {
       console.error('[LiftOff Auth] User lookup returned an unexpected data shape:', Object.keys(row));
       throw new StoreError('Account records could not be read from the academy database.', 503);
     }
-    return usersValue as StoredUser[];
+    const overrides = await this.loadAuthOverridesMap();
+    const docUpdatedMs = typeof row.updated_at === 'string' ? Date.parse(row.updated_at) : 0;
+    return this.applyAuthOverridesToUsers(usersValue as StoredUser[], overrides, docUpdatedMs);
   }
 
   async findUserByEmail(email: string): Promise<StoredUser | null> {
@@ -967,7 +1087,7 @@ export class LiftOffStore {
       recoveryRequestedAt: null,
       createdAt: new Date().toISOString(),
     };
-    return this.mutate((state) => {
+    const created = await this.mutate((state) => {
       if (state.users.some((u) => u.role === 'admin')) {
         throw new StoreError('Administrator account has already been claimed.', 409);
       }
@@ -985,6 +1105,8 @@ export class LiftOffStore {
       state.users.push(adminUser);
       return adminUser;
     });
+    await this.flushPersist();
+    return created;
   }
 
   async registerStudentWithCode(input: {
@@ -998,7 +1120,7 @@ export class LiftOffStore {
     const nowDate = new Date();
     const now = nowDate.toISOString();
 
-    return this.mutate((state) => {
+    const created = await this.mutate((state) => {
       if (state.users.some((u) => u.email === normalizedEmail)) {
         throw new StoreError('An account with this email already exists.', 409);
       }
@@ -1067,6 +1189,8 @@ export class LiftOffStore {
 
       return user;
     });
+    await this.flushPersist();
+    return created;
   }
 
   async renewStudentWithCode(input: {
@@ -1113,14 +1237,20 @@ export class LiftOffStore {
       passwordHash?: string;
     },
   ): Promise<void> {
+    let found = false;
     await this.mutate((state) => {
       const user = state.users.find((u) => u.id === userId);
       if (!user) return;
+      found = true;
       if (patch.recoveryCodeHash !== undefined) user.recoveryCodeHash = patch.recoveryCodeHash;
       if (patch.recoveryExpiresAt !== undefined) user.recoveryExpiresAt = patch.recoveryExpiresAt;
       if (patch.recoveryRequestedAt !== undefined) user.recoveryRequestedAt = patch.recoveryRequestedAt;
       if (patch.passwordHash !== undefined) user.passwordHash = patch.passwordHash;
     });
+    if (found) {
+      await this.saveAuthOverride(userId, patch);
+      await this.flushPersist();
+    }
   }
 
   async listStudents(): Promise<StoredUser[]> {
