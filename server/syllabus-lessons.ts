@@ -648,12 +648,12 @@ function generateComprehensiveTextbookChapter(
 
   const authored = getAuthoredLesson(topicId);
   if (authored) {
-    const workedCount = isCalcSubject ? 4 : 3;
-    const worked = selectWorkedExamples(subjectId, topicPool, subjectPool, workedCount);
-    const workedPrompts = new Set(worked.map((w) => w.questionText.trim().toLowerCase()));
+    // Only pull supplemental worked examples that actually belong to THIS topic (never random unrelated topics).
+    const onTopicWorked = selectWorkedExamples(subjectId, topicPool, [], isCalcSubject ? 3 : 2);
+    const workedPrompts = new Set(onTopicWorked.map((w) => w.questionText.trim().toLowerCase()));
     const labels = isCalcSubject
-      ? ['Foundation Calculation', 'Core Application', 'Intermediate Problem', 'UTME Challenge']
-      : ['Concept Application', 'Analytical Reasoning', 'UTME Standard'];
+      ? ['UTME Worked Practice 1', 'UTME Worked Practice 2', 'UTME Worked Practice 3']
+      : ['UTME Concept Practice 1', 'UTME Concept Practice 2'];
 
     const parts: string[] = [
       `# ${authored.title.toUpperCase()}`,
@@ -661,16 +661,16 @@ function generateComprehensiveTextbookChapter(
       authored.body.trim(),
     ];
 
-    if (worked.length > 0) {
-      const examplesBlock = worked
+    if (onTopicWorked.length > 0 && !authored.body.includes('Worked Example')) {
+      const examplesBlock = onTopicWorked
         .map((w, idx) => formatWorkedExampleBlock(w, idx + 1, labels[idx] ?? 'Worked Example'))
         .join('\n\n');
-      parts.push(`**Worked Examples & Step-by-Step Solutions**\n\n${examplesBlock}`);
+      parts.push(`**Additional UTME Worked Practice**\n\n${examplesBlock}`);
     }
 
     if (authored.traps && authored.traps.length > 0) {
       const trapsBlock = authored.traps.map((t) => `• ${t}`).join('\n');
-      parts.push(`**Watch Out For**\n${trapsBlock}`);
+      parts.push(`**JAMB Exam Traps & Common Mistakes**\n${trapsBlock}`);
     }
 
     return {
