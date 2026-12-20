@@ -104,6 +104,8 @@ export interface StoredUser {
   recoveryCodeHash: string | null;
   recoveryExpiresAt: string | null;
   recoveryRequestedAt: string | null;
+  passwordUpdatedAt?: string | null;
+  recoveryUpdatedAt?: string | null;
   createdAt: string;
 }
 

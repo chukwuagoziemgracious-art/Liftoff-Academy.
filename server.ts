@@ -52,6 +52,7 @@ import {
   WEEKLY_GENERAL_TIMETABLE,
 } from './server/logic.ts';
 import { getPreviousStudySubjectSlot } from './server/revision-seed.ts';
+import { getEmailDeliveryStatus, sendPasswordResetEmail } from './server/mailer.ts';
 import { startBackendScheduler, triggerTutorialNow } from './server/scheduler.ts';
 import {
   buildClearSessionCookieHeader,
@@ -70,7 +71,7 @@ import {
   verifyToken,
 } from './server/security.ts';
 import type { StoredUser } from './server/seed.ts';
-import { LiftOffStore, StoreError } from './server/store.ts';
+import { LiftOffStore, normalizeEmail, StoreError } from './server/store.ts';
 import type {
   AdaptivePracticeMode,
   AnnouncementCategory,
@@ -142,7 +143,8 @@ app.use((req, res, next) => {
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,DELETE,OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization,X-Requested-With');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization,X-Requested-With,If-None-Match');
+    res.setHeader('Access-Control-Expose-Headers', 'ETag');
   }
   if (req.method === 'OPTIONS') {
     if (origin && !isOriginAllowed(origin, req)) {
@@ -157,7 +159,7 @@ app.use((req, res, next) => {
 
 app.use(express.json({ limit: '2mb' }));
 
-// Built-in gzip/deflate compression for API JSON & static text responses (>= 1 KB)
+// Non-blocking fast gzip/deflate compression for API JSON responses (>= 1 KB)
 app.use((req, res, next) => {
   if (req.path.endsWith('/download')) {
     next();
@@ -172,18 +174,43 @@ app.use((req, res, next) => {
   }
 
   res.json = ((body: unknown) => {
+    if (res.headersSent) return res;
     const jsonStr = JSON.stringify(body) ?? 'null';
-    if (res.headersSent || Buffer.byteLength(jsonStr, 'utf8') < 1024) {
+    const rawBytes = Buffer.byteLength(jsonStr, 'utf8');
+    if (rawBytes < 1024) {
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       return res.send(jsonStr);
     }
     const buf = Buffer.from(jsonStr, 'utf8');
-    const compressed = useGzip ? zlib.gzipSync(buf, { level: 6 }) : zlib.deflateSync(buf, { level: 6 });
-    res.setHeader('Content-Type', 'application/json; charset=utf-8');
-    res.setHeader('Content-Encoding', useGzip ? 'gzip' : 'deflate');
-    res.setHeader('Vary', 'Accept-Encoding');
-    res.setHeader('Content-Length', String(compressed.length));
-    return res.send(compressed);
+    const sendCompressed = (err: Error | null, compressed: Buffer) => {
+      if (res.headersSent) return;
+      if (err) {
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.send(buf);
+        return;
+      }
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Encoding', useGzip ? 'gzip' : 'deflate');
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.setHeader('Content-Length', String(compressed.length));
+      res.send(compressed);
+    };
+
+    // Compress large payloads asynchronously to keep the event loop responsive during parallel loads
+    if (rawBytes >= 64 * 1024) {
+      if (useGzip) {
+        zlib.gzip(buf, { level: 1 }, sendCompressed);
+      } else {
+        zlib.deflate(buf, { level: 1 }, sendCompressed);
+      }
+      return res;
+    }
+
+    const compressed = useGzip
+      ? zlib.gzipSync(buf, { level: 1 })
+      : zlib.deflateSync(buf, { level: 1 });
+    sendCompressed(null, compressed);
+    return res;
   }) as typeof res.json;
 
   next();
@@ -191,6 +218,127 @@ app.use((req, res, next) => {
 
 const store = new LiftOffStore();
 const largeJsonParser = express.json({ limit: '10mb' });
+
+interface CachedResponseEntry {
+  version: string;
+  etag: string;
+  raw: Buffer;
+  gzip: Buffer | null;
+  deflate: Buffer | null;
+}
+
+const responseCache = new Map<string, CachedResponseEntry>();
+let cachedCoverageVersion = -1;
+let cachedCoverageReport: ReturnType<typeof buildMockCoverageReport> | null = null;
+
+function getCachedMockCoverageReport(state: Awaited<ReturnType<LiftOffStore['loadState']>>) {
+  const cv = store.getContentVersion();
+  if (cachedCoverageReport && cachedCoverageVersion === cv) {
+    return cachedCoverageReport;
+  }
+  const report = buildMockCoverageReport(state);
+  cachedCoverageReport = report;
+  cachedCoverageVersion = cv;
+  return report;
+}
+
+function compressBufferAsync(buf: Buffer, encoding: 'gzip' | 'deflate', level: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const cb = (err: Error | null, out: Buffer) => (err ? reject(err) : resolve(out));
+    if (encoding === 'gzip') {
+      zlib.gzip(buf, { level }, cb);
+    } else {
+      zlib.deflate(buf, { level }, cb);
+    }
+  });
+}
+
+async function sendCachedJson(
+  req: Request,
+  res: Response,
+  cacheKey: string,
+  version: string | number,
+  buildPayload: () => unknown | Promise<unknown>,
+  cacheControl = 'private, no-cache',
+): Promise<void> {
+  const versionStr = String(version);
+  const etag = `W/"${cacheKey}-v${versionStr}"`;
+
+  res.setHeader('Cache-Control', cacheControl);
+  res.setHeader('ETag', etag);
+
+  const ifNoneMatch = req.headers['if-none-match'];
+  if (typeof ifNoneMatch === 'string' && ifNoneMatch.split(',').some((t) => t.trim() === etag)) {
+    res.status(304).end();
+    return;
+  }
+
+  let entry = responseCache.get(cacheKey);
+  if (!entry || entry.version !== versionStr) {
+    const payload = await buildPayload();
+    const raw = Buffer.from(JSON.stringify(payload) ?? 'null', 'utf8');
+    entry = {
+      version: versionStr,
+      etag,
+      raw,
+      gzip: null,
+      deflate: null,
+    };
+    responseCache.set(cacheKey, entry);
+  }
+
+  const acceptEncoding = String(req.headers['accept-encoding'] || '');
+  const useGzip = /\bgzip\b/i.test(acceptEncoding);
+  const useDeflate = !useGzip && /\bdeflate\b/i.test(acceptEncoding);
+
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  if (entry.raw.length >= 1024 && (useGzip || useDeflate)) {
+    if (useGzip) {
+      if (!entry.gzip) {
+        const level = entry.raw.length >= 100 * 1024 ? 4 : 1;
+        entry.gzip = await compressBufferAsync(entry.raw, 'gzip', level);
+      }
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.setHeader('Content-Length', String(entry.gzip.length));
+      res.send(entry.gzip);
+      return;
+    }
+    if (!entry.deflate) {
+      const level = entry.raw.length >= 100 * 1024 ? 4 : 1;
+      entry.deflate = await compressBufferAsync(entry.raw, 'deflate', level);
+    }
+    res.setHeader('Content-Encoding', 'deflate');
+    res.setHeader('Vary', 'Accept-Encoding');
+    res.setHeader('Content-Length', String(entry.deflate.length));
+    res.send(entry.deflate);
+    return;
+  }
+
+  res.setHeader('Content-Length', String(entry.raw.length));
+  res.send(entry.raw);
+}
+
+let cachedNovelBaseVersion = -1;
+let cachedNovelBaseJson: { novel: unknown; novelQuestionCount: number } | null = null;
+
+function getCachedNovelBase(state: Awaited<ReturnType<LiftOffStore['loadState']>>) {
+  const cv = store.getContentVersion();
+  if (cachedNovelBaseJson && cachedNovelBaseVersion === cv) {
+    return cachedNovelBaseJson;
+  }
+  const novelQuestionCount = state.mockQuestions.filter(
+    (q) =>
+      q.isApproved &&
+      (Boolean(q.isPrescribedNovel) || /wounds\s+to\s+wings/i.test(q.topic || '')),
+  ).length;
+  cachedNovelBaseJson = {
+    novel: state.prescribedNovel,
+    novelQuestionCount,
+  };
+  cachedNovelBaseVersion = cv;
+  return cachedNovelBaseJson;
+}
 
 // Sliding-window rate limiter
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
@@ -239,6 +387,14 @@ function phonesMatch(a: string, b: string): boolean {
     if (formsB.has(form)) return true;
   }
   return false;
+}
+
+function maskEmail(email: string): string {
+  const at = email.indexOf('@');
+  if (at <= 0) return '***';
+  const local = email.slice(0, at);
+  const domain = email.slice(at + 1);
+  return `${local[0]}***@${domain}`;
 }
 
 function setAuthCookie(res: Response, req: Request, token: string) {
@@ -302,7 +458,7 @@ async function requireAuth(req: AuthenticatedRequest, res: Response, next: NextF
   if (payload.role === 'student') {
     try {
       const state = await store.loadState();
-      const student = state.users.find((u) => u.id === payload.sub);
+      const student = await store.findUserById(payload.sub);
       if (!student || student.role !== 'student') {
         res.status(401).json({ error: 'Account not found.' });
         return;
@@ -530,7 +686,7 @@ app.post('/api/auth/register', async (req, res) => {
   const verificationToken =
     typeof req.body?.verificationToken === 'string' ? req.body.verificationToken.trim() : '';
   const fullName = typeof req.body?.fullName === 'string' ? req.body.fullName.trim() : '';
-  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const email = typeof req.body?.email === 'string' ? normalizeEmail(req.body.email) : '';
   const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
 
@@ -597,7 +753,7 @@ app.post('/api/auth/login', async (req, res) => {
     return;
   }
 
-  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const email = typeof req.body?.email === 'string' ? normalizeEmail(req.body.email) : '';
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
 
   if (!email || !password) {
@@ -606,8 +762,21 @@ app.post('/api/auth/login', async (req, res) => {
   }
 
   try {
-    const user = await store.findUserByEmail(email);
-    if (!user || !verifyPassword(password, user.passwordHash)) {
+    let candidates = await store.findUsersByEmail(email);
+    let user = candidates.find((candidate) => verifyPassword(password, candidate.passwordHash)) ?? null;
+
+    // Self-heal once from remote auth overrides / runtime users if RAM cache is stale
+    if (!user && store.isSupabaseMode()) {
+      candidates = await store.refreshUsersAuthFromRemote(email);
+      user = candidates.find((candidate) => verifyPassword(password, candidate.passwordHash)) ?? null;
+    }
+
+    if (!user) {
+      console.warn('[LiftOff Auth] Login failed:', {
+        email: maskEmail(email),
+        reason: candidates.length === 0 ? 'no_user' : 'hash_mismatch',
+        matches: candidates.length,
+      });
       res.status(401).json({ error: 'Invalid email or password.' });
       return;
     }
@@ -649,25 +818,88 @@ app.post('/api/auth/recover/request', async (req, res) => {
     return;
   }
 
-  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const email = typeof req.body?.email === 'string' ? normalizeEmail(req.body.email) : '';
   const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
 
-  if (!email || !phone) {
-    res.status(400).json({ error: 'Enter your registered email and phone number.' });
+  if (!email || !email.includes('@')) {
+    res.status(400).json({ error: 'Enter your registered student email address.' });
+    return;
+  }
+  if (!checkRateLimit(`rec-email:${email}`, 5, 60_000)) {
+    res.status(429).json({ error: 'Too many reset code requests for this email. Please wait a minute.' });
     return;
   }
 
   try {
-    const user = await store.findUserByEmail(email);
-    if (user && user.role === 'student' && phonesMatch(user.phone, phone)) {
-      await store.updateUserRecovery(user.id, {
+    let candidates = await store.findUsersByEmail(email);
+    let studentMatches = candidates.filter((u) => u.role === 'student');
+    if (studentMatches.length === 0 && store.isSupabaseMode()) {
+      candidates = await store.refreshUsersAuthFromRemote(email);
+      studentMatches = candidates.filter((u) => u.role === 'student');
+    }
+
+    const emailStatus = getEmailDeliveryStatus();
+    if (emailStatus.configured) {
+      if (studentMatches.length > 0) {
+        const recoveryCode = generateRecoveryCode();
+        const nowIso = new Date().toISOString();
+        const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+        const codeHash = hashAccessCode(recoveryCode);
+        const targetStudent = studentMatches[studentMatches.length - 1];
+
+        for (const st of studentMatches) {
+          await store.updateUserRecovery(st.id, {
+            recoveryCodeHash: codeHash,
+            recoveryExpiresAt: expiresAt,
+            recoveryRequestedAt: nowIso,
+          });
+        }
+
+        const mailRes = await sendPasswordResetEmail({
+          toEmail: targetStudent.email,
+          studentName: targetStudent.fullName,
+          recoveryCode,
+          expiresMinutes: 60,
+        });
+        if (!mailRes.sent) {
+          console.error('[LiftOff API] Password reset email failed:', {
+            email: maskEmail(email),
+            reason: mailRes.reason,
+          });
+          res.status(503).json({
+            error:
+              'Could not deliver the reset email right now. Please try again in a moment or message the administrator.',
+          });
+          return;
+        }
+      }
+
+      res.json({
+        requested: true,
+        deliveryMethod: 'email',
+        emailSent: true,
+        message:
+          'If a student account matches that email, a 6-digit password reset code has been sent to your email inbox. Check your inbox (and spam folder) and enter the code below within 60 minutes.',
+      });
+      return;
+    }
+
+    // Fallback when automated email delivery is not yet configured on server:
+    // keep WhatsApp admin ticket request intact.
+    const fallbackUser = phone
+      ? studentMatches.find((u) => phonesMatch(u.phone, phone)) ?? studentMatches[0]
+      : studentMatches[0];
+    if (fallbackUser) {
+      await store.updateUserRecovery(fallbackUser.id, {
         recoveryRequestedAt: new Date().toISOString(),
       });
     }
     res.json({
       requested: true,
+      deliveryMethod: 'admin_fallback',
+      emailSent: false,
       message:
-        'If your email and phone match a student account, a recovery request has been logged. Message the administrator on WhatsApp to receive your 6-digit recovery code.',
+        'Automated email sending is not configured on the server yet. If your email matches a student account, your request was logged — message the administrator on WhatsApp to receive your 6-digit code.',
     });
   } catch (err) {
     console.error('[LiftOff API] /api/auth/recover/request failed:', err);
@@ -677,7 +909,7 @@ app.post('/api/auth/recover/request', async (req, res) => {
 
 app.post('/api/auth/recover/confirm', async (req, res) => {
   const ip = getClientIp(req);
-  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const email = typeof req.body?.email === 'string' ? normalizeEmail(req.body.email) : '';
   if (
     !checkRateLimit(`recconf:${ip}:${email || 'unknown'}`, 10, 60_000) ||
     !checkRateLimit(`recconf-ip:${ip}`, 40, 60_000)
@@ -694,7 +926,7 @@ app.post('/api/auth/recover/confirm', async (req, res) => {
         : typeof req.body?.code === 'string'
           ? req.body.code
           : '';
-  const rawRecoveryCode = rawCodeInput.trim();
+  const rawRecoveryCode = rawCodeInput.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
   const digitRecoveryCode = rawRecoveryCode.replace(/\D/g, '');
   const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
 
@@ -705,41 +937,72 @@ app.post('/api/auth/recover/confirm', async (req, res) => {
     return;
   }
 
+  const matchStudentRecovery = (list: StoredUser[]) => {
+    const rawHash = rawRecoveryCode.length > 0 ? hashAccessCode(rawRecoveryCode) : null;
+    const digitHash = digitRecoveryCode.length > 0 ? hashAccessCode(digitRecoveryCode) : null;
+    let expiredMatch: StoredUser | null = null;
+    let hasAnyStudent = false;
+    let hasAnyHash = false;
+
+    for (const candidate of list) {
+      if (candidate.role !== 'student') continue;
+      hasAnyStudent = true;
+      if (!candidate.recoveryCodeHash) continue;
+      hasAnyHash = true;
+      const rawMatches = rawHash ? timingSafeEqualString(rawHash, candidate.recoveryCodeHash) : false;
+      const digitMatches = digitHash ? timingSafeEqualString(digitHash, candidate.recoveryCodeHash) : false;
+      if (!rawMatches && !digitMatches) continue;
+      const expMs = candidate.recoveryExpiresAt ? Date.parse(candidate.recoveryExpiresAt) : NaN;
+      if (Number.isFinite(expMs) && expMs > Date.now()) {
+        return { matched: candidate, expiredMatch: null, hasAnyStudent, hasAnyHash };
+      }
+      expiredMatch = candidate;
+    }
+    return { matched: null, expiredMatch, hasAnyStudent, hasAnyHash };
+  };
+
   try {
-    const user = await store.findUserByEmail(email);
-    if (!user || user.role !== 'student' || !user.recoveryCodeHash) {
-      res.status(400).json({ error: 'Recovery code is invalid or expired.' });
+    let candidates = await store.findUsersByEmail(email);
+    let check = matchStudentRecovery(candidates);
+
+    // Self-heal once from remote auth overrides / runtime users if PIN was issued on another instance
+    if (!check.matched && store.isSupabaseMode()) {
+      candidates = await store.refreshUsersAuthFromRemote(email);
+      check = matchStudentRecovery(candidates);
+    }
+
+    if (check.matched) {
+      await store.updateUserRecovery(check.matched.id, {
+        passwordHash: hashPassword(newPassword),
+        recoveryCodeHash: null,
+        recoveryExpiresAt: null,
+        recoveryRequestedAt: null,
+      });
+      res.json({ recovered: true, message: 'Password updated. You may now sign in.' });
       return;
     }
 
-    const rawMatches =
-      rawRecoveryCode.length > 0 &&
-      timingSafeEqualString(hashAccessCode(rawRecoveryCode), user.recoveryCodeHash);
-    const digitMatches =
-      digitRecoveryCode.length > 0 &&
-      timingSafeEqualString(hashAccessCode(digitRecoveryCode), user.recoveryCodeHash);
-
-    if (!rawMatches && !digitMatches) {
-      res.status(400).json({ error: 'Recovery code is invalid or expired.' });
-      return;
-    }
-
-    const expMs = user.recoveryExpiresAt ? Date.parse(user.recoveryExpiresAt) : NaN;
-    if (!Number.isFinite(expMs) || expMs <= Date.now()) {
+    if (check.expiredMatch) {
+      console.warn('[LiftOff Auth] Recovery confirm failed:', {
+        email: maskEmail(email),
+        reason: 'pin_expired',
+      });
       res.status(400).json({
         error: 'This recovery code has expired. Ask the administrator for a new 6-digit code.',
       });
       return;
     }
 
-    await store.updateUserRecovery(user.id, {
-      passwordHash: hashPassword(newPassword),
-      recoveryCodeHash: null,
-      recoveryExpiresAt: null,
-      recoveryRequestedAt: null,
+    console.warn('[LiftOff Auth] Recovery confirm failed:', {
+      email: maskEmail(email),
+      reason: !check.hasAnyStudent
+        ? 'no_student'
+        : !check.hasAnyHash
+          ? 'no_recovery_code'
+          : 'pin_mismatch',
     });
-
-    res.json({ recovered: true, message: 'Password updated. You may now sign in.' });
+    res.status(400).json({ error: 'Recovery code is invalid or expired.' });
+    return;
   } catch (err) {
     console.error('[LiftOff API] /api/auth/recover/confirm failed:', err);
     res.status(500).json({ error: 'Could not reset password.' });
@@ -775,7 +1038,11 @@ app.get('/api/auth/me', requireAuth, async (req: AuthenticatedRequest, res) => {
       return;
     }
     const state = await store.loadState();
-    const user = state.users.find((u) => u.id === authUser.id);
+    let user = state.users.find((u) => u.id === authUser.id);
+    if (!user && store.isSupabaseMode()) {
+      await store.refreshUsersAuthFromRemote();
+      user = state.users.find((u) => u.id === authUser.id);
+    }
     if (!user) {
       res.status(401).json({ error: 'Account not found.' });
       return;
@@ -853,11 +1120,16 @@ app.post('/api/auth/logout', requireAuth, async (req: AuthenticatedRequest, res)
 // STAGE 1: SUBJECT CATALOG & ACADEMIC SETUP
 // ==========================================
 
-app.get('/api/subjects/catalog', requireAuth, async (_req, res) => {
+app.get('/api/subjects/catalog', requireAuth, async (req, res) => {
   try {
-    const subjects = await store.listSubjects();
-    res.setHeader('Cache-Control', 'private, max-age=120, stale-while-revalidate=300');
-    res.json({ subjects });
+    await sendCachedJson(
+      req,
+      res,
+      'subjects-catalog',
+      store.getContentVersion(),
+      async () => ({ subjects: await store.listSubjects() }),
+      'private, max-age=120, stale-while-revalidate=300',
+    );
   } catch {
     res.status(500).json({ error: 'Unable to load JAMB subject catalog.' });
   }
@@ -1006,20 +1278,27 @@ app.get('/api/student/dashboard', requireAuth, async (req: AuthenticatedRequest,
       ? state.subjects.filter((s) => selectedIds.has(s.id))
       : state.subjects;
 
-    const completedSet = new Set(
-      state.lessonProgress.filter((p) => p.userId === userId).map((p) => p.lessonId),
-    );
+    const completedSet = new Set<string>();
+    for (const p of state.lessonProgress) {
+      if (p.userId === userId) completedSet.add(p.lessonId);
+    }
 
-    const enrichedSubjects = filteredSubjects
+    const lessonCountBySubject = new Map<string, number>();
+    const completedCountBySubject = new Map<string, number>();
+    for (const l of state.lessons) {
+      lessonCountBySubject.set(l.subjectId, (lessonCountBySubject.get(l.subjectId) ?? 0) + 1);
+      if (completedSet.has(l.id)) {
+        completedCountBySubject.set(l.subjectId, (completedCountBySubject.get(l.subjectId) ?? 0) + 1);
+      }
+    }
+
+    const enrichedSubjects = [...filteredSubjects]
       .sort((a, b) => a.sortOrder - b.sortOrder)
-      .map((subj) => {
-        const subjLessons = state.lessons.filter((l) => l.subjectId === subj.id);
-        return {
-          ...subj,
-          lessonCount: subjLessons.length,
-          completedCount: subjLessons.filter((l) => completedSet.has(l.id)).length,
-        };
-      });
+      .map((subj) => ({
+        ...subj,
+        lessonCount: lessonCountBySubject.get(subj.id) ?? 0,
+        completedCount: completedCountBySubject.get(subj.id) ?? 0,
+      }));
 
     const filteredLessons = selectedIds
       ? state.lessons.filter((l) => selectedIds.has(l.subjectId))
@@ -1197,20 +1476,73 @@ app.get('/api/subjects', requireAuth, async (req: AuthenticatedRequest, res) => 
       }
     }
 
+    const lessonCountBySubject = new Map<string, number>();
+    const completedCountBySubject = new Map<string, number>();
+    for (const l of visibleLessons) {
+      lessonCountBySubject.set(l.subjectId, (lessonCountBySubject.get(l.subjectId) ?? 0) + 1);
+      if (completedSet.has(l.id)) {
+        completedCountBySubject.set(l.subjectId, (completedCountBySubject.get(l.subjectId) ?? 0) + 1);
+      }
+    }
+
     const summaryOnly = req.query.summary === '1' || req.query.summary === 'true';
+
+    if (summaryOnly && !selectedIds && completedSet.size === 0 && completedTopicsSet.size === 0 && Object.keys(topicMastery).length === 0) {
+      await sendCachedJson(
+        req,
+        res,
+        'subjects-summary-all',
+        store.getContentVersion(),
+        () => ({
+          subjects: [...visibleSubjects]
+            .sort((a, b) => a.sortOrder - b.sortOrder)
+            .map((s) => ({
+              ...s,
+              lessonCount: lessonCountBySubject.get(s.id) ?? 0,
+              completedCount: 0,
+            })),
+          lessons: [...visibleLessons]
+            .sort((a, b) => a.sortOrder - b.sortOrder)
+            .map((l) => ({
+              id: l.id,
+              subjectId: l.subjectId,
+              syllabusTopicId: l.syllabusTopicId ?? null,
+              syllabusTopicTitle: l.syllabusTopicTitle,
+              topic: l.topic,
+              title: l.title,
+              summary: l.summary,
+              content: '',
+              conceptCheckCount: Array.isArray(l.conceptChecks) ? l.conceptChecks.length : 0,
+              materialTitle: l.materialTitle,
+              materialUrl: l.materialUrl,
+              videoEmbed: l.videoEmbed,
+              durationMinutes: l.durationMinutes,
+              sortOrder: l.sortOrder,
+              createdAt: l.createdAt,
+              completed: false,
+            })),
+          syllabusTopics: [...visibleTopics]
+            .sort((a, b) => a.sortOrder - b.sortOrder)
+            .map((t) => ({
+              ...t,
+              completed: false,
+            })),
+          topicMastery: {},
+        }),
+        'private, max-age=30, stale-while-revalidate=120',
+      );
+      return;
+    }
 
     res.setHeader('Cache-Control', 'private, max-age=30, stale-while-revalidate=120');
     res.json({
       subjects: [...visibleSubjects]
         .sort((a, b) => a.sortOrder - b.sortOrder)
-        .map((s) => {
-          const subjLessons = visibleLessons.filter((l) => l.subjectId === s.id);
-          return {
-            ...s,
-            lessonCount: subjLessons.length,
-            completedCount: subjLessons.filter((l) => completedSet.has(l.id)).length,
-          };
-        }),
+        .map((s) => ({
+          ...s,
+          lessonCount: lessonCountBySubject.get(s.id) ?? 0,
+          completedCount: completedCountBySubject.get(s.id) ?? 0,
+        })),
       lessons: [...visibleLessons]
         .sort((a, b) => a.sortOrder - b.sortOrder)
         .map((l) =>
@@ -1443,7 +1775,7 @@ app.post('/api/student/reading/start', requireAuth, async (req: AuthenticatedReq
         });
       }
       return computed;
-    });
+    }, { scope: 'dynamic' });
     res.json({ stats });
   } catch (err) {
     if (err instanceof StoreError) {
@@ -1468,7 +1800,7 @@ app.post('/api/student/reading/pause', requireAuth, async (req: AuthenticatedReq
         session.pausedAt = new Date().toISOString();
       }
       return computeReadingStats(state, user);
-    });
+    }, { scope: 'dynamic' });
     res.json({ stats });
   } catch (err) {
     if (err instanceof StoreError) {
@@ -1497,7 +1829,7 @@ app.post('/api/student/reading/resume', requireAuth, async (req: AuthenticatedRe
         session.pausedAt = null;
       }
       return computeReadingStats(state, user);
-    });
+    }, { scope: 'dynamic' });
     res.json({ stats });
   } catch (err) {
     if (err instanceof StoreError) {
@@ -1721,25 +2053,29 @@ app.get('/api/quizzes', requireAuth, async (req: AuthenticatedRequest, res) => {
     const state = await store.loadState();
     const userId = req.authUser!.id;
     const subjectMap = new Map(state.subjects.map((s) => [s.id, s.name]));
-    const attempts = state.quizAttempts.filter((a) => a.userId === userId);
+    const quizMap = new Map(state.quizzes.map((q) => [q.id, q]));
+    const questionCountByQuiz = new Map<string, number>();
+    for (const qq of state.quizQuestions) {
+      questionCountByQuiz.set(qq.quizId, (questionCountByQuiz.get(qq.quizId) ?? 0) + 1);
+    }
 
-    const summaries = state.quizzes.map((q) => {
-      const qCount = state.quizQuestions.filter((qq) => qq.quizId === q.id).length;
-      const myAttempts = attempts.filter((a) => a.quizId === q.id);
-      const bestScore =
-        myAttempts.length > 0
-          ? Math.max(...myAttempts.map((a) => Math.round((a.score / a.totalQuestions) * 100)))
-          : null;
-      return {
-        ...q,
-        subjectName: subjectMap.get(q.subjectId) ?? 'General',
-        questionCount: qCount,
-        bestScore,
-      };
-    });
+    const attempts = state.quizAttempts.filter((a) => a.userId === userId);
+    const bestScoreByQuiz = new Map<string, number>();
+    for (const a of attempts) {
+      const pct = Math.round((a.score / a.totalQuestions) * 100);
+      const prev = bestScoreByQuiz.get(a.quizId);
+      if (prev === undefined || pct > prev) bestScoreByQuiz.set(a.quizId, pct);
+    }
+
+    const summaries = state.quizzes.map((q) => ({
+      ...q,
+      subjectName: subjectMap.get(q.subjectId) ?? 'General',
+      questionCount: questionCountByQuiz.get(q.id) ?? 0,
+      bestScore: bestScoreByQuiz.get(q.id) ?? null,
+    }));
 
     const history = attempts.map((a) => {
-      const quiz = state.quizzes.find((q) => q.id === a.quizId);
+      const quiz = quizMap.get(a.quizId);
       return {
         id: a.id,
         quizId: a.quizId,
@@ -2146,6 +2482,7 @@ app.get('/api/tutorials', requireAuth, async (req: AuthenticatedRequest, res) =>
     const userId = req.authUser!.id;
     const isSunday = clock.dayOfWeekIndex === 0;
 
+    const userMap = new Map(state.users.map((u) => [u.id, u]));
     const assignments = state.assignments.map((a) => {
       const mySub = a.submissions.find((s) => s.userId === userId) ?? null;
       const showKeys = isAdmin || (a.reviewStatus === 'approved_published' && Boolean(mySub));
@@ -2154,7 +2491,7 @@ app.get('/api/tutorials', requireAuth, async (req: AuthenticatedRequest, res) =>
           ? [...a.submissions]
               .sort((x, y) => y.score - x.score)
               .map((s) => {
-                const owner = state.users.find((u) => u.id === s.userId);
+                const owner = userMap.get(s.userId);
                 const hideName = !isAdmin && s.userId !== userId && owner?.showOnLeaderboard === false;
                 const displayName = hideName
                   ? 'Anonymous Candidate'
@@ -2868,17 +3205,21 @@ app.get('/api/sunday/passage', requireAuth, async (_req, res) => {
     const clock = getLagosClock();
     const isSunday = clock.dayOfWeekIndex === 0;
     if (isSunday) {
+      const existingNotifKeys = new Set(state.notifications.map((n) => n.dedupeKey).filter(Boolean));
       const needsPublish =
         !state.messages.some((m) => m.dedupeKey === `sunday-bible-msg:${clock.dateKey}`) ||
         state.users.some(
           (u) =>
             u.notificationsEnabled === true &&
-            !state.notifications.some((n) => n.dedupeKey === `sunday-bible:${u.id}:${clock.dateKey}`),
+            !existingNotifKeys.has(`sunday-bible:${u.id}:${clock.dateKey}`),
         );
       if (needsPublish) {
-        await store.mutate((draft) => {
-          publishSundayBiblePassageToGeneralClass(draft, clock);
-        });
+        await store.mutate(
+          (draft) => {
+            publishSundayBiblePassageToGeneralClass(draft, clock);
+          },
+          { scope: 'dynamic' },
+        );
       }
     }
     const passage = selectSundayBiblePassage(state, clock.dateKey);
@@ -2924,17 +3265,21 @@ app.get('/api/notifications/background-feed', requireAuth, async (req: Authentic
     const state = await store.loadState();
     const clock = getLagosClock();
     if (clock.dayOfWeekIndex === 0) {
+      const existingNotifKeys = new Set(state.notifications.map((n) => n.dedupeKey).filter(Boolean));
       const needsPublish =
         !state.messages.some((m) => m.dedupeKey === `sunday-bible-msg:${clock.dateKey}`) ||
         state.users.some(
           (u) =>
             u.notificationsEnabled === true &&
-            !state.notifications.some((n) => n.dedupeKey === `sunday-bible:${u.id}:${clock.dateKey}`),
+            !existingNotifKeys.has(`sunday-bible:${u.id}:${clock.dateKey}`),
         );
       if (needsPublish) {
-        await store.mutate((draft) => {
-          publishSundayBiblePassageToGeneralClass(draft, clock);
-        });
+        await store.mutate(
+          (draft) => {
+            publishSundayBiblePassageToGeneralClass(draft, clock);
+          },
+          { scope: 'dynamic' },
+        );
       }
     }
 
@@ -3179,7 +3524,7 @@ app.post('/api/admin/bootstrap', async (req, res) => {
 
   // Token is not required: first-come first-served initial administrator setup
   const fullName = typeof req.body?.fullName === 'string' ? req.body.fullName.trim() : '';
-  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const email = typeof req.body?.email === 'string' ? normalizeEmail(req.body.email) : '';
   const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
 
@@ -3232,18 +3577,29 @@ app.post('/api/admin/login', async (req, res) => {
 
   const envPasscode = process.env.ADMIN_PASSCODE?.trim();
   const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode : '';
-  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const email = typeof req.body?.email === 'string' ? normalizeEmail(req.body.email) : '';
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
 
   try {
-    const admin = await store.findAdminAccount();
+    let admin = await store.findAdminAccount();
 
     if (admin && email && password) {
-      if (admin.email !== email) {
+      let emailMatches = normalizeEmail(admin.email || '') === email;
+      let passwordMatches = emailMatches && verifyPassword(password, admin.passwordHash);
+
+      if ((!emailMatches || !passwordMatches) && store.isSupabaseMode()) {
+        const refreshed = await store.refreshUsersAuthFromRemote();
+        const refreshedAdmin = refreshed.find((u) => u.role === 'admin') ?? admin;
+        admin = refreshedAdmin;
+        emailMatches = normalizeEmail(admin.email || '') === email;
+        passwordMatches = emailMatches && verifyPassword(password, admin.passwordHash);
+      }
+
+      if (!emailMatches) {
         res.status(401).json({ error: 'Administrator email not found. Please verify the admin email address.' });
         return;
       }
-      if (!verifyPassword(password, admin.passwordHash)) {
+      if (!passwordMatches) {
         res.status(401).json({ error: 'Incorrect administrator password. Please check your password and try again.' });
         return;
       }
@@ -3319,7 +3675,7 @@ app.post('/api/admin/recover/reset', async (req, res) => {
     return;
   }
 
-  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const email = typeof req.body?.email === 'string' ? normalizeEmail(req.body.email) : '';
   const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
   const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
 
@@ -3335,7 +3691,7 @@ app.post('/api/admin/recover/reset', async (req, res) => {
     const admin = state.users.find(
       (u) =>
         u.role === 'admin' &&
-        u.email?.trim().toLowerCase() === email &&
+        normalizeEmail(u.email || '') === email &&
         phonesMatch(u.phone, phone),
     );
 
@@ -3374,46 +3730,58 @@ app.post('/api/admin/recover/reset', async (req, res) => {
   }
 });
 
-app.get('/api/admin/overview', requireAuth, requireAdmin, async (_req, res) => {
+app.get('/api/admin/overview', requireAuth, requireAdmin, async (req, res) => {
   try {
     const state = await store.loadState();
-    const students = state.users.filter((u) => u.role === 'student');
-    const activeCodes = state.accessCodes.filter(
-      (c) =>
-        c.isActive &&
-        c.usesCount < c.maxUses &&
-        (!c.expiresAt || new Date(c.expiresAt).getTime() > Date.now()),
-    ).length;
-    const adminAccount = state.users.find((u) => u.role === 'admin');
-
-    res.json({
-      stats: {
-        totalStudents: students.length,
-        activeAccessCodes: activeCodes,
-        totalSubjects: state.subjects.length,
-        totalLessons: state.lessons.length,
-        totalQuizzes: state.quizzes.length,
-        totalAnnouncements: state.announcements.length,
-        totalSyllabusTopics: state.syllabusTopics.length,
-        totalMockQuestions: state.mockQuestions.length,
+    await store.syncRemoteRuntimeIfChanged();
+    await sendCachedJson(
+      req,
+      res,
+      'admin-overview',
+      store.getStateVersion(),
+      () => {
+        const students = state.users.filter((u) => u.role === 'student');
+        const nowMs = Date.now();
+        const activeCodes = state.accessCodes.filter(
+          (c) =>
+            c.isActive &&
+            c.usesCount < c.maxUses &&
+            (!c.expiresAt || Date.parse(c.expiresAt) > nowMs),
+        ).length;
+        const adminAccount = state.users.find((u) => u.role === 'admin');
+        return {
+          stats: {
+            totalStudents: students.length,
+            activeAccessCodes: activeCodes,
+            totalSubjects: state.subjects.length,
+            totalLessons: state.lessons.length,
+            totalQuizzes: state.quizzes.length,
+            totalAnnouncements: state.announcements.length,
+            totalSyllabusTopics: state.syllabusTopics.length,
+            totalMockQuestions: state.mockQuestions.length,
+          },
+          settings: { ...state.settings, aiTutorEnabled: true },
+          integrations: {
+            storageMode: store.isSupabaseMode() ? 'supabase' : 'local',
+            supabaseBackendConfigured: store.isSupabaseMode(),
+            supabaseRealtimeConfigured: Boolean(
+              process.env.VITE_SUPABASE_URL && process.env.VITE_SUPABASE_ANON_KEY,
+            ),
+            adminPasscodeEnvConfigured: Boolean(process.env.ADMIN_PASSCODE?.trim()),
+            adminAccountClaimed: Boolean(adminAccount),
+            whatsappGroupConfigured: !state.settings.whatsappGroupLink.includes('PLACEHOLDER'),
+            whatsappNumberConfigured:
+              state.settings.adminWhatsappNumber !== 'PLACEHOLDER_ADMIN_NUMBER',
+            aiApiKeyConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+            aiTutorEnabled: true,
+            jambExamDateConfigured: Boolean(state.settings.jambExamDate),
+            emailConfigured: getEmailDeliveryStatus().configured,
+            emailProvider: getEmailDeliveryStatus().provider,
+          },
+        };
       },
-      settings: { ...state.settings, aiTutorEnabled: true },
-      integrations: {
-        storageMode: store.isSupabaseMode() ? 'supabase' : 'local',
-        supabaseBackendConfigured: store.isSupabaseMode(),
-        supabaseRealtimeConfigured: Boolean(
-          process.env.VITE_SUPABASE_URL && process.env.VITE_SUPABASE_ANON_KEY,
-        ),
-        adminPasscodeEnvConfigured: Boolean(process.env.ADMIN_PASSCODE?.trim()),
-        adminAccountClaimed: Boolean(adminAccount),
-        whatsappGroupConfigured: !state.settings.whatsappGroupLink.includes('PLACEHOLDER'),
-        whatsappNumberConfigured:
-          state.settings.adminWhatsappNumber !== 'PLACEHOLDER_ADMIN_NUMBER',
-        aiApiKeyConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
-        aiTutorEnabled: true,
-        jambExamDateConfigured: Boolean(state.settings.jambExamDate),
-      },
-    });
+      'private, no-cache',
+    );
   } catch {
     res.status(500).json({ error: 'Unable to load admin overview.' });
   }
@@ -3527,22 +3895,32 @@ app.patch('/api/admin/settings', requireAuth, requireAdmin, async (req, res) => 
 });
 
 // Access Code Management
-app.get('/api/admin/codes', requireAuth, requireAdmin, async (_req, res) => {
+app.get('/api/admin/codes', requireAuth, requireAdmin, async (req, res) => {
   try {
-    const codes = await store.listAccessCodes();
-    res.json({
-      codes: codes.map((c) => ({
-        id: c.id,
-        codePreview: c.codePreview,
-        label: c.label,
-        maxUses: c.maxUses,
-        usesCount: c.usesCount,
-        activatedAt: c.activatedAt ?? null,
-        expiresAt: c.expiresAt,
-        isActive: c.isActive,
-        createdAt: c.createdAt,
-      })),
-    });
+    await store.loadState();
+    await sendCachedJson(
+      req,
+      res,
+      'admin-codes',
+      store.getStateVersion(),
+      async () => {
+        const codes = await store.listAccessCodes();
+        return {
+          codes: codes.map((c) => ({
+            id: c.id,
+            codePreview: c.codePreview,
+            label: c.label,
+            maxUses: c.maxUses,
+            usesCount: c.usesCount,
+            activatedAt: c.activatedAt ?? null,
+            expiresAt: c.expiresAt,
+            isActive: c.isActive,
+            createdAt: c.createdAt,
+          })),
+        };
+      },
+      'private, no-cache',
+    );
   } catch {
     res.status(500).json({ error: 'Unable to list access codes.' });
   }
@@ -3615,62 +3993,89 @@ app.delete('/api/admin/codes/:id', requireAuth, requireAdmin, async (req, res) =
 });
 
 // Student Directory, Subject Correction & Reading Accountability Monitor
-app.get('/api/admin/students', requireAuth, requireAdmin, async (_req, res) => {
+app.get('/api/admin/students', requireAuth, requireAdmin, async (req, res) => {
   try {
     const state = await store.loadState();
-    const subjectMap = new Map(state.subjects.map((s) => [s.id, s.name]));
-    const students = state.users
-      .filter((u) => u.role === 'student')
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    await store.syncRemoteRuntimeIfChanged();
+    await sendCachedJson(
+      req,
+      res,
+      'admin-students',
+      store.getStateVersion(),
+      () => {
+        const subjectMap = new Map(state.subjects.map((s) => [s.id, s.name]));
+        const lessonCountByUser = new Map<string, number>();
+        for (const p of state.lessonProgress) {
+          lessonCountByUser.set(p.userId, (lessonCountByUser.get(p.userId) ?? 0) + 1);
+        }
+        const topicCountByUser = new Map<string, number>();
+        for (const p of state.syllabusProgress) {
+          topicCountByUser.set(p.userId, (topicCountByUser.get(p.userId) ?? 0) + 1);
+        }
+        const attemptsByUser = new Map<string, { count: number; pctSum: number }>();
+        for (const a of state.quizAttempts) {
+          const entry = attemptsByUser.get(a.userId) ?? { count: 0, pctSum: 0 };
+          entry.count += 1;
+          entry.pctSum += (a.score / a.totalQuestions) * 100;
+          attemptsByUser.set(a.userId, entry);
+        }
+        const students = state.users
+          .filter((u) => u.role === 'student')
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
-    const rows = students.map((s) => {
-      const completedLessons = state.lessonProgress.filter((p) => p.userId === s.id).length;
-      const completedTopics = state.syllabusProgress.filter((p) => p.userId === s.id).length;
-      const studentAttempts = state.quizAttempts.filter((a) => a.userId === s.id);
-      const averageScore =
-        studentAttempts.length > 0
-          ? Math.round(
-              studentAttempts.reduce((acc, a) => acc + (a.score / a.totalQuestions) * 100, 0) /
-                studentAttempts.length,
-            )
-          : null;
-      const readingStats = computeReadingStats(state, s);
+        const rows = students.map((s) => {
+          const attemptAgg = attemptsByUser.get(s.id);
+          const averageScore =
+            attemptAgg && attemptAgg.count > 0
+              ? Math.round(attemptAgg.pctSum / attemptAgg.count)
+              : null;
+          const readingStats = computeReadingStats(state, s);
 
-      return {
-        id: s.id,
-        fullName: s.fullName,
-        email: s.email,
-        phone: s.phone,
-        createdAt: s.createdAt,
-        accessActivatedAt: s.accessActivatedAt ?? null,
-        accessExpiresAt: s.accessExpiresAt ?? null,
-        accessExpired: isStudentAccessExpired(s, state),
-        selectedSubjectIds: s.selectedSubjectIds,
-        selectedSubjectNames: s.selectedSubjectIds.map((id) => subjectMap.get(id) ?? id),
-        subjectsLocked: s.subjectsLocked,
-        pendingSubjectChangeRequest: s.pendingSubjectChangeRequest,
-        completedLessons,
-        completedTopics,
-        totalReadingHours: readingStats.totalHours,
-        consistencyPercentage: readingStats.consistencyPercentage,
-        quizzesTaken: studentAttempts.length,
-        averageScore,
-        hasPendingRecovery: Boolean(s.recoveryRequestedAt),
-      };
-    });
+          return {
+            id: s.id,
+            fullName: s.fullName,
+            email: s.email,
+            phone: s.phone,
+            createdAt: s.createdAt,
+            accessActivatedAt: s.accessActivatedAt ?? null,
+            accessExpiresAt: s.accessExpiresAt ?? null,
+            accessExpired: isStudentAccessExpired(s, state),
+            selectedSubjectIds: s.selectedSubjectIds,
+            selectedSubjectNames: s.selectedSubjectIds.map((id) => subjectMap.get(id) ?? id),
+            subjectsLocked: s.subjectsLocked,
+            pendingSubjectChangeRequest: s.pendingSubjectChangeRequest,
+            completedLessons: lessonCountByUser.get(s.id) ?? 0,
+            completedTopics: topicCountByUser.get(s.id) ?? 0,
+            totalReadingHours: readingStats.totalHours,
+            consistencyPercentage: readingStats.consistencyPercentage,
+            quizzesTaken: attemptAgg?.count ?? 0,
+            averageScore,
+            hasPendingRecovery: Boolean(s.recoveryRequestedAt),
+          };
+        });
 
-    res.json({ students: rows });
+        return { students: rows };
+      },
+      'private, no-cache',
+    );
   } catch {
     res.status(500).json({ error: 'Unable to load students.' });
   }
 });
 
 // Real-Time Student Analytics & Performance Intelligence Report
-app.get('/api/admin/analytics', requireAuth, requireAdmin, async (_req, res) => {
+app.get('/api/admin/analytics', requireAuth, requireAdmin, async (req, res) => {
   try {
     const state = await store.loadState();
-    const report = buildAdminStudentAnalyticsReport(state);
-    res.json(report);
+    await store.syncRemoteRuntimeIfChanged();
+    await sendCachedJson(
+      req,
+      res,
+      'admin-analytics',
+      store.getStateVersion(),
+      () => buildAdminStudentAnalyticsReport(state),
+      'private, no-cache',
+    );
   } catch {
     res.status(500).json({ error: 'Unable to compute real-time student analytics.' });
   }
@@ -3696,7 +4101,7 @@ app.post('/api/admin/students/:id/notify', requireAuth, requireAdmin, async (req
         title,
         body,
       });
-    });
+    }, { scope: 'dynamic' });
     res.status(201).json({ ok: true });
   } catch (err) {
     if (err instanceof StoreError) {
@@ -3726,7 +4131,7 @@ app.patch('/api/admin/students/:id/subjects', requireAuth, requireAdmin, async (
         title: 'JAMB Subject Combination Updated',
         body: 'An administrator has updated your four registered JAMB subjects and recalculated your syllabus plan.',
       });
-    });
+    }, { scope: 'dynamic' });
     res.json({ ok: true });
   } catch (err) {
     if (err instanceof StoreError) {
@@ -3739,7 +4144,11 @@ app.patch('/api/admin/students/:id/subjects', requireAuth, requireAdmin, async (
 
 app.post('/api/admin/students/:id/reset-code', requireAuth, requireAdmin, async (req, res) => {
   try {
-    const student = await store.findUserById(req.params.id);
+    let student = await store.findUserById(req.params.id);
+    if (!student && store.isSupabaseMode()) {
+      await store.syncRemoteRuntimeIfChanged(true);
+      student = await store.findUserById(req.params.id);
+    }
     if (!student || student.role !== 'student') {
       res.status(404).json({ error: 'Student not found.' });
       return;
@@ -3750,10 +4159,23 @@ app.post('/api/admin/students/:id/reset-code', requireAuth, requireAdmin, async 
       recoveryCodeHash: hashAccessCode(recoveryCode),
       recoveryExpiresAt: expiresAt,
     });
+    let emailedTo: string | null = null;
+    if (getEmailDeliveryStatus().configured) {
+      const mailRes = await sendPasswordResetEmail({
+        toEmail: student.email,
+        studentName: student.fullName,
+        recoveryCode,
+        expiresMinutes: 120,
+      });
+      if (mailRes.sent) {
+        emailedTo = student.email;
+      }
+    }
     res.json({
       studentName: student.fullName,
       recoveryCode,
       expiresAt,
+      emailedTo,
     });
   } catch (err) {
     console.error('[LiftOff API] /api/admin/students/:id/reset-code failed:', err);
@@ -3762,15 +4184,24 @@ app.post('/api/admin/students/:id/reset-code', requireAuth, requireAdmin, async 
 });
 
 // Admin Syllabus Management
-app.get('/api/admin/syllabus', requireAuth, requireAdmin, async (_req, res) => {
+app.get('/api/admin/syllabus', requireAuth, requireAdmin, async (req, res) => {
   const state = await store.loadState();
-  const subjectMap = new Map(state.subjects.map((s) => [s.id, s.name]));
-  res.json({
-    topics: state.syllabusTopics.map((t) => ({
-      ...t,
-      subjectName: subjectMap.get(t.subjectId) ?? t.subjectId,
-    })),
-  });
+  await sendCachedJson(
+    req,
+    res,
+    'admin-syllabus',
+    store.getContentVersion(),
+    () => {
+      const subjectMap = new Map(state.subjects.map((s) => [s.id, s.name]));
+      return {
+        topics: state.syllabusTopics.map((t) => ({
+          ...t,
+          subjectName: subjectMap.get(t.subjectId) ?? t.subjectId,
+        })),
+      };
+    },
+    'private, no-cache',
+  );
 });
 
 app.post('/api/admin/syllabus', requireAuth, requireAdmin, async (req, res) => {
@@ -4132,52 +4563,68 @@ function normalizeVerificationStatus(
   return 'awaiting_review';
 }
 
-app.get('/api/admin/mock-coverage', requireAuth, requireAdmin, async (_req, res) => {
+app.get('/api/admin/mock-coverage', requireAuth, requireAdmin, async (req, res) => {
   const state = await store.loadState();
-  res.json({ coverageReport: buildMockCoverageReport(state) });
+  await sendCachedJson(
+    req,
+    res,
+    'admin-mock-coverage',
+    store.getContentVersion(),
+    () => ({ coverageReport: getCachedMockCoverageReport(state) }),
+    'private, no-cache',
+  );
 });
 
-app.get('/api/admin/mock-bank', requireAuth, requireAdmin, async (_req, res) => {
+app.get('/api/admin/mock-bank', requireAuth, requireAdmin, async (req, res) => {
   const state = await store.loadState();
   const clock = getLagosClock();
   const weekKey = getSaturdayWeekKey(clock);
-  const subjectMap = new Map(state.subjects.map((s) => [s.id, s.name]));
-  const topicTitleMap = new Map(state.syllabusTopics.map((t) => [t.id, t.title]));
-
-  res.json({
-    weekKey,
-    scoringConfig: state.settings.mockScoringConfig,
-    scoringNotice: MOCK_SCORING_NOTICE,
-    coverageReport: buildMockCoverageReport(state),
-    questions: state.mockQuestions.map((q) => {
-      const rawStatus = q.verificationStatus as string | undefined;
-      const status =
-        rawStatus === 'pending_review'
-          ? 'awaiting_review'
-          : rawStatus ?? (q.isApproved ? 'approved' : 'awaiting_review');
+  await sendCachedJson(
+    req,
+    res,
+    `admin-mock-bank:${weekKey}`,
+    store.getStateVersion(),
+    () => {
+      const subjectMap = new Map(state.subjects.map((s) => [s.id, s.name]));
+      const topicTitleMap = new Map(state.syllabusTopics.map((t) => [t.id, t.title]));
       return {
-        ...q,
-        subjectName: subjectMap.get(q.subjectId) ?? q.subjectId,
-        syllabusTopicTitle:
-          q.syllabusTopicTitle ?? (q.syllabusTopicId ? topicTitleMap.get(q.syllabusTopicId) : undefined),
-        verificationStatus: status,
-        humanReviewed: Boolean(q.humanReviewed),
+        weekKey,
+        scoringConfig: state.settings.mockScoringConfig,
+        scoringNotice: MOCK_SCORING_NOTICE,
+        coverageReport: getCachedMockCoverageReport(state),
+        questions: state.mockQuestions.map((q) => {
+          const rawStatus = q.verificationStatus as string | undefined;
+          const status =
+            rawStatus === 'pending_review'
+              ? 'awaiting_review'
+              : rawStatus ?? (q.isApproved ? 'approved' : 'awaiting_review');
+          return {
+            ...q,
+            subjectName: subjectMap.get(q.subjectId) ?? q.subjectId,
+            syllabusTopicTitle:
+              q.syllabusTopicTitle ??
+              (q.syllabusTopicId ? topicTitleMap.get(q.syllabusTopicId) : undefined),
+            verificationStatus: status,
+            humanReviewed: Boolean(q.humanReviewed),
+          };
+        }),
+        papers: state.mockPapers
+          .filter((p) => p.weekKey === weekKey)
+          .map((p) => {
+            const counts = getPaperSubjectCounts(state, p);
+            return {
+              ...p,
+              subjectNames: orderSubjectIdsEnglishFirst(p.subjectIds).map(
+                (id) => subjectMap.get(id) ?? id,
+              ),
+              subjectCounts: counts.subjectCounts,
+              expectedTotalQuestions: counts.expectedTotalQuestions,
+            };
+          }),
       };
-    }),
-    papers: state.mockPapers
-      .filter((p) => p.weekKey === weekKey)
-      .map((p) => {
-        const counts = getPaperSubjectCounts(state, p);
-        return {
-          ...p,
-          subjectNames: orderSubjectIdsEnglishFirst(p.subjectIds).map(
-            (id) => subjectMap.get(id) ?? id,
-          ),
-          subjectCounts: counts.subjectCounts,
-          expectedTotalQuestions: counts.expectedTotalQuestions,
-        };
-      }),
-  });
+    },
+    'private, no-cache',
+  );
 });
 
 app.post('/api/admin/mock-questions', requireAuth, requireAdmin, async (req, res) => {
@@ -4517,11 +4964,14 @@ app.delete('/api/admin/mock-questions/:id', requireAuth, requireAdmin, async (re
 });
 
 app.post('/api/admin/mock-papers/:id/approve', requireAuth, requireAdmin, async (req, res) => {
-  await store.mutate((state) => {
-    const p = state.mockPapers.find((item) => item.id === req.params.id);
-    if (!p) throw new StoreError('Mock paper not found.', 404);
-    p.isApproved = Boolean(req.body?.isApproved ?? true);
-  });
+  await store.mutate(
+    (state) => {
+      const p = state.mockPapers.find((item) => item.id === req.params.id);
+      if (!p) throw new StoreError('Mock paper not found.', 404);
+      p.isApproved = Boolean(req.body?.isApproved ?? true);
+    },
+    { scope: 'dynamic' },
+  );
   res.json({ ok: true });
 });
 
@@ -4540,7 +4990,7 @@ app.post('/api/admin/mock-papers/:id/regenerate', requireAuth, requireAdmin, asy
         );
       }
       return rebuildMockPaperQuestions(state, p);
-    });
+    }, { scope: 'dynamic' });
     res.json({ ok: true, questionCount: paper.questionIds.length });
   } catch (err) {
     if (err instanceof StoreError) {
@@ -4578,15 +5028,22 @@ app.post('/api/admin/leaderboard/publish', requireAuth, requireAdmin, async (req
       title: 'Weekly Mock Exam Leaderboard Published',
       body: 'View the latest Saturday Mock Exam rankings and scores over 400.',
     });
-  });
+  }, { scope: 'dynamic' });
 
   res.json({ ok: true, weekKey });
 });
 
 // Admin Bible Passages & Broadcast Notifications
-app.get('/api/admin/bible-passages', requireAuth, requireAdmin, async (_req, res) => {
+app.get('/api/admin/bible-passages', requireAuth, requireAdmin, async (req, res) => {
   const state = await store.loadState();
-  res.json({ passages: state.biblePassages });
+  await sendCachedJson(
+    req,
+    res,
+    'admin-bible-passages',
+    store.getContentVersion(),
+    () => ({ passages: state.biblePassages }),
+    'private, no-cache',
+  );
 });
 
 app.post('/api/admin/bible-passages', requireAuth, requireAdmin, async (req, res) => {
@@ -4650,14 +5107,17 @@ app.post('/api/admin/notifications/broadcast', requireAuth, requireAdmin, async 
     res.status(400).json({ error: 'Notification title and message are required.' });
     return;
   }
-  await store.mutate((state) => {
-    pushNotification(state, {
-      userId: 'all',
-      type: 'system',
-      title,
-      body,
-    });
-  });
+  await store.mutate(
+    (state) => {
+      pushNotification(state, {
+        userId: 'all',
+        type: 'system',
+        title,
+        body,
+      });
+    },
+    { scope: 'dynamic' },
+  );
   res.status(201).json({ ok: true });
 });
 
@@ -4916,12 +5376,21 @@ app.get('/api/offline/bundle', requireAuth, async (req: AuthenticatedRequest, re
     );
 
     const subjectMap = new Map(state.subjects.map((s) => [s.id, s.name]));
+    const quizQuestionsByQuiz = new Map<string, typeof state.quizQuestions>();
+    for (const qq of state.quizQuestions) {
+      let bucket = quizQuestionsByQuiz.get(qq.quizId);
+      if (!bucket) {
+        bucket = [];
+        quizQuestionsByQuiz.set(qq.quizId, bucket);
+      }
+      bucket.push(qq);
+    }
     const quizzes = state.quizzes
       .filter((q) => downloadSet.has(q.subjectId))
       .map((q) => ({
         ...q,
         subjectName: subjectMap.get(q.subjectId) ?? q.subjectId,
-        questions: state.quizQuestions.filter((qq) => qq.quizId === q.id),
+        questions: quizQuestionsByQuiz.get(q.id) ?? [],
       }));
 
     // Compact offline practice pack: up to 40 approved questions per downloaded subject
@@ -5506,7 +5975,7 @@ app.post('/api/revision/flashcards/:id/status', requireAuth, async (req: Authent
       };
       state.flashcardProgressByUser[userId][req.params.id] = next;
       return next;
-    });
+    }, { scope: 'dynamic' });
     res.json({ progress: record });
   } catch {
     res.status(500).json({ error: 'Unable to save flashcard progress.' });
@@ -6095,24 +6564,30 @@ app.post(
 app.get('/api/novel', requireAuth, async (req: AuthenticatedRequest, res) => {
   try {
     const state = await store.loadState();
-    const progress = state.novelProgressByUser[req.authUser!.id] ?? {
+    const userId = req.authUser!.id;
+    const progress = state.novelProgressByUser[userId] ?? {
       lastChapterId: state.prescribedNovel.chapters[0]?.id ?? null,
       scrollPercent: 0,
       bookmarkedChapterIds: [],
       notesByChapter: {},
       updatedAt: new Date().toISOString(),
     };
-    const novelQuestionCount = state.mockQuestions.filter(
-      (q) =>
-        q.isApproved &&
-        (Boolean(q.isPrescribedNovel) || /wounds\s+to\s+wings/i.test(q.topic || '')),
-    ).length;
-
-    res.json({
-      novel: state.prescribedNovel,
-      progress,
-      novelQuestionCount,
-    });
+    const progressKey = `${store.getContentVersion()}:${progress.updatedAt}`;
+    await sendCachedJson(
+      req,
+      res,
+      `novel:${userId}`,
+      progressKey,
+      () => {
+        const base = getCachedNovelBase(state);
+        return {
+          novel: base.novel,
+          progress,
+          novelQuestionCount: base.novelQuestionCount,
+        };
+      },
+      'private, no-cache',
+    );
   } catch {
     res.status(500).json({ error: 'Unable to load prescribed novel guide.' });
   }
@@ -6418,32 +6893,44 @@ app.post('/api/admin/novel/chapters/:id/ai-extract', requireAuth, requireAdmin, 
 // ADMIN SYSTEM HEALTH, BACKUP & RESTORE
 // ==========================================
 
-app.get('/api/admin/system/health', requireAuth, requireAdmin, async (_req, res) => {
+app.get('/api/admin/system/health', requireAuth, requireAdmin, async (req, res) => {
   try {
     const state = await store.loadState();
-    const dbFileSizeBytes = await store.getDbFileSizeBytes();
-    const pendingQuestionsCount = state.mockQuestions.filter(
-      (q) => !q.isApproved && q.verificationStatus !== 'rejected',
-    ).length;
-    const pendingAssignmentsCount = state.assignments.filter(
-      (a) => a.reviewStatus === 'pending_review',
-    ).length;
-    const pendingSubjectRequestsCount = state.users.filter(
-      (u) => Array.isArray(u.pendingSubjectChangeRequest) && u.pendingSubjectChangeRequest.length > 0,
-    ).length;
+    await store.syncRemoteRuntimeIfChanged();
+    await sendCachedJson(
+      req,
+      res,
+      'admin-system-health',
+      store.getStateVersion(),
+      async () => {
+        const dbFileSizeBytes = await store.getDbFileSizeBytes();
+        const pendingQuestionsCount = state.mockQuestions.filter(
+          (q) => !q.isApproved && q.verificationStatus !== 'rejected',
+        ).length;
+        const pendingAssignmentsCount = state.assignments.filter(
+          (a) => a.reviewStatus === 'pending_review',
+        ).length;
+        const pendingSubjectRequestsCount = state.users.filter(
+          (u) =>
+            Array.isArray(u.pendingSubjectChangeRequest) &&
+            u.pendingSubjectChangeRequest.length > 0,
+        ).length;
 
-    res.json({
-      health: {
-        storageMode: store.isSupabaseMode() ? 'supabase' : 'local',
-        dbFileSizeBytes,
-        lastBackupAt: state.lastBackupAt ?? null,
-        pendingQuestionsCount,
-        pendingAssignmentsCount,
-        pendingSubjectRequestsCount,
-        schedulerRuns: state.schedulerRuns.slice(0, 20),
-        recentErrors: state.systemErrors.slice(0, 20),
+        return {
+          health: {
+            storageMode: store.isSupabaseMode() ? 'supabase' : 'local',
+            dbFileSizeBytes,
+            lastBackupAt: state.lastBackupAt ?? null,
+            pendingQuestionsCount,
+            pendingAssignmentsCount,
+            pendingSubjectRequestsCount,
+            schedulerRuns: state.schedulerRuns.slice(0, 20),
+            recentErrors: state.systemErrors.slice(0, 20),
+          },
+        };
       },
-    });
+      'private, no-cache',
+    );
   } catch {
     res.status(500).json({ error: 'Unable to load system health metrics.' });
   }
@@ -6755,13 +7242,20 @@ app.get('/api/app/releases/:id/download', async (req, res) => {
   }
 });
 
-app.get('/api/admin/app-releases', requireAuth, requireAdmin, async (_req, res) => {
+app.get('/api/admin/app-releases', requireAuth, requireAdmin, async (req, res) => {
   try {
-    const releases = await store.listAppReleases();
-    res.json({
-      releases,
-      storageBackend: store.isSupabaseMode() ? 'supabase_storage' : 'server_local',
-    });
+    await store.loadState();
+    await sendCachedJson(
+      req,
+      res,
+      'admin-app-releases',
+      store.getStateVersion(),
+      async () => ({
+        releases: await store.listAppReleases(),
+        storageBackend: store.isSupabaseMode() ? 'supabase_storage' : 'server_local',
+      }),
+      'private, no-cache',
+    );
   } catch (err) {
     res.status(500).json({
       error: formatBackendStorageError(err, 'Unable to load app releases.'),
@@ -7021,6 +7515,8 @@ async function startServer() {
     console.log(`LiftOff Academy server running on http://0.0.0.0:${port}`);
     void (async () => {
       try {
+        // Pre-warm academy state in the background so the first Admin/Student request is instant
+        await store.loadState();
         const adminAccount = await store.findAdminAccount();
         const hasEnvPasscode = Boolean(process.env.ADMIN_PASSCODE?.trim());
         if (!adminAccount && !hasEnvPasscode) {
@@ -7035,9 +7531,9 @@ async function startServer() {
   });
   const shutdown = (signal: string) => {
     console.log(`[LiftOff Server] Received ${signal}, flushing pending writes...`);
-    void store.flushPersist().finally(() => {
+    void store.flushOnShutdown().finally(() => {
       httpServer.close(() => process.exit(0));
-      setTimeout(() => process.exit(0), 2500).unref();
+      setTimeout(() => process.exit(0), 8000).unref();
     });
   };
   process.on('SIGTERM', () => shutdown('SIGTERM'));

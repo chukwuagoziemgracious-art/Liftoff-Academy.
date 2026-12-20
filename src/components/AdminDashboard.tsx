@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -88,8 +88,11 @@ interface AdminDashboardProps {
 export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDashboardProps) {
   const [tab, setTab] = useState<AdminTab>('overview');
   const [loading, setLoading] = useState(true);
+  const [tabRefreshing, setTabRefreshing] = useState(false);
+  const [tabLoading, setTabLoading] = useState<AdminTab | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const loadedTabsRef = useRef<Set<string>>(new Set());
 
   // Overview
   const [stats, setStats] = useState({
@@ -106,6 +109,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
 
   // Access codes
   const [codes, setCodes] = useState<AccessCodeAdminView[]>([]);
+  const [codeBusy, setCodeBusy] = useState(false);
   const [newCodePlaintext, setNewCodePlaintext] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const [codeLabel, setCodeLabel] = useState('JAMB Student Access');
@@ -118,6 +122,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
   const [issuedRecovery, setIssuedRecovery] = useState<{
     studentName: string;
     recoveryCode: string;
+    emailedTo?: string | null;
   } | null>(null);
 
   // Curriculum
@@ -300,119 +305,239 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
   const [confirmRestoreArmed, setConfirmRestoreArmed] = useState(false);
   const [backupBusy, setBackupBusy] = useState(false);
 
-  async function loadAll() {
-    setLoading(true);
-    setErrorMsg(null);
-    try {
-      const [
-        ov,
-        cd,
-        subRes,
-        catalogRes,
-        qzRes,
-        dashRes,
-        sylRes,
-        tutRes,
-        mockBankRes,
-        lbRes,
-        bpRes,
-        novelRes,
-        healthRes,
-        analyticsRes,
-      ] = await Promise.all([
-        apiRequest<{
-          stats: typeof stats;
-          settings: PublicSettings;
-          integrations: IntegrationStatus;
-        }>('/api/admin/overview'),
-        apiRequest<{ codes: AccessCodeAdminView[] }>('/api/admin/codes'),
-        apiRequest<{ subjects: Subject[]; lessons: Lesson[] }>('/api/subjects?summary=1'),
-        apiRequest<{ subjects: Subject[] }>('/api/subjects/catalog'),
-        apiRequest<{ quizzes: QuizSummary[] }>('/api/quizzes'),
-        apiRequest<{ announcements: Announcement[] }>('/api/student/dashboard'),
-        apiRequest<{ topics: SyllabusTopic[] }>('/api/admin/syllabus'),
-        apiRequest<{
-          sessions: CooperativeTutorialSession[];
-          assignments: DailyAssignment[];
-        }>('/api/tutorials'),
-        apiRequest<{
-          weekKey: string;
-          scoringConfig?: MockScoringConfig;
-          scoringNotice?: string;
-          coverageReport?: MockCoverageReport;
-          questions: MockBankQuestion[];
-          papers: AdminMockPaperView[];
-        }>('/api/admin/mock-bank'),
-        apiRequest<WeeklyLeaderboard>('/api/mock-exam/leaderboard'),
-        apiRequest<{ passages: BiblePassage[] }>('/api/admin/bible-passages'),
-        apiRequest<{ novel: PrescribedNovel }>('/api/novel').catch(() => null),
-        apiRequest<{ health: AdminSystemHealth }>('/api/admin/system/health').catch(() => null),
-        apiRequest<AdminAnalyticsCohortSummary>('/api/admin/analytics').catch(() => null),
-      ]);
+  const [lessonsVisibleLimit, setLessonsVisibleLimit] = useState(60);
 
-      setStats(ov.stats);
-      setIntegrations(ov.integrations);
-      setWaGroupLink(ov.settings.whatsappGroupLink);
-      setWaNumber(ov.settings.adminWhatsappNumber);
-      setTagline(ov.settings.academyTagline);
-      setJambExamDate(ov.settings.jambExamDate ?? '');
-      setJambExamWindowStart(ov.settings.jambExamWindowStart ?? '');
-      setJambExamWindowEnd(ov.settings.jambExamWindowEnd ?? '');
-      setJambExamLabel(ov.settings.jambExamLabel || '2027 JAMB UTME Examination Window');
-      if (ov.settings.mockScoringConfig) {
-        setMockScoringConfig(ov.settings.mockScoringConfig);
-      }
-      setAiTutorEnabled(true);
-      setCooperativeTutorialsEnabled(ov.settings.cooperativeTutorialsEnabled);
-      setMockClosingPolicy(ov.settings.mockClosingPolicy);
+  const loadOverviewSlice = useCallback(async (includeAnalytics = true) => {
+    const [ov, catalogRes, analyticsRes] = await Promise.all([
+      apiRequest<{
+        stats: typeof stats;
+        settings: PublicSettings;
+        integrations: IntegrationStatus;
+      }>('/api/admin/overview'),
+      catalogSubjects.length === 0
+        ? apiRequest<{ subjects: Subject[] }>('/api/subjects/catalog')
+        : Promise.resolve(null),
+      includeAnalytics
+        ? apiRequest<AdminAnalyticsCohortSummary>('/api/admin/analytics').catch(() => null)
+        : Promise.resolve(null),
+    ]);
 
-      setCodes(cd.codes);
-      if (analyticsRes) setCohortAnalytics(analyticsRes);
-      setSubjects(subRes.subjects);
+    setStats(ov.stats);
+    setIntegrations(ov.integrations);
+    setWaGroupLink(ov.settings.whatsappGroupLink);
+    setWaNumber(ov.settings.adminWhatsappNumber);
+    setTagline(ov.settings.academyTagline);
+    setJambExamDate(ov.settings.jambExamDate ?? '');
+    setJambExamWindowStart(ov.settings.jambExamWindowStart ?? '');
+    setJambExamWindowEnd(ov.settings.jambExamWindowEnd ?? '');
+    setJambExamLabel(ov.settings.jambExamLabel || '2027 JAMB UTME Examination Window');
+    if (ov.settings.mockScoringConfig) {
+      setMockScoringConfig(ov.settings.mockScoringConfig);
+    }
+    setAiTutorEnabled(true);
+    setCooperativeTutorialsEnabled(ov.settings.cooperativeTutorialsEnabled);
+    setMockClosingPolicy(ov.settings.mockClosingPolicy);
+
+    if (catalogRes) {
       setCatalogSubjects(catalogRes.subjects);
-      setLessons(subRes.lessons);
-      if (!lesSubjectId && subRes.subjects[0]) setLesSubjectId(subRes.subjects[0].id);
-      if (!quizSubjectId && subRes.subjects[0]) setQuizSubjectId(subRes.subjects[0].id);
       if (!sylSubjectId && catalogRes.subjects[0]) setSylSubjectId(catalogRes.subjects[0].id);
       if (!mqSubjectId && catalogRes.subjects[0]) setMqSubjectId(catalogRes.subjects[0].id);
       if (!trigSubjectId && catalogRes.subjects[0]) setTrigSubjectId(catalogRes.subjects[0].id);
+    }
+    if (analyticsRes) {
+      setCohortAnalytics(analyticsRes);
+      loadedTabsRef.current.add('students');
+    }
+    loadedTabsRef.current.add('overview');
+  }, [catalogSubjects.length, mqSubjectId, sylSubjectId, trigSubjectId]);
 
-      setQuizzes(qzRes.quizzes);
-      if (!qTargetQuizId && qzRes.quizzes[0]) setQTargetQuizId(qzRes.quizzes[0].id);
-
-      setAnnouncements(dashRes.announcements);
-      setSyllabusTopics(sylRes.topics);
-      setTutorialSessions(tutRes.sessions);
-      setAssignments(tutRes.assignments);
-      setMockWeekKey(mockBankRes.weekKey);
-      setMockScoringNotice(mockBankRes.scoringNotice ?? '');
-      setMockCoverageReport(mockBankRes.coverageReport ?? null);
-      setMockQuestions(mockBankRes.questions);
-      setMockPapers(mockBankRes.papers);
-      setLeaderboard(lbRes);
-      setBiblePassages(bpRes.passages);
-
-      if (novelRes?.novel) {
-        setNovel(novelRes.novel);
-        setNovelTitle(novelRes.novel.title);
-        setNovelAuthor(novelRes.novel.author);
-        setNovelSummary(novelRes.novel.officialSummary ?? '');
-        setNovelNotice(novelRes.novel.sourceNotice ?? novelRes.novel.importNotice ?? '');
-        setNovelChNumber(novelRes.novel.chapters.length + 1);
+  const loadTabSlice = useCallback(async (targetTab: AdminTab, silent = false) => {
+    const firstVisit = !loadedTabsRef.current.has(targetTab);
+    if (!silent && firstVisit) {
+      setTabLoading(targetTab);
+    }
+    try {
+      if (targetTab === 'overview' || targetTab === 'settings') {
+        await loadOverviewSlice(targetTab === 'overview');
+      } else if (targetTab === 'codes') {
+        const cd = await apiRequest<{ codes: AccessCodeAdminView[] }>('/api/admin/codes');
+        setCodes(cd.codes);
+      } else if (targetTab === 'students') {
+        const [analyticsRes, catalogRes] = await Promise.all([
+          apiRequest<AdminAnalyticsCohortSummary>('/api/admin/analytics'),
+          catalogSubjects.length === 0
+            ? apiRequest<{ subjects: Subject[] }>('/api/subjects/catalog')
+            : Promise.resolve(null),
+        ]);
+        setCohortAnalytics(analyticsRes);
+        if (catalogRes) setCatalogSubjects(catalogRes.subjects);
+      } else if (targetTab === 'curriculum') {
+        const [subRes, catalogRes] = await Promise.all([
+          apiRequest<{ subjects: Subject[]; lessons: Lesson[] }>('/api/subjects?summary=1'),
+          catalogSubjects.length === 0
+            ? apiRequest<{ subjects: Subject[] }>('/api/subjects/catalog')
+            : Promise.resolve(null),
+        ]);
+        setSubjects(subRes.subjects);
+        setLessons(subRes.lessons);
+        if (!lesSubjectId && subRes.subjects[0]) setLesSubjectId(subRes.subjects[0].id);
+        if (catalogRes) setCatalogSubjects(catalogRes.subjects);
+      } else if (targetTab === 'syllabus') {
+        const [sylRes, catalogRes] = await Promise.all([
+          apiRequest<{ topics: SyllabusTopic[] }>('/api/admin/syllabus'),
+          catalogSubjects.length === 0
+            ? apiRequest<{ subjects: Subject[] }>('/api/subjects/catalog')
+            : Promise.resolve(null),
+        ]);
+        setSyllabusTopics(sylRes.topics);
+        if (catalogRes) {
+          setCatalogSubjects(catalogRes.subjects);
+          if (!sylSubjectId && catalogRes.subjects[0]) setSylSubjectId(catalogRes.subjects[0].id);
+        }
+      } else if (targetTab === 'quizzes') {
+        const [qzRes, subRes] = await Promise.all([
+          apiRequest<{ quizzes: QuizSummary[] }>('/api/quizzes'),
+          subjects.length === 0
+            ? apiRequest<{ subjects: Subject[]; lessons: Lesson[] }>('/api/subjects?summary=1')
+            : Promise.resolve(null),
+        ]);
+        setQuizzes(qzRes.quizzes);
+        if (!qTargetQuizId && qzRes.quizzes[0]) setQTargetQuizId(qzRes.quizzes[0].id);
+        if (subRes) {
+          setSubjects(subRes.subjects);
+          setLessons(subRes.lessons);
+          if (!quizSubjectId && subRes.subjects[0]) setQuizSubjectId(subRes.subjects[0].id);
+        }
+      } else if (targetTab === 'tutorials') {
+        const [tutRes, catalogRes] = await Promise.all([
+          apiRequest<{
+            sessions: CooperativeTutorialSession[];
+            assignments: DailyAssignment[];
+          }>('/api/tutorials'),
+          catalogSubjects.length === 0
+            ? apiRequest<{ subjects: Subject[] }>('/api/subjects/catalog')
+            : Promise.resolve(null),
+        ]);
+        setTutorialSessions(tutRes.sessions);
+        setAssignments(tutRes.assignments);
+        if (catalogRes) {
+          setCatalogSubjects(catalogRes.subjects);
+          if (!trigSubjectId && catalogRes.subjects[0]) setTrigSubjectId(catalogRes.subjects[0].id);
+        }
+      } else if (targetTab === 'mocks') {
+        const [mockBankRes, lbRes, sylRes, catalogRes] = await Promise.all([
+          apiRequest<{
+            weekKey: string;
+            scoringConfig?: MockScoringConfig;
+            scoringNotice?: string;
+            coverageReport?: MockCoverageReport;
+            questions: MockBankQuestion[];
+            papers: AdminMockPaperView[];
+          }>('/api/admin/mock-bank'),
+          apiRequest<WeeklyLeaderboard>('/api/mock-exam/leaderboard'),
+          syllabusTopics.length === 0
+            ? apiRequest<{ topics: SyllabusTopic[] }>('/api/admin/syllabus')
+            : Promise.resolve(null),
+          catalogSubjects.length === 0
+            ? apiRequest<{ subjects: Subject[] }>('/api/subjects/catalog')
+            : Promise.resolve(null),
+        ]);
+        setMockWeekKey(mockBankRes.weekKey);
+        setMockScoringNotice(mockBankRes.scoringNotice ?? '');
+        setMockCoverageReport(mockBankRes.coverageReport ?? null);
+        setMockQuestions(mockBankRes.questions);
+        setMockPapers(mockBankRes.papers);
+        setLeaderboard(lbRes);
+        if (sylRes) setSyllabusTopics(sylRes.topics);
+        if (catalogRes) {
+          setCatalogSubjects(catalogRes.subjects);
+          if (!mqSubjectId && catalogRes.subjects[0]) setMqSubjectId(catalogRes.subjects[0].id);
+        }
+      } else if (targetTab === 'novel') {
+        const novelRes = await apiRequest<{ novel: PrescribedNovel }>('/api/novel').catch(() => null);
+        if (novelRes?.novel) {
+          setNovel(novelRes.novel);
+          setNovelTitle(novelRes.novel.title);
+          setNovelAuthor(novelRes.novel.author);
+          setNovelSummary(novelRes.novel.officialSummary ?? '');
+          setNovelNotice(novelRes.novel.sourceNotice ?? novelRes.novel.importNotice ?? '');
+          setNovelChNumber(novelRes.novel.chapters.length + 1);
+        }
+      } else if (targetTab === 'sunday' || targetTab === 'announcements') {
+        const [bpRes, dashRes, catalogRes] = await Promise.all([
+          apiRequest<{ passages: BiblePassage[] }>('/api/admin/bible-passages'),
+          apiRequest<{ announcements: Announcement[] }>('/api/student/dashboard'),
+          catalogSubjects.length === 0
+            ? apiRequest<{ subjects: Subject[] }>('/api/subjects/catalog')
+            : Promise.resolve(null),
+        ]);
+        setBiblePassages(bpRes.passages);
+        setAnnouncements(dashRes.announcements);
+        if (catalogRes) setCatalogSubjects(catalogRes.subjects);
+      } else if (targetTab === 'health') {
+        const healthRes = await apiRequest<{ health: AdminSystemHealth }>('/api/admin/system/health');
+        if (healthRes?.health) {
+          setSystemHealth(healthRes.health);
+        }
       }
-      if (healthRes?.health) {
-        setSystemHealth(healthRes.health);
-      }
+      loadedTabsRef.current.add(targetTab);
     } catch (err) {
-      setErrorMsg(err instanceof ApiError ? err.message : 'Unable to load admin data.');
+      if (!silent) {
+        setErrorMsg(err instanceof ApiError ? err.message : 'Unable to load tab data.');
+      }
     } finally {
-      setLoading(false);
+      setTabLoading((prev) => (prev === targetTab ? null : prev));
+    }
+  }, [
+    catalogSubjects.length,
+    lesSubjectId,
+    loadOverviewSlice,
+    mqSubjectId,
+    qTargetQuizId,
+    quizSubjectId,
+    subjects.length,
+    sylSubjectId,
+    syllabusTopics.length,
+    trigSubjectId,
+  ]);
+
+  async function refreshCurrentTab() {
+    setTabRefreshing(true);
+    setErrorMsg(null);
+    try {
+      await Promise.all([
+        loadOverviewSlice(tab === 'overview' || tab === 'students'),
+        tab !== 'overview' ? loadTabSlice(tab, true) : Promise.resolve(),
+      ]);
+    } catch (err) {
+      setErrorMsg(err instanceof ApiError ? err.message : 'Unable to refresh admin data.');
+    } finally {
+      setTabRefreshing(false);
     }
   }
 
   useEffect(() => {
-    loadAll();
+    let active = true;
+    setLoading(true);
+    setErrorMsg(null);
+    loadOverviewSlice(true)
+      .catch((err) => {
+        if (active) {
+          setErrorMsg(err instanceof ApiError ? err.message : 'Unable to load admin data.');
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
+
+  useEffect(() => {
+    if (loading || tab === 'overview' || tab === 'updates') return;
+    void loadTabSlice(tab, loadedTabsRef.current.has(tab));
+  }, [loading, tab, loadTabSlice]);
 
   function notify(msg: string) {
     setErrorMsg(null);
@@ -421,7 +546,9 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
 
   async function handleGenerateCode(e: React.FormEvent) {
     e.preventDefault();
+    if (codeBusy) return;
     setErrorMsg(null);
+    setCodeBusy(true);
     try {
       const res = await apiRequest<{ code: AccessCodeAdminView }>('/api/admin/codes', {
         method: 'POST',
@@ -433,33 +560,44 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
       });
       setNewCodePlaintext(res.code.codePlaintext ?? null);
       setCopiedCode(false);
-      await loadAll();
-      notify('New access code generated. Copy and send it to the student on WhatsApp.');
+      setCodes((prev) => [res.code, ...prev]);
+      setStats((prev) => ({ ...prev, activeAccessCodes: prev.activeAccessCodes + 1 }));
+      loadedTabsRef.current.add('codes');
+      notify('New access code generated. Copy and send it to the student.');
+      void loadOverviewSlice(false).catch(() => undefined);
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Could not generate code.');
+    } finally {
+      setCodeBusy(false);
     }
   }
 
   async function handleToggleCode(id: string, isActive: boolean) {
-    await apiRequest(`/api/admin/codes/${id}`, {
+    const res = await apiRequest<{ code: AccessCodeAdminView }>(`/api/admin/codes/${id}`, {
       method: 'PATCH',
       body: { isActive: !isActive },
     });
-    await loadAll();
+    setCodes((prev) => prev.map((c) => (c.id === id ? { ...c, isActive: res.code.isActive } : c)));
+    void loadOverviewSlice(false).catch(() => undefined);
   }
 
   async function handleDeleteCode(id: string) {
     await apiRequest(`/api/admin/codes/${id}`, { method: 'DELETE' });
-    await loadAll();
+    setCodes((prev) => prev.filter((c) => c.id !== id));
+    void loadOverviewSlice(false).catch(() => undefined);
   }
 
   async function handleIssueRecovery(studentId: string) {
-    const res = await apiRequest<{ studentName: string; recoveryCode: string }>(
-      `/api/admin/students/${studentId}/reset-code`,
-      { method: 'POST' },
-    );
+    const res = await apiRequest<{
+      studentName: string;
+      recoveryCode: string;
+      emailedTo?: string | null;
+    }>(`/api/admin/students/${studentId}/reset-code`, { method: 'POST' });
     setIssuedRecovery(res);
-    await loadAll();
+    if (res.emailedTo) {
+      notify(`6-digit reset code generated and emailed directly to ${res.emailedTo}.`);
+    }
+    void loadTabSlice('students', true);
   }
 
   async function handleSaveStudentSubjects(studentId: string, subjectIds: string[]): Promise<boolean> {
@@ -472,7 +610,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
         method: 'PATCH',
         body: { subjectIds },
       });
-      await loadAll();
+      await loadTabSlice('students', true);
       notify('Student JAMB subject combination updated and study plan recalculated.');
       return true;
     } catch (err) {
@@ -490,7 +628,8 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
       });
       setSubjName('');
       setSubjDesc('');
-      await loadAll();
+      void loadTabSlice('curriculum', true);
+      void loadOverviewSlice(false).catch(() => undefined);
       notify('Subject created.');
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Unable to add subject.');
@@ -519,7 +658,8 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
       setLesContent('');
       setLesMaterialTitle('');
       setLesMaterialUrl('');
-      await loadAll();
+      await loadTabSlice('curriculum', true);
+      void loadOverviewSlice(false).catch(() => undefined);
       notify('Lesson published to student library.');
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Unable to publish lesson.');
@@ -528,7 +668,8 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
 
   async function handleDeleteLesson(id: string) {
     await apiRequest(`/api/admin/lessons/${id}`, { method: 'DELETE' });
-    await loadAll();
+    setLessons((prev) => prev.filter((l) => l.id !== id));
+    void loadOverviewSlice(false).catch(() => undefined);
   }
 
   async function handleCreateSyllabusTopic(e: React.FormEvent) {
@@ -553,7 +694,8 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
       setSylTitle('');
       setSylSubtopicsText('');
       setSylObjectivesText('');
-      await loadAll();
+      await loadTabSlice('syllabus', true);
+      void loadOverviewSlice(false).catch(() => undefined);
       notify('Syllabus topic added to personal study planner pool.');
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Unable to add syllabus topic.');
@@ -568,7 +710,13 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
       method: 'PATCH',
       body: { verificationStatus },
     });
-    await loadAll();
+    setSyllabusTopics((prev) =>
+      prev.map((t) =>
+        t.id === topicId
+          ? { ...t, verificationStatus, isOfficialVerified: verificationStatus === 'verified' }
+          : t,
+      ),
+    );
   }
 
   async function handleSaveTopicEdit(topicId: string) {
@@ -582,7 +730,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
         },
       });
       setEditingTopicId(null);
-      await loadAll();
+      await loadTabSlice('syllabus', true);
       notify('Syllabus topic updated.');
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Unable to update topic.');
@@ -603,7 +751,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
           examYear: verificationStatus === 'verified' ? bulkVerifyYear : undefined,
         },
       });
-      await loadAll();
+      await loadTabSlice('syllabus', true);
       notify(
         `Updated ${res.updatedCount} syllabus topics for the selected subject to ${
           verificationStatus === 'verified' ? `Verified (${bulkVerifyYear})` : 'Reference Unverified'
@@ -635,7 +783,8 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
       });
       setShowReplaceSyllabus(false);
       setReplaceJsonText('');
-      await loadAll();
+      await loadTabSlice('syllabus', true);
+      void loadOverviewSlice(false).catch(() => undefined);
       notify(`Replaced subject syllabus with ${res.insertedCount} official topics.`);
     } catch (err) {
       setErrorMsg(
@@ -646,7 +795,8 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
 
   async function handleDeleteSyllabusTopic(id: string) {
     await apiRequest(`/api/admin/syllabus/${id}`, { method: 'DELETE' });
-    await loadAll();
+    setSyllabusTopics((prev) => prev.filter((t) => t.id !== id));
+    void loadOverviewSlice(false).catch(() => undefined);
   }
 
   async function handleCreateQuiz(e: React.FormEvent) {
@@ -665,7 +815,8 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
       setQuizTitle('');
       setQuizDesc('');
       setQTargetQuizId(res.quiz.id);
-      await loadAll();
+      await loadTabSlice('quizzes', true);
+      void loadOverviewSlice(false).catch(() => undefined);
       notify('CBT quiz created. Add questions below.');
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Unable to create quiz.');
@@ -690,7 +841,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
       setQOptC('');
       setQOptD('');
       setQExplanation('');
-      await loadAll();
+      await loadTabSlice('quizzes', true);
       notify('Question added to CBT quiz.');
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Unable to add question.');
@@ -699,7 +850,8 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
 
   async function handleDeleteQuiz(id: string) {
     await apiRequest(`/api/admin/quizzes/${id}`, { method: 'DELETE' });
-    await loadAll();
+    setQuizzes((prev) => prev.filter((q) => q.id !== id));
+    void loadOverviewSlice(false).catch(() => undefined);
   }
 
   async function handleTriggerTutorial(e: React.FormEvent) {
@@ -713,7 +865,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
         },
       });
       setTrigTopicTitle('');
-      await loadAll();
+      await loadTabSlice('tutorials', true);
       notify('Cooperative tutorial triggered and posted to students.');
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Unable to trigger tutorial.');
@@ -725,7 +877,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
       await apiRequest(`/api/admin/tutorials/${tutorialId}/generate-assignment`, {
         method: 'POST',
       });
-      await loadAll();
+      await loadTabSlice('tutorials', true);
       notify('Daily assignment generated. Review answer keys before publishing results.');
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Unable to generate assignment.');
@@ -737,7 +889,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
       method: 'PATCH',
       body: { reviewStatus: 'approved_published' },
     });
-    await loadAll();
+    await loadTabSlice('tutorials', true);
     notify('Assignment answer keys verified and results published to students.');
   }
 
@@ -769,7 +921,8 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
       setMqOptD('');
       setMqExplanation('');
       setMqSourceDetail('');
-      await loadAll();
+      await loadTabSlice('mocks', true);
+      void loadOverviewSlice(false).catch(() => undefined);
       notify('Question saved to Weekly Mock Exam bank.');
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Unable to add mock question.');
@@ -799,7 +952,8 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
       );
       setBulkMockJson('');
       setShowBulkMockJson(false);
-      await loadAll();
+      await loadTabSlice('mocks', true);
+      void loadOverviewSlice(false).catch(() => undefined);
       notify(
         `Imported ${res.addedCount} unique mock questions (${res.skippedDuplicates} duplicates skipped).`,
       );
@@ -819,7 +973,18 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
         method: 'PATCH',
         body: { verificationStatus, humanReviewed: true },
       });
-      await loadAll();
+      setMockQuestions((prev) =>
+        prev.map((q) =>
+          q.id === questionId
+            ? {
+                ...q,
+                verificationStatus,
+                isApproved: verificationStatus === 'approved',
+                humanReviewed: true,
+              }
+            : q,
+        ),
+      );
       notify(`Question marked as ${verificationStatus.replace('_', ' ')}.`);
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Unable to update question status.');
@@ -844,7 +1009,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
         },
       );
       setSelectedQuestionIds([]);
-      await loadAll();
+      await loadTabSlice('mocks', true);
       notify(`Updated ${res.updatedCount} selected questions to ${verificationStatus.replace('_', ' ')}.`);
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Unable to bulk update questions.');
@@ -873,7 +1038,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
         },
       });
       setEditingMockQuestion(null);
-      await loadAll();
+      await loadTabSlice('mocks', true);
       notify('Question updated and marked as reviewed.');
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Unable to save question edits.');
@@ -885,7 +1050,9 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
       method: 'POST',
       body: { isApproved: !current },
     });
-    await loadAll();
+    setMockPapers((prev) =>
+      prev.map((p) => (p.id === paperId ? { ...p, isApproved: !current } : p)),
+    );
     notify(!current ? 'Weekly Mock paper approved for students.' : 'Mock paper set to pending.');
   }
 
@@ -895,7 +1062,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
         `/api/admin/mock-papers/${paperId}/regenerate`,
         { method: 'POST' },
       );
-      await loadAll();
+      await loadTabSlice('mocks', true);
       notify(
         `Rebuilt combination paper with ${res.questionCount} questions. Review and approve before students begin.`,
       );
@@ -909,7 +1076,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
       method: 'POST',
       body: { weekKey: mockWeekKey },
     });
-    await loadAll();
+    await loadTabSlice('mocks', true);
     notify('Saturday Mock Exam Leaderboard published to all students.');
   }
 
@@ -930,7 +1097,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
       setBpText('');
       setBpNote('');
       setBpDate('');
-      await loadAll();
+      await loadTabSlice('sunday', true);
       notify('Sunday Bible passage saved and activated.');
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Unable to save Bible passage.');
@@ -971,7 +1138,8 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
       setAnnBody('');
       setAnnEffectiveDate('');
       setAnnIsPinned(false);
-      await loadAll();
+      await loadTabSlice('announcements', true);
+      void loadOverviewSlice(false).catch(() => undefined);
       notify('UTME announcement published and sent to eligible student notifications.');
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Unable to post announcement.');
@@ -999,7 +1167,8 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
 
   async function handleDeleteAnnouncement(id: string) {
     await apiRequest(`/api/admin/announcements/${id}`, { method: 'DELETE' });
-    await loadAll();
+    setAnnouncements((prev) => prev.filter((a) => a.id !== id));
+    void loadOverviewSlice(false).catch(() => undefined);
   }
 
   async function handleSaveSettings(e: React.FormEvent) {
@@ -1022,7 +1191,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
         },
       });
       onSettingsUpdated();
-      await loadAll();
+      await loadOverviewSlice(false);
       notify('Exam schedule, scoring blueprint, AI controls, and WhatsApp settings updated.');
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Unable to update settings.');
@@ -1042,7 +1211,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
           sourceNotice: novelNotice,
         },
       });
-      await loadAll();
+      await loadTabSlice('novel', true);
       notify('Prescribed novel metadata updated.');
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Unable to update novel metadata.');
@@ -1064,7 +1233,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
         },
       });
       setNovelBulkText('');
-      await loadAll();
+      await loadTabSlice('novel', true);
       notify(`Imported ${res.importedCount} chapter section(s) for Wounds to Wings.`);
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Unable to import novel text.');
@@ -1092,7 +1261,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
       setNovelChContent('');
       setNovelChSummary('');
       setNovelChAudioUrl('');
-      await loadAll();
+      await loadTabSlice('novel', true);
       notify('Novel chapter added and published.');
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Unable to add novel chapter.');
@@ -1107,7 +1276,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
       method: 'PATCH',
       body: { verificationStatus: next },
     });
-    await loadAll();
+    await loadTabSlice('novel', true);
     notify(`Chapter marked ${next === 'verified' ? 'Verified' : 'Needs Review'}.`);
   }
 
@@ -1119,7 +1288,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
         `/api/admin/novel/chapters/${chapterId}/ai-extract`,
         { method: 'POST' },
       );
-      await loadAll();
+      await loadTabSlice('novel', true);
       notify(
         `AI study guide extracted and ${res.generatedQuestionsCount} draft question(s) queued as Pending Review in Mock Bank.`,
       );
@@ -1132,7 +1301,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
 
   async function handleDeleteNovelChapter(chapterId: string) {
     await apiRequest(`/api/admin/novel/chapters/${chapterId}`, { method: 'DELETE' });
-    await loadAll();
+    await loadTabSlice('novel', true);
   }
 
   async function handleCreateSnapshotNow() {
@@ -1142,7 +1311,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
         '/api/admin/system/backup-now',
         { method: 'POST' },
       );
-      await loadAll();
+      await loadTabSlice('health', true);
       notify(`Backup snapshot saved (${res.filename}).`);
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Unable to create snapshot.');
@@ -1192,7 +1361,8 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
       });
       setRestoreJsonText('');
       setConfirmRestoreArmed(false);
-      await loadAll();
+      loadedTabsRef.current.clear();
+      await Promise.all([loadOverviewSlice(true), loadTabSlice('health', true)]);
       notify('Database restored from backup snapshot.');
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Invalid backup JSON or restore failed.');
@@ -1233,11 +1403,12 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
 
         <button
           type="button"
-          onClick={loadAll}
-          className="min-h-[42px] px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2 self-start sm:self-auto"
+          onClick={refreshCurrentTab}
+          disabled={tabRefreshing}
+          className="min-h-[42px] px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 flex items-center gap-2 self-start sm:self-auto"
         >
-          <RefreshCw className="w-4 h-4" />
-          <span>Refresh</span>
+          <RefreshCw className={`w-4 h-4 ${tabRefreshing ? 'animate-spin' : ''}`} />
+          <span>{tabRefreshing ? 'Refreshing...' : 'Refresh'}</span>
         </button>
       </div>
 
@@ -1279,6 +1450,10 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
       {loading ? (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-sm text-slate-500 dark:text-slate-400">
           Loading administrator controls...
+        </div>
+      ) : tabLoading === tab ? (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-sm text-slate-500 dark:text-slate-400">
+          Loading section data...
         </div>
       ) : (
         <>
@@ -1449,6 +1624,28 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                     <div className="py-3 flex items-center justify-between gap-4">
                       <div>
                         <div className="font-medium text-slate-900 dark:text-slate-100">
+                          Automated Password-Reset Email
+                        </div>
+                        <div className="text-xs text-slate-500 dark:text-slate-400">
+                          {integrations.emailConfigured
+                            ? `Active (${integrations.emailProvider?.toUpperCase()}). Forgotten-password reset codes are emailed directly to students.`
+                            : 'Not configured yet. Set SMTP_USER + SMTP_PASS (or RESEND_API_KEY / BREVO_API_KEY) on the server to email reset codes automatically.'}
+                        </div>
+                      </div>
+                      <span
+                        className={`text-xs font-semibold shrink-0 ${
+                          integrations.emailConfigured
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-amber-700 dark:text-amber-400'
+                        }`}
+                      >
+                        {integrations.emailConfigured ? 'Email Active' : 'Admin Fallback'}
+                      </span>
+                    </div>
+
+                    <div className="py-3 flex items-center justify-between gap-4">
+                      <div>
+                        <div className="font-medium text-slate-900 dark:text-slate-100">
                           WhatsApp Group & Admin Contact
                         </div>
                         <div className="text-xs text-slate-500 dark:text-slate-400">
@@ -1534,10 +1731,11 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
 
                 <button
                   type="submit"
-                  className="w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-sm font-semibold flex items-center justify-center gap-2"
+                  disabled={codeBusy}
+                  className="w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>Issue Access Code</span>
+                  <span>{codeBusy ? 'Issuing Code...' : 'Issue Access Code'}</span>
                 </button>
 
                 {newCodePlaintext && (
@@ -1640,7 +1838,9 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
           {tab === 'students' && (
             <AdminAnalyticsSection
               catalogSubjects={catalogSubjects}
-              onRefreshParentStudents={loadAll}
+              initialReport={cohortAnalytics}
+              onReportUpdated={setCohortAnalytics}
+              onRefreshParentStudents={() => loadTabSlice('students', true)}
               onIssueRecovery={handleIssueRecovery}
               issuedRecovery={issuedRecovery}
               onSaveStudentSubjects={handleSaveStudentSubjects}
@@ -2131,7 +2331,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                   Existing Lessons ({lessons.length})
                 </h2>
                 <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {lessons.map((l) => {
+                  {lessons.slice(0, lessonsVisibleLimit).map((l) => {
                     const subj = subjects.find((s) => s.id === l.subjectId);
                     return (
                       <div key={l.id} className="py-3.5 flex items-center justify-between gap-4">
@@ -2153,6 +2353,15 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                     );
                   })}
                 </div>
+                {lessons.length > lessonsVisibleLimit && (
+                  <button
+                    type="button"
+                    onClick={() => setLessonsVisibleLimit((n) => n + 60)}
+                    className="w-full py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  >
+                    Show more lessons ({lessons.length - lessonsVisibleLimit} remaining)
+                  </button>
+                )}
               </div>
             </div>
           )}
@@ -3526,7 +3735,8 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                                       await apiRequest(`/api/admin/mock-questions/${q.id}`, {
                                         method: 'DELETE',
                                       });
-                                      await loadAll();
+                                      setMockQuestions((prev) => prev.filter((mq) => mq.id !== q.id));
+                                      void loadOverviewSlice(false).catch(() => undefined);
                                     }}
                                     aria-label="Delete mock question"
                                     className="p-1.5 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 rounded-lg"
@@ -3705,7 +3915,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                           await apiRequest(`/api/admin/bible-passages/${bp.id}`, {
                             method: 'DELETE',
                           });
-                          await loadAll();
+                          setBiblePassages((prev) => prev.filter((item) => item.id !== bp.id));
                         }}
                         aria-label="Delete passage"
                         className="p-2 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 rounded-lg shrink-0"

@@ -624,6 +624,8 @@ export interface IntegrationStatus {
   aiApiKeyConfigured: boolean;
   aiTutorEnabled: boolean;
   jambExamDateConfigured: boolean;
+  emailConfigured?: boolean;
+  emailProvider?: 'resend' | 'brevo' | 'smtp' | null;
 }
 
 // ==========================================

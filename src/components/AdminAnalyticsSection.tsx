@@ -28,9 +28,11 @@ import type {
 
 interface AdminAnalyticsSectionProps {
   catalogSubjects: Subject[];
+  initialReport?: AdminAnalyticsCohortSummary | null;
+  onReportUpdated?: (report: AdminAnalyticsCohortSummary) => void;
   onRefreshParentStudents?: () => Promise<void> | void;
   onIssueRecovery: (studentId: string) => Promise<void>;
-  issuedRecovery: { studentName: string; recoveryCode: string } | null;
+  issuedRecovery: { studentName: string; recoveryCode: string; emailedTo?: string | null } | null;
   onSaveStudentSubjects: (studentId: string, subjectIds: string[]) => Promise<boolean>;
 }
 
@@ -107,13 +109,15 @@ function formatDateTimeShort(iso: string | null): string {
 
 export function AdminAnalyticsSection({
   catalogSubjects,
+  initialReport = null,
+  onReportUpdated,
   onRefreshParentStudents,
   onIssueRecovery,
   issuedRecovery,
   onSaveStudentSubjects,
 }: AdminAnalyticsSectionProps) {
-  const [report, setReport] = useState<AdminAnalyticsCohortSummary | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [report, setReport] = useState<AdminAnalyticsCohortSummary | null>(initialReport);
+  const [loading, setLoading] = useState(!initialReport);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -142,6 +146,7 @@ export function AdminAnalyticsSection({
     try {
       const res = await apiRequest<AdminAnalyticsCohortSummary>('/api/admin/analytics');
       setReport(res);
+      onReportUpdated?.(res);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Unable to load real-time student analytics.');
     } finally {
@@ -151,11 +156,19 @@ export function AdminAnalyticsSection({
   }
 
   useEffect(() => {
-    void loadAnalytics(false);
-    // Real-time refresh every 30 seconds while admin analytics is active
+    if (initialReport && !report) {
+      setReport(initialReport);
+      setLoading(false);
+    }
+  }, [initialReport, report]);
+
+  useEffect(() => {
+    void loadAnalytics(Boolean(initialReport));
+    // Silent background refresh every 60 seconds while tab is visible
     const interval = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       void loadAnalytics(true);
-    }, 30_000);
+    }, 60_000);
     return () => window.clearInterval(interval);
   }, []);
 
@@ -363,7 +376,9 @@ export function AdminAnalyticsSection({
             {issuedRecovery.recoveryCode}
           </div>
           <div className="text-xs text-amber-800 dark:text-amber-300">
-            Share this 6-digit code with the student on WhatsApp (valid for 1 hour).
+            {issuedRecovery.emailedTo
+              ? `Sent directly to ${issuedRecovery.emailedTo} (valid for 2 hours). You can also copy this backup code if needed.`
+              : 'Share this 6-digit code with the student (valid for 2 hours).'}
           </div>
         </div>
       )}

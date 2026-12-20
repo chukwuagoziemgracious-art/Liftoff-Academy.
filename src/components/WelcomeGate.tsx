@@ -193,13 +193,15 @@ export function WelcomeGate({
     setRecMessage(null);
     setRecLoading(true);
     try {
-      const res = await apiRequest<{ requested: boolean; message: string }>(
-        '/api/auth/recover/request',
-        {
-          method: 'POST',
-          body: { email: recEmail, phone: recPhone },
-        },
-      );
+      const res = await apiRequest<{
+        requested: boolean;
+        deliveryMethod?: 'email' | 'admin_fallback';
+        emailSent?: boolean;
+        message: string;
+      }>('/api/auth/recover/request', {
+        method: 'POST',
+        body: { email: recEmail, phone: recPhone.trim() || undefined },
+      });
       setRecMessage(res.message);
       setRecStep('confirm');
     } catch (err) {
@@ -728,10 +730,10 @@ export function WelcomeGate({
         {view === 'recover' && (
           <div className="max-w-md mx-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-8 space-y-6">
             <div className="space-y-1.5">
-              <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">Account Recovery</h1>
+              <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">Reset Your Password</h1>
               <p className="text-sm text-slate-600 dark:text-slate-300">
-                Request a recovery ticket, then enter the 6-digit recovery code issued by your
-                administrator.
+                Enter your registered email and we will send a 6-digit password reset code directly
+                to your inbox.
               </p>
             </div>
 
@@ -743,7 +745,7 @@ export function WelcomeGate({
                   recStep === 'request' ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-sm' : 'text-slate-600 dark:text-slate-300'
                 }`}
               >
-                1. Request Code
+                1. Send Reset Code
               </button>
               <button
                 type="button"
@@ -752,7 +754,7 @@ export function WelcomeGate({
                   recStep === 'confirm' ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-sm' : 'text-slate-600 dark:text-slate-300'
                 }`}
               >
-                2. Enter Recovery Code
+                2. Enter Code &amp; Password
               </button>
             </div>
 
@@ -766,6 +768,7 @@ export function WelcomeGate({
                     id="rec-email"
                     type="email"
                     required
+                    placeholder="student@example.com"
                     value={recEmail}
                     onChange={(e) => setRecEmail(e.target.value)}
                     className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm"
@@ -773,12 +776,12 @@ export function WelcomeGate({
                 </div>
                 <div>
                   <label htmlFor="rec-phone" className="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1.5">
-                    Registered Phone / WhatsApp Number
+                    Registered Phone (Optional backup)
                   </label>
                   <input
                     id="rec-phone"
                     type="tel"
-                    required
+                    placeholder="08012345678"
                     value={recPhone}
                     onChange={(e) => setRecPhone(e.target.value)}
                     className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm"
@@ -796,7 +799,7 @@ export function WelcomeGate({
                   disabled={recLoading}
                   className="w-full min-h-[48px] px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-emerald-600 text-white text-sm font-semibold"
                 >
-                  {recLoading ? 'Submitting...' : 'Submit Recovery Request'}
+                  {recLoading ? 'Sending Reset Code...' : 'Email Me Reset Code'}
                 </button>
               </form>
             ) : (

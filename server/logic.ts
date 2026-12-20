@@ -508,17 +508,134 @@ export function finalizeStaleReadingSessions(
   return closedCount;
 }
 
+interface PrecomputedAnalyticsIndexes {
+  subjectMap: Map<string, string>;
+  lessonMap: Map<string, DatabaseState['lessons'][number]>;
+  topicMap: Map<string, DatabaseState['syllabusTopics'][number]>;
+  quizMap: Map<string, DatabaseState['quizzes'][number]>;
+  activeTopicsBySubject: Map<string, DatabaseState['syllabusTopics']>;
+  totalActiveTopicsCount: number;
+  lessonsCountBySubject: Map<string, number>;
+  totalLessonsCount: number;
+  readingByUser: Map<string, DatabaseState['readingSessions']>;
+  lessonProgByUser: Map<string, DatabaseState['lessonProgress']>;
+  sylProgByUser: Map<string, DatabaseState['syllabusProgress']>;
+  quizAttemptsByUser: Map<string, DatabaseState['quizAttempts']>;
+  mockAttemptsByUser: Map<string, DatabaseState['mockAttempts']>;
+  aiUserMsgsByUser: Map<string, DatabaseState['aiTutorMessages']>;
+  commMsgsByUser: Map<string, DatabaseState['messages']>;
+  assignmentsByUser: Map<
+    string,
+    Array<{
+      title: string;
+      submission: DatabaseState['assignments'][number]['submissions'][number];
+    }>
+  >;
+}
+
+function buildPrecomputedAnalyticsIndexes(state: DatabaseState): PrecomputedAnalyticsIndexes {
+  const subjectMap = new Map(state.subjects.map((s) => [s.id, s.name]));
+  const lessonMap = new Map(state.lessons.map((l) => [l.id, l]));
+  const topicMap = new Map(state.syllabusTopics.map((t) => [t.id, t]));
+  const quizMap = new Map(state.quizzes.map((q) => [q.id, q]));
+
+  const activeTopicsBySubject = new Map<string, DatabaseState['syllabusTopics']>();
+  let totalActiveTopicsCount = 0;
+  for (const t of state.syllabusTopics) {
+    if (t.verificationStatus === 'rejected') continue;
+    totalActiveTopicsCount += 1;
+    let bucket = activeTopicsBySubject.get(t.subjectId);
+    if (!bucket) {
+      bucket = [];
+      activeTopicsBySubject.set(t.subjectId, bucket);
+    }
+    bucket.push(t);
+  }
+
+  const lessonsCountBySubject = new Map<string, number>();
+  for (const l of state.lessons) {
+    lessonsCountBySubject.set(l.subjectId, (lessonsCountBySubject.get(l.subjectId) ?? 0) + 1);
+  }
+
+  const pushTo = <K, V>(map: Map<K, V[]>, key: K, val: V) => {
+    let arr = map.get(key);
+    if (!arr) {
+      arr = [];
+      map.set(key, arr);
+    }
+    arr.push(val);
+  };
+
+  const readingByUser = new Map<string, DatabaseState['readingSessions']>();
+  for (const rs of state.readingSessions) pushTo(readingByUser, rs.userId, rs);
+
+  const lessonProgByUser = new Map<string, DatabaseState['lessonProgress']>();
+  for (const lp of state.lessonProgress) pushTo(lessonProgByUser, lp.userId, lp);
+
+  const sylProgByUser = new Map<string, DatabaseState['syllabusProgress']>();
+  for (const sp of state.syllabusProgress) pushTo(sylProgByUser, sp.userId, sp);
+
+  const quizAttemptsByUser = new Map<string, DatabaseState['quizAttempts']>();
+  for (const qa of state.quizAttempts) pushTo(quizAttemptsByUser, qa.userId, qa);
+
+  const mockAttemptsByUser = new Map<string, DatabaseState['mockAttempts']>();
+  for (const ma of state.mockAttempts) pushTo(mockAttemptsByUser, ma.userId, ma);
+
+  const aiUserMsgsByUser = new Map<string, DatabaseState['aiTutorMessages']>();
+  for (const am of state.aiTutorMessages) {
+    if (am.role === 'user') pushTo(aiUserMsgsByUser, am.userId, am);
+  }
+
+  const commMsgsByUser = new Map<string, DatabaseState['messages']>();
+  for (const cm of state.messages) pushTo(commMsgsByUser, cm.userId, cm);
+
+  const assignmentsByUser = new Map<
+    string,
+    Array<{
+      title: string;
+      submission: DatabaseState['assignments'][number]['submissions'][number];
+    }>
+  >();
+  for (const asg of state.assignments) {
+    for (const sub of asg.submissions) {
+      pushTo(assignmentsByUser, sub.userId, { title: asg.title, submission: sub });
+    }
+  }
+
+  return {
+    subjectMap,
+    lessonMap,
+    topicMap,
+    quizMap,
+    activeTopicsBySubject,
+    totalActiveTopicsCount,
+    lessonsCountBySubject,
+    totalLessonsCount: state.lessons.length,
+    readingByUser,
+    lessonProgByUser,
+    sylProgByUser,
+    quizAttemptsByUser,
+    mockAttemptsByUser,
+    aiUserMsgsByUser,
+    commMsgsByUser,
+    assignmentsByUser,
+  };
+}
+
 export function computeReadingStats(
   state: DatabaseState,
   user: StoredUser,
   nowMs = Date.now(),
+  indexes?: PrecomputedAnalyticsIndexes,
 ): ReadingStats {
   const clock = getLagosClock(new Date(nowMs));
   const dailyTargetMinutes = Math.max(180, user.availableReadingMinutes || 180);
   const dailyTargetSeconds = dailyTargetMinutes * 60;
-  const subjectMap = new Map(state.subjects.map((s) => [s.id, s.name]));
+  const subjectMap = indexes?.subjectMap ?? new Map(state.subjects.map((s) => [s.id, s.name]));
 
-  const userSessions = state.readingSessions.filter((s) => s.userId === user.id);
+  const userSessions = indexes
+    ? (indexes.readingByUser.get(user.id) ?? [])
+    : state.readingSessions.filter((s) => s.userId === user.id);
   const activeSession = userSessions.find((s) => !s.isCompleted) ?? null;
 
   const secondsByDate = new Map<string, number>();
@@ -597,11 +714,15 @@ export function computeReadingStats(
   // Contextual, non-repetitive encouragement
   const yesterdayKey = addDaysToDateKey(clock.dateKey, -1);
   const yesterdaySecs = secondsByDate.get(yesterdayKey) ?? 0;
-  const remainingTopics =
-    state.syllabusTopics.filter(
-      (t) =>
-        user.selectedSubjectIds.includes(t.subjectId) && t.verificationStatus !== 'rejected',
-    ).length - state.syllabusProgress.filter((p) => p.userId === user.id).length;
+  const remainingTopics = indexes
+    ? user.selectedSubjectIds.reduce(
+        (sum, sid) => sum + (indexes.activeTopicsBySubject.get(sid)?.length ?? 0),
+        0,
+      ) - (indexes.sylProgByUser.get(user.id)?.length ?? 0)
+    : state.syllabusTopics.filter(
+        (t) =>
+          user.selectedSubjectIds.includes(t.subjectId) && t.verificationStatus !== 'rejected',
+      ).length - state.syllabusProgress.filter((p) => p.userId === user.id).length;
 
   let encouragement: string;
   if (clock.dayOfWeekIndex === 0) {
@@ -650,9 +771,25 @@ export function computeReadingStats(
   };
 }
 
+const CALCULATION_QUESTION_RE =
+  /calculate|find|compute|evaluate|solve|determine|simplify|integrate|differentiate|distance|speed|velocity|force|current|voltage|mass|ratio|angle|area|volume|probab|mean|median|matrix|gradient|log|sin|cos|tan|root|derivative|limit|vector|work|power|energy|pressure|ohm|resistor|capacitor|wave|frequency|half-life|mole|concentration|ph|rate/i;
+
 export function buildMockCoverageReport(state: DatabaseState): MockCoverageReport {
   const eligibleSubjects = state.subjects.filter((s) => s.isEligibleUtme !== false);
   const subjectMap = new Map(state.subjects.map((s) => [s.id, s.name]));
+
+  // Pre-group questions and topics by subjectId in a single O(N) pass
+  const questionsBySubject = new Map<string, typeof state.mockQuestions>();
+  const topicsBySubject = new Map<string, typeof state.syllabusTopics>();
+  for (const t of state.syllabusTopics) {
+    if (t.verificationStatus === 'rejected') continue;
+    let bucket = topicsBySubject.get(t.subjectId);
+    if (!bucket) {
+      bucket = [];
+      topicsBySubject.set(t.subjectId, bucket);
+    }
+    bucket.push(t);
+  }
 
   // Detect duplicate normalized prompts per subject & run automated quality audit
   const dupGroups = new Map<string, { subjectId: string; text: string; ids: string[] }>();
@@ -668,6 +805,13 @@ export function buildMockCoverageReport(state: DatabaseState): MockCoverageRepor
   const sampleIssues: MockQualityAuditSummary['sampleIssues'] = [];
 
   for (const q of state.mockQuestions) {
+    let sBucket = questionsBySubject.get(q.subjectId);
+    if (!sBucket) {
+      sBucket = [];
+      questionsBySubject.set(q.subjectId, sBucket);
+    }
+    sBucket.push(q);
+
     const rawStatus = q.verificationStatus as string | undefined;
     const status =
       rawStatus === 'pending_review'
@@ -695,11 +839,7 @@ export function buildMockCoverageReport(state: DatabaseState): MockCoverageRepor
       }
     }
 
-    if (
-      !Array.isArray(q.options) ||
-      q.options.length !== 4 ||
-      new Set(q.options.map((o) => o.trim().toLowerCase())).size < 4
-    ) {
+    if (!Array.isArray(q.options) || q.options.length !== 4) {
       if (sampleIssues.length < 8) {
         sampleIssues.push({
           questionId: q.id,
@@ -707,16 +847,31 @@ export function buildMockCoverageReport(state: DatabaseState): MockCoverageRepor
           issue: 'Question contains duplicate or missing answer options',
         });
       }
+    } else {
+      const o0 = q.options[0].trim().toLowerCase();
+      const o1 = q.options[1].trim().toLowerCase();
+      const o2 = q.options[2].trim().toLowerCase();
+      const o3 = q.options[3].trim().toLowerCase();
+      if (o0 === o1 || o0 === o2 || o0 === o3 || o1 === o2 || o1 === o3 || o2 === o3) {
+        if (sampleIssues.length < 8) {
+          sampleIssues.push({
+            questionId: q.id,
+            subjectName: subjectMap.get(q.subjectId) ?? q.subjectId,
+            issue: 'Question contains duplicate or missing answer options',
+          });
+        }
+      }
     }
 
-    const normKey = `${q.subjectId}::${q.questionText.trim().toLowerCase()}`;
+    const trimmedText = q.questionText.trim();
+    const normKey = `${q.subjectId}::${trimmedText.toLowerCase()}`;
     const existing = dupGroups.get(normKey);
     if (existing) {
       existing.ids.push(q.id);
     } else {
       dupGroups.set(normKey, {
         subjectId: q.subjectId,
-        text: q.questionText.trim(),
+        text: trimmedText,
         ids: [q.id],
       });
     }
@@ -738,10 +893,8 @@ export function buildMockCoverageReport(state: DatabaseState): MockCoverageRepor
 
   const bySubject: MockSubjectCoverageSummary[] = eligibleSubjects.map((subj) => {
     const targetMinimum = subj.id === 'subj-english' ? 500 : 400;
-    const subjQuestions = state.mockQuestions.filter((q) => q.subjectId === subj.id);
-    const subjTopics = state.syllabusTopics.filter(
-      (t) => t.subjectId === subj.id && t.verificationStatus !== 'rejected',
-    );
+    const subjQuestions = questionsBySubject.get(subj.id) ?? [];
+    const subjTopics = topicsBySubject.get(subj.id) ?? [];
 
     const topicBuckets = new Map<
       string,
@@ -781,12 +934,7 @@ export function buildMockCoverageReport(state: DatabaseState): MockCoverageRepor
       else if (q.difficulty === 'medium') mediumCount += 1;
       else hardCount += 1;
 
-      if (
-        /\d/.test(q.questionText) &&
-        /calculate|find|compute|evaluate|solve|determine|simplify|integrate|differentiate|distance|speed|velocity|force|current|voltage|mass|ratio|angle|area|volume|probab|mean|median|matrix|gradient|log|sin|cos|tan|root|derivative|limit|vector|work|power|energy|pressure|ohm|resistor|capacitor|wave|frequency|half-life|mole|concentration|ph|rate/i.test(
-          q.questionText,
-        )
-      ) {
+      if (/\d/.test(q.questionText) && CALCULATION_QUESTION_RE.test(q.questionText)) {
         calculationCount += 1;
       }
 
@@ -797,11 +945,13 @@ export function buildMockCoverageReport(state: DatabaseState): MockCoverageRepor
       }
       if (q.humanReviewed) humanReviewedCount += 1;
 
-      if (q.syllabusTopicId && topicBuckets.has(q.syllabusTopicId)) {
-        const b = topicBuckets.get(q.syllabusTopicId)!;
-        b.total += 1;
-        if (status === 'approved' && q.isApproved) b.approved += 1;
-        else if (status !== 'rejected') b.pending += 1;
+      if (q.syllabusTopicId) {
+        const b = topicBuckets.get(q.syllabusTopicId);
+        if (b) {
+          b.total += 1;
+          if (status === 'approved' && q.isApproved) b.approved += 1;
+          else if (status !== 'rejected') b.pending += 1;
+        }
       }
     }
 
@@ -1505,9 +1655,10 @@ export function recordQuestionOutcomesForUser(
 export function buildLearningAnalytics(
   state: DatabaseState,
   user: StoredUser,
+  nowMs = Date.now(),
+  indexes?: PrecomputedAnalyticsIndexes,
 ): LearningAnalyticsSummary {
-  const nowMs = Date.now();
-  const subjectMap = new Map(state.subjects.map((s) => [s.id, s.name]));
+  const subjectMap = indexes?.subjectMap ?? new Map(state.subjects.map((s) => [s.id, s.name]));
   const registeredIds =
     user.selectedSubjectIds.length > 0
       ? orderSubjectIdsEnglishFirst(user.selectedSubjectIds)
@@ -1519,24 +1670,46 @@ export function buildLearningAnalytics(
   const bookmarks = state.bookmarkedQuestionsByUser[user.id] ?? [];
   const masteryMap = state.topicMasteryByUser[user.id] ?? {};
 
-  const completedTopicSet = new Set(
-    state.syllabusProgress.filter((p) => p.userId === user.id).map((p) => p.topicId),
-  );
+  const userSylProg = indexes
+    ? (indexes.sylProgByUser.get(user.id) ?? [])
+    : state.syllabusProgress.filter((p) => p.userId === user.id);
+  const completedTopicSet = new Set(userSylProg.map((p) => p.topicId));
 
   const topicStats: TopicMasterySummary[] = [];
-  for (const t of state.syllabusTopics) {
-    if (!registeredIds.includes(t.subjectId) || t.verificationStatus === 'rejected') continue;
-    const m = masteryMap[t.id];
-    if (m && m.attempts > 0) {
-      topicStats.push({
-        topicId: t.id,
-        topicTitle: t.title,
-        subjectId: t.subjectId,
-        subjectName: subjectMap.get(t.subjectId) ?? t.subjectId,
-        attempts: m.attempts,
-        correct: m.correct,
-        accuracy: Math.round((m.correct / m.attempts) * 100),
-      });
+  if (indexes) {
+    for (const sid of registeredIds) {
+      const subjTopics = indexes.activeTopicsBySubject.get(sid) ?? [];
+      const subjName = subjectMap.get(sid) ?? sid;
+      for (const t of subjTopics) {
+        const m = masteryMap[t.id];
+        if (m && m.attempts > 0) {
+          topicStats.push({
+            topicId: t.id,
+            topicTitle: t.title,
+            subjectId: t.subjectId,
+            subjectName: subjName,
+            attempts: m.attempts,
+            correct: m.correct,
+            accuracy: Math.round((m.correct / m.attempts) * 100),
+          });
+        }
+      }
+    }
+  } else {
+    for (const t of state.syllabusTopics) {
+      if (!registeredIds.includes(t.subjectId) || t.verificationStatus === 'rejected') continue;
+      const m = masteryMap[t.id];
+      if (m && m.attempts > 0) {
+        topicStats.push({
+          topicId: t.id,
+          topicTitle: t.title,
+          subjectId: t.subjectId,
+          subjectName: subjectMap.get(t.subjectId) ?? t.subjectId,
+          attempts: m.attempts,
+          correct: m.correct,
+          accuracy: Math.round((m.correct / m.attempts) * 100),
+        });
+      }
     }
   }
 
@@ -1551,9 +1724,11 @@ export function buildLearningAnalytics(
     .slice(0, 5);
 
   const subjectMastery = registeredIds.map((sid) => {
-    const subjTopics = state.syllabusTopics.filter(
-      (t) => t.subjectId === sid && t.verificationStatus !== 'rejected',
-    );
+    const subjTopics = indexes
+      ? (indexes.activeTopicsBySubject.get(sid) ?? [])
+      : state.syllabusTopics.filter(
+          (t) => t.subjectId === sid && t.verificationStatus !== 'rejected',
+        );
     const completed = subjTopics.filter((t) => completedTopicSet.has(t.id)).length;
     const subjAttempts = topicStats.filter((t) => t.subjectId === sid);
     const totalAttempts = subjAttempts.reduce((acc, t) => acc + t.attempts, 0);
@@ -1569,8 +1744,11 @@ export function buildLearningAnalytics(
     };
   });
 
-  const mockHistory = state.mockAttempts
-    .filter((a) => a.userId === user.id && a.status === 'submitted' && a.submittedAt)
+  const userMocks = indexes
+    ? (indexes.mockAttemptsByUser.get(user.id) ?? [])
+    : state.mockAttempts.filter((a) => a.userId === user.id);
+  const mockHistory = userMocks
+    .filter((a) => a.status === 'submitted' && a.submittedAt)
     .sort((a, b) => (a.submittedAt ?? '').localeCompare(b.submittedAt ?? ''))
     .map((a) => ({
       weekKey: a.weekKey,
@@ -1818,16 +1996,18 @@ function collectStudentActivityEvents(
   state: DatabaseState,
   user: StoredUser,
   nowMs = Date.now(),
+  indexes?: PrecomputedAnalyticsIndexes,
 ): AdminStudentActivityEvent[] {
-  const subjectMap = new Map(state.subjects.map((s) => [s.id, s.name]));
-  const lessonMap = new Map(state.lessons.map((l) => [l.id, l]));
-  const topicMap = new Map(state.syllabusTopics.map((t) => [t.id, t]));
-  const quizMap = new Map(state.quizzes.map((q) => [q.id, q]));
+  const subjectMap = indexes?.subjectMap ?? new Map(state.subjects.map((s) => [s.id, s.name]));
+  const lessonMap = indexes?.lessonMap ?? new Map(state.lessons.map((l) => [l.id, l]));
+  const topicMap = indexes?.topicMap ?? new Map(state.syllabusTopics.map((t) => [t.id, t]));
+  const quizMap = indexes?.quizMap ?? new Map(state.quizzes.map((q) => [q.id, q]));
 
   const events: AdminStudentActivityEvent[] = [];
 
-  for (const rs of state.readingSessions) {
-    if (rs.userId !== user.id) continue;
+  const readingList = indexes ? (indexes.readingByUser.get(user.id) ?? []) : state.readingSessions;
+  for (const rs of readingList) {
+    if (!indexes && rs.userId !== user.id) continue;
     const secs = rs.isCompleted ? rs.accumulatedSeconds : getActiveSessionElapsedSeconds(rs, nowMs);
     const mins = Math.max(1, Math.round(secs / 60));
     const ts = rs.endedAt ?? rs.startedAt;
@@ -1840,8 +2020,9 @@ function collectStudentActivityEvents(
     });
   }
 
-  for (const lp of state.lessonProgress) {
-    if (lp.userId !== user.id) continue;
+  const lessonProgList = indexes ? (indexes.lessonProgByUser.get(user.id) ?? []) : state.lessonProgress;
+  for (const lp of lessonProgList) {
+    if (!indexes && lp.userId !== user.id) continue;
     const lesson = lessonMap.get(lp.lessonId);
     events.push({
       id: `lesson-${lp.lessonId}-${lp.completedAt}`,
@@ -1852,8 +2033,9 @@ function collectStudentActivityEvents(
     });
   }
 
-  for (const sp of state.syllabusProgress) {
-    if (sp.userId !== user.id) continue;
+  const sylProgList = indexes ? (indexes.sylProgByUser.get(user.id) ?? []) : state.syllabusProgress;
+  for (const sp of sylProgList) {
+    if (!indexes && sp.userId !== user.id) continue;
     const topic = topicMap.get(sp.topicId);
     events.push({
       id: `syl-${sp.topicId}-${sp.completedAt}`,
@@ -1864,8 +2046,9 @@ function collectStudentActivityEvents(
     });
   }
 
-  for (const qa of state.quizAttempts) {
-    if (qa.userId !== user.id) continue;
+  const quizList = indexes ? (indexes.quizAttemptsByUser.get(user.id) ?? []) : state.quizAttempts;
+  for (const qa of quizList) {
+    if (!indexes && qa.userId !== user.id) continue;
     const quiz = quizMap.get(qa.quizId);
     const pct = qa.totalQuestions > 0 ? Math.round((qa.score / qa.totalQuestions) * 100) : 0;
     events.push({
@@ -1877,8 +2060,9 @@ function collectStudentActivityEvents(
     });
   }
 
-  for (const ma of state.mockAttempts) {
-    if (ma.userId !== user.id) continue;
+  const mockList = indexes ? (indexes.mockAttemptsByUser.get(user.id) ?? []) : state.mockAttempts;
+  for (const ma of mockList) {
+    if (!indexes && ma.userId !== user.id) continue;
     const ts = ma.submittedAt ?? ma.startedAt;
     events.push({
       id: `mock-${ma.id}`,
@@ -1894,8 +2078,9 @@ function collectStudentActivityEvents(
     });
   }
 
-  for (const am of state.aiTutorMessages) {
-    if (am.userId !== user.id || am.role !== 'user') continue;
+  const aiList = indexes ? (indexes.aiUserMsgsByUser.get(user.id) ?? []) : state.aiTutorMessages;
+  for (const am of aiList) {
+    if (!indexes && (am.userId !== user.id || am.role !== 'user')) continue;
     events.push({
       id: `ai-${am.id}`,
       type: 'ai_tutor',
@@ -1926,22 +2111,37 @@ function collectStudentActivityEvents(
     }
   }
 
-  for (const asg of state.assignments) {
-    const sub = asg.submissions.find((s) => s.userId === user.id);
-    if (sub) {
+  if (indexes) {
+    for (const item of indexes.assignmentsByUser.get(user.id) ?? []) {
+      const sub = item.submission;
       const pct = sub.totalQuestions > 0 ? Math.round((sub.score / sub.totalQuestions) * 100) : 0;
       events.push({
         id: `asg-${sub.id}`,
         type: 'assignment',
-        title: `Assignment: ${asg.title}`,
+        title: `Assignment: ${item.title}`,
         detail: `Scored ${sub.score}/${sub.totalQuestions} (${pct}%)`,
         timestamp: sub.submittedAt,
       });
     }
+  } else {
+    for (const asg of state.assignments) {
+      const sub = asg.submissions.find((s) => s.userId === user.id);
+      if (sub) {
+        const pct = sub.totalQuestions > 0 ? Math.round((sub.score / sub.totalQuestions) * 100) : 0;
+        events.push({
+          id: `asg-${sub.id}`,
+          type: 'assignment',
+          title: `Assignment: ${asg.title}`,
+          detail: `Scored ${sub.score}/${sub.totalQuestions} (${pct}%)`,
+          timestamp: sub.submittedAt,
+        });
+      }
+    }
   }
 
-  for (const cm of state.messages) {
-    if (cm.userId !== user.id) continue;
+  const commList = indexes ? (indexes.commMsgsByUser.get(user.id) ?? []) : state.messages;
+  for (const cm of commList) {
+    if (!indexes && cm.userId !== user.id) continue;
     events.push({
       id: `comm-${cm.id}`,
       type: 'community',
@@ -1989,8 +2189,8 @@ export function buildAdminStudentAnalyticsReport(
   nowMs = Date.now(),
 ): AdminAnalyticsCohortSummary {
   const clock = getLagosClock(new Date(nowMs));
-  const subjectMap = new Map(state.subjects.map((s) => [s.id, s.name]));
-  const quizMap = new Map(state.quizzes.map((q) => [q.id, q]));
+  const indexes = buildPrecomputedAnalyticsIndexes(state);
+  const { subjectMap, quizMap } = indexes;
   const students = state.users
     .filter((u) => u.role === 'student')
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -2005,9 +2205,9 @@ export function buildAdminStudentAnalyticsReport(
     const hasSelectedSubjects = selectedSubjectIds.length > 0;
     const selectedSet = new Set(selectedSubjectIds);
 
-    const readingStats = computeReadingStats(state, student, nowMs);
-    const learningAnalytics = buildLearningAnalytics(state, student);
-    const allEvents = collectStudentActivityEvents(state, student, nowMs);
+    const readingStats = computeReadingStats(state, student, nowMs, indexes);
+    const learningAnalytics = buildLearningAnalytics(state, student, nowMs, indexes);
+    const allEvents = collectStudentActivityEvents(state, student, nowMs, indexes);
     const lastActiveAt = allEvents.length > 0 ? allEvents[0].timestamp : null;
 
     const regDateKey = getLagosClock(new Date(student.createdAt)).dateKey;
@@ -2034,8 +2234,7 @@ export function buildAdminStudentAnalyticsReport(
     // Attendance across real records
     const activeDateKeys = new Set<string>();
     const readingDatesSeconds = new Map<string, number>();
-    for (const rs of state.readingSessions) {
-      if (rs.userId !== student.id) continue;
+    for (const rs of indexes.readingByUser.get(student.id) ?? []) {
       activeDateKeys.add(rs.dateKey);
       const secs = rs.isCompleted ? rs.accumulatedSeconds : getActiveSessionElapsedSeconds(rs, nowMs);
       readingDatesSeconds.set(rs.dateKey, (readingDatesSeconds.get(rs.dateKey) ?? 0) + secs);
@@ -2065,53 +2264,54 @@ export function buildAdminStudentAnalyticsReport(
       ),
     ).length;
 
-    let assignmentsSubmitted = 0;
-    const assignmentScores: Array<{
-      id: string;
-      kind: 'assignment';
-      title: string;
-      scoreLabel: string;
-      percentage: number;
-      completedAt: string;
-    }> = [];
-    for (const asg of state.assignments) {
-      const sub = asg.submissions.find((s) => s.userId === student.id);
-      if (sub) {
-        assignmentsSubmitted += 1;
-        const pct = sub.totalQuestions > 0 ? Math.round((sub.score / sub.totalQuestions) * 100) : 0;
-        assignmentScores.push({
-          id: sub.id,
-          kind: 'assignment',
-          title: asg.title,
-          scoreLabel: `${sub.score}/${sub.totalQuestions} (${pct}%)`,
-          percentage: pct,
-          completedAt: sub.submittedAt,
-        });
-      }
-    }
+    const studentAssignments = indexes.assignmentsByUser.get(student.id) ?? [];
+    const assignmentsSubmitted = studentAssignments.length;
+    const assignmentScores = studentAssignments.map(({ title, submission: sub }) => {
+      const pct = sub.totalQuestions > 0 ? Math.round((sub.score / sub.totalQuestions) * 100) : 0;
+      return {
+        id: sub.id,
+        kind: 'assignment' as const,
+        title,
+        scoreLabel: `${sub.score}/${sub.totalQuestions} (${pct}%)`,
+        percentage: pct,
+        completedAt: sub.submittedAt,
+      };
+    });
 
     // Lesson & Syllabus Progress scoped to student's registered subjects
-    const registeredLessons = hasSelectedSubjects
-      ? state.lessons.filter((l) => selectedSet.has(l.subjectId))
-      : state.lessons;
-    const registeredLessonIds = new Set(registeredLessons.map((l) => l.id));
-    const completedLessons = state.lessonProgress.filter(
-      (p) => p.userId === student.id && registeredLessonIds.has(p.lessonId),
-    ).length;
-    const totalRegisteredLessons = registeredLessons.length;
+    let totalRegisteredLessons = 0;
+    if (hasSelectedSubjects) {
+      for (const sid of selectedSet) {
+        totalRegisteredLessons += indexes.lessonsCountBySubject.get(sid) ?? 0;
+      }
+    } else {
+      totalRegisteredLessons = indexes.totalLessonsCount;
+    }
+    let completedLessons = 0;
+    for (const p of indexes.lessonProgByUser.get(student.id) ?? []) {
+      const lesson = indexes.lessonMap.get(p.lessonId);
+      if (!hasSelectedSubjects || (lesson && selectedSet.has(lesson.subjectId))) {
+        completedLessons += 1;
+      }
+    }
     const lessonCompletionPct =
       totalRegisteredLessons > 0 ? Math.round((completedLessons / totalRegisteredLessons) * 100) : 0;
 
-    const registeredTopics = state.syllabusTopics.filter(
-      (t) =>
-        t.verificationStatus !== 'rejected' &&
-        (!hasSelectedSubjects || selectedSet.has(t.subjectId)),
-    );
-    const registeredTopicIds = new Set(registeredTopics.map((t) => t.id));
-    const completedTopics = state.syllabusProgress.filter(
-      (p) => p.userId === student.id && registeredTopicIds.has(p.topicId),
-    ).length;
-    const totalRegisteredTopics = registeredTopics.length;
+    let totalRegisteredTopics = 0;
+    if (hasSelectedSubjects) {
+      for (const sid of selectedSet) {
+        totalRegisteredTopics += indexes.activeTopicsBySubject.get(sid)?.length ?? 0;
+      }
+    } else {
+      totalRegisteredTopics = indexes.totalActiveTopicsCount;
+    }
+    let completedTopics = 0;
+    for (const p of indexes.sylProgByUser.get(student.id) ?? []) {
+      const topic = indexes.topicMap.get(p.topicId);
+      if (topic && topic.verificationStatus !== 'rejected' && (!hasSelectedSubjects || selectedSet.has(topic.subjectId))) {
+        completedTopics += 1;
+      }
+    }
     const syllabusCompletionPct =
       totalRegisteredTopics > 0 ? Math.round((completedTopics / totalRegisteredTopics) * 100) : 0;
 
@@ -2120,8 +2320,7 @@ export function buildAdminStudentAnalyticsReport(
     const novelScrollPercent = novelProg?.scrollPercent ?? 0;
 
     // Test Scores (CBT Quizzes + Mock Exams + Assignments)
-    const studentQuizzes = state.quizAttempts
-      .filter((a) => a.userId === student.id)
+    const studentQuizzes = [...(indexes.quizAttemptsByUser.get(student.id) ?? [])]
       .sort((a, b) => b.completedAt.localeCompare(a.completedAt));
     const quizPercentages = studentQuizzes.map((a) =>
       a.totalQuestions > 0 ? Math.round((a.score / a.totalQuestions) * 100) : 0,
@@ -2133,8 +2332,8 @@ export function buildAdminStudentAnalyticsReport(
     const latestQuizScore = quizPercentages.length > 0 ? quizPercentages[0] : null;
     const bestQuizScore = quizPercentages.length > 0 ? Math.max(...quizPercentages) : null;
 
-    const submittedMocks = state.mockAttempts
-      .filter((a) => a.userId === student.id && a.status === 'submitted' && a.submittedAt)
+    const submittedMocks = (indexes.mockAttemptsByUser.get(student.id) ?? [])
+      .filter((a) => a.status === 'submitted' && a.submittedAt)
       .sort((a, b) => (b.submittedAt ?? '').localeCompare(a.submittedAt ?? ''));
     const mockAttemptsCount = submittedMocks.length;
     const latestMockScoreOver400 = mockAttemptsCount > 0 ? submittedMocks[0].scoreOver400 : null;
@@ -2184,10 +2383,8 @@ export function buildAdminStudentAnalyticsReport(
 
     const todayReadingMinutes = Math.floor(readingStats.todaySeconds / 60);
     const weeklyReadingHours = Number((readingStats.weeklySeconds / 3600).toFixed(2));
-    const aiTutorQuestionsCount = state.aiTutorMessages.filter(
-      (m) => m.userId === student.id && m.role === 'user',
-    ).length;
-    const communityMessagesCount = state.messages.filter((m) => m.userId === student.id).length;
+    const aiTutorQuestionsCount = indexes.aiUserMsgsByUser.get(student.id)?.length ?? 0;
+    const communityMessagesCount = indexes.commMsgsByUser.get(student.id)?.length ?? 0;
 
     // Strengths & Weaknesses derived strictly from real student data
     const strengthsSummary: string[] = [];
