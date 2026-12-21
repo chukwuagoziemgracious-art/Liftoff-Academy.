@@ -1307,12 +1307,12 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
   async function handleCreateSnapshotNow() {
     setBackupBusy(true);
     try {
-      const res = await apiRequest<{ createdAt: string; filename: string }>(
+      const res = await apiRequest<{ backupAt: string; sizeBytes: number; backupKey: string }>(
         '/api/admin/system/backup-now',
         { method: 'POST' },
       );
       await loadTabSlice('health', true);
-      notify(`Backup snapshot saved (${res.filename}).`);
+      notify(`Backup snapshot saved (${res.backupKey}).`);
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Unable to create snapshot.');
     } finally {
