@@ -1867,6 +1867,49 @@ export class LiftOffStore {
   }
 
   async restoreFromSnapshot(rawSnapshot: Partial<DatabaseState>): Promise<DatabaseState> {
+    const current = await this.loadState();
+    const incoming = rawSnapshot as Record<string, unknown>;
+    const existing = current as unknown as Record<string, unknown>;
+
+    // A partial/older upload must never silently erase student accounts, progress,
+    // access codes, messages, or other live dynamic records.
+    for (const key of DYNAMIC_STATE_KEYS) {
+      if (!Object.prototype.hasOwnProperty.call(incoming, key)) {
+        throw new StoreError(
+          `Backup is incomplete (missing "${key}"). No existing academy data was changed.`,
+          400,
+        );
+      }
+      const currentValue = existing[key];
+      const incomingValue = incoming[key];
+      if (Array.isArray(currentValue) && currentValue.length > 0) {
+        if (!Array.isArray(incomingValue) || incomingValue.length < currentValue.length) {
+          throw new StoreError(
+            `Restore rejected because the backup would remove existing "${key}" records. No data was changed.`,
+            409,
+          );
+        }
+      } else if (
+        currentValue &&
+        typeof currentValue === 'object' &&
+        !Array.isArray(currentValue) &&
+        Object.keys(currentValue as Record<string, unknown>).length > 0
+      ) {
+        if (
+          !incomingValue ||
+          typeof incomingValue !== 'object' ||
+          Array.isArray(incomingValue) ||
+          Object.keys(incomingValue as Record<string, unknown>).length <
+            Object.keys(currentValue as Record<string, unknown>).length
+        ) {
+          throw new StoreError(
+            `Restore rejected because the backup would remove existing "${key}" data. No data was changed.`,
+            409,
+          );
+        }
+      }
+    }
+
     if (this.persistDebounceTimer) {
       clearTimeout(this.persistDebounceTimer);
       this.persistDebounceTimer = null;
