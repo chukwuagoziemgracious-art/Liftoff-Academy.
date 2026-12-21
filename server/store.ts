@@ -1815,6 +1815,7 @@ export class LiftOffStore {
     await this.flushPersist();
     const state = await this.loadState();
     const backupAt = new Date().toISOString();
+    const previousBackupAt = state.lastBackupAt;
     state.lastBackupAt = backupAt;
     const serialized = JSON.stringify(state);
     if (!this.supabase) {
@@ -1823,6 +1824,43 @@ export class LiftOffStore {
       const tmp = `${this.backupFilePath}.${crypto.randomUUID()}.tmp`;
       await fs.writeFile(tmp, serialized, 'utf8');
       await fs.rename(tmp, this.backupFilePath);
+    } else {
+      // Supabase is the production store: a backup must be a separate immutable row,
+      // not another write over liftoff_state. Store it compressed and keep a small
+      // rolling history while preserving the pre-hardening recovery point.
+      const backupKey = `liftoff_backup_${backupAt.replace(/[^0-9]/g, '')}`;
+      const { error } = await this.supabase.from('app_documents').insert({
+        key: backupKey,
+        payload: this.encodeStatePayload(state),
+        updated_at: backupAt,
+      });
+      if (error) {
+        state.lastBackupAt = previousBackupAt;
+        throw new StoreError(`Supabase backup snapshot failed: ${error.message}`, 500);
+      }
+
+      const { data: backups, error: listError } = await this.supabase
+        .from('app_documents')
+        .select('key,updated_at')
+        .like('key', 'liftoff_backup_%')
+        .order('updated_at', { ascending: false });
+      if (!listError && Array.isArray(backups)) {
+        const removable = backups
+          .filter((row) => row.key !== 'liftoff_backup_pre_hardening_20261221')
+          .slice(7)
+          .map((row) => row.key as string);
+        if (removable.length > 0) {
+          const { error: pruneError } = await this.supabase
+            .from('app_documents')
+            .delete()
+            .in('key', removable);
+          if (pruneError) {
+            console.error('[LiftOff Store] Backup retention cleanup failed:', pruneError.message);
+          }
+        }
+      } else if (listError) {
+        console.error('[LiftOff Store] Backup retention listing failed:', listError.message);
+      }
     }
     await this.persistState(state);
     return { backupAt, sizeBytes: Buffer.byteLength(serialized, 'utf8') };
