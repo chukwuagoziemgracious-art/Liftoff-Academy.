@@ -6,6 +6,7 @@ import { BrandMark } from './BrandMark';
 
 interface AdminStatusResponse {
   envPasscodeConfigured: boolean;
+  adminSetupTokenConfigured: boolean;
   adminClaimed: boolean;
   requiresInitialSetup: boolean;
 }
@@ -57,6 +58,7 @@ export function AdminAuthGate({
       );
       setAdminStatus({
         envPasscodeConfigured: false,
+        adminSetupTokenConfigured: false,
         adminClaimed: true,
         requiresInitialSetup: false,
       });
