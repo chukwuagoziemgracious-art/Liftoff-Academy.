@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { gzipSync, gunzipSync } from 'node:zlib';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import {
   createDefaultPrescribedNovel,
@@ -232,6 +233,51 @@ export class LiftOffStore {
     ) {
       this.rebuildIndexes(state);
     }
+  }
+
+  private isCompressedStatePayload(payload: unknown): boolean {
+    return Boolean(
+      payload &&
+      typeof payload === 'object' &&
+      !Array.isArray(payload) &&
+      (payload as Record<string, unknown>)._format === 'gzip-base64-v1' &&
+      typeof (payload as Record<string, unknown>).data === 'string',
+    );
+  }
+
+  private decodeStatePayload(payload: unknown): Partial<DatabaseState> {
+    if (this.isCompressedStatePayload(payload)) {
+      try {
+        const encoded = (payload as { data: string }).data;
+        const decoded = gunzipSync(Buffer.from(encoded, 'base64')).toString('utf8');
+        const parsed = JSON.parse(decoded);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          throw new Error('Decoded state is not an object.');
+        }
+        return parsed as Partial<DatabaseState>;
+      } catch {
+        throw new StoreError(
+          'Academy database snapshot could not be decoded. Existing records were left untouched.',
+          503,
+        );
+      }
+    }
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      throw new StoreError(
+        'Academy database snapshot is missing or invalid. Refusing to initialize over existing records.',
+        503,
+      );
+    }
+    return payload as Partial<DatabaseState>;
+  }
+
+  private encodeStatePayload(state: DatabaseState): {
+    _format: 'gzip-base64-v1';
+    data: string;
+  } {
+    const serialized = JSON.stringify(state);
+    const compressed = gzipSync(Buffer.from(serialized, 'utf8'), { level: 9 }).toString('base64');
+    return { _format: 'gzip-base64-v1', data: compressed };
   }
 
   private pickDynamicState(state: DatabaseState): DynamicStateSnapshot {
@@ -1174,15 +1220,22 @@ export class LiftOffStore {
 
           // ALWAYS run applyRuntimeOverlay when runtime payload exists so students/progress
           // in liftoff_runtime are union-preserved even if docUpdatedMs > rtUpdatedMs!
+          const mainPayload = this.decodeStatePayload(data.payload);
           const mergedRaw = rtData?.payload
             ? this.applyRuntimeOverlay(
-                data.payload as Partial<DatabaseState>,
+                mainPayload,
                 rtData.payload as Record<string, unknown>,
                 rtIsNewer,
               )
-            : (data.payload as Partial<DatabaseState>);
+            : mainPayload;
 
           const normalized = this.normalizeState(mergedRaw);
+          // One-time, lossless migration: compress the legacy 13MB+ JSON snapshot before
+          // allowing normal writes. A failed migration aborts startup rather than risking
+          // repeated oversized writes or silently falling back to an empty database.
+          if (!this.isCompressedStatePayload(data.payload)) {
+            await this.persistState(normalized);
+          }
           const effectiveUpdatedMs = Number.isFinite(docUpdatedMs) ? docUpdatedMs : 0;
           normalized.users = this.applyAuthOverridesToUsers(
             normalized.users,
@@ -1194,11 +1247,23 @@ export class LiftOffStore {
           this.lastFullPersistAtMs = Date.now();
           return this.state;
         }
+        if (runtimeRes.error) {
+          throw new StoreError(
+            `Unable to verify existing student records safely (${runtimeRes.error.message}). No new database state was created.`,
+            503,
+          );
+        }
+        if (runtimeRes.data?.payload || Object.keys(overrides).length > 0) {
+          throw new StoreError(
+            'The main academy snapshot is missing while runtime or account records still exist. Refusing to create an empty replacement; restore the existing snapshot first.',
+            503,
+          );
+        }
         const initial = createInitialDatabaseState();
         const nowIso = new Date().toISOString();
         const { error: upsertError } = await this.supabase.from('app_documents').upsert({
           key: 'liftoff_state',
-          payload: initial,
+          payload: this.encodeStatePayload(initial),
           updated_at: nowIso,
         });
         if (upsertError) {
@@ -1520,7 +1585,7 @@ export class LiftOffStore {
     if (this.supabase) {
       const { error } = await this.supabase.from('app_documents').upsert({
         key: 'liftoff_state',
-        payload: nextState,
+        payload: this.encodeStatePayload(nextState),
         updated_at: nowIso,
       });
       if (error) {
@@ -1573,9 +1638,10 @@ export class LiftOffStore {
     this.hasPendingRuntimePersist = true;
     if (scope === 'full') {
       this.hasPendingFullPersist = true;
-    } else {
-      this.scheduleCoalescedFullPersist();
     }
+    // Dynamic student/account activity is persisted to liftoff_runtime only.
+    // Do not schedule a 13MB+ content snapshot every five minutes when content
+    // has not changed; full snapshots are written only for actual content changes.
     if (this.persistDebounceTimer) {
       clearTimeout(this.persistDebounceTimer);
     }
