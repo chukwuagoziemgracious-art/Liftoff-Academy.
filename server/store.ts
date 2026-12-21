@@ -1889,19 +1889,38 @@ export class LiftOffStore {
             409,
           );
         }
+        const idOf = (item: unknown): string | null => {
+          if (typeof item === 'string') return item;
+          if (item && typeof item === 'object' && 'id' in item) {
+            const id = (item as { id?: unknown }).id;
+            return typeof id === 'string' ? id : null;
+          }
+          return null;
+        };
+        const incomingIds = new Set(
+          (incomingValue as unknown[]).map(idOf).filter((id): id is string => id !== null),
+        );
+        const removedIds = (currentValue as unknown[])
+          .map(idOf)
+          .filter((id): id is string => id !== null && !incomingIds.has(id));
+        if (removedIds.length > 0) {
+          throw new StoreError(
+            `Restore rejected because the backup would remove existing "${key}" records. No data was changed.`,
+            409,
+          );
+        }
       } else if (
         currentValue &&
         typeof currentValue === 'object' &&
         !Array.isArray(currentValue) &&
         Object.keys(currentValue as Record<string, unknown>).length > 0
       ) {
-        if (
-          !incomingValue ||
-          typeof incomingValue !== 'object' ||
-          Array.isArray(incomingValue) ||
-          Object.keys(incomingValue as Record<string, unknown>).length <
-            Object.keys(currentValue as Record<string, unknown>).length
-        ) {
+        const currentKeys = Object.keys(currentValue as Record<string, unknown>);
+        const incomingKeys =
+          incomingValue && typeof incomingValue === 'object' && !Array.isArray(incomingValue)
+            ? Object.keys(incomingValue as Record<string, unknown>)
+            : [];
+        if (currentKeys.some((existingKey) => !incomingKeys.includes(existingKey))) {
           throw new StoreError(
             `Restore rejected because the backup would remove existing "${key}" data. No data was changed.`,
             409,
