@@ -1811,13 +1811,14 @@ export class LiftOffStore {
     }
   }
 
-  async createBackupSnapshot(): Promise<{ backupAt: string; sizeBytes: number }> {
+  async createBackupSnapshot(): Promise<{ backupAt: string; sizeBytes: number; backupKey: string }> {
     await this.flushPersist();
     const state = await this.loadState();
     const backupAt = new Date().toISOString();
     const previousBackupAt = state.lastBackupAt;
     state.lastBackupAt = backupAt;
     const serialized = JSON.stringify(state);
+    let backupKey = path.basename(this.backupFilePath);
     if (!this.supabase) {
       const dir = path.dirname(this.backupFilePath);
       await fs.mkdir(dir, { recursive: true });
@@ -1828,7 +1829,7 @@ export class LiftOffStore {
       // Supabase is the production store: a backup must be a separate immutable row,
       // not another write over liftoff_state. Store it compressed and keep a small
       // rolling history while preserving the pre-hardening recovery point.
-      const backupKey = `liftoff_backup_${backupAt.replace(/[^0-9]/g, '')}`;
+      backupKey = `liftoff_backup_${backupAt.replace(/[^0-9]/g, '')}`;
       const { error } = await this.supabase.from('app_documents').insert({
         key: backupKey,
         payload: this.encodeStatePayload(state),
@@ -1863,7 +1864,7 @@ export class LiftOffStore {
       }
     }
     await this.persistState(state);
-    return { backupAt, sizeBytes: Buffer.byteLength(serialized, 'utf8') };
+    return { backupAt, sizeBytes: Buffer.byteLength(serialized, 'utf8'), backupKey };
   }
 
   async restoreFromSnapshot(rawSnapshot: Partial<DatabaseState>): Promise<DatabaseState> {
