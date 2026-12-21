@@ -2007,6 +2007,12 @@ export class LiftOffStore {
     if (!data && (rtRes.error || !rtRes.data)) {
       throw new StoreError('Academy database record was not found. Existing data was not changed.', 503);
     }
+    if (!data && rtRes.data?.payload) {
+      throw new StoreError(
+        'The main academy snapshot is missing while runtime student records still exist. Refusing authentication against an incomplete database.',
+        503,
+      );
+    }
 
     const extractUsers = (row: Record<string, unknown> | null | undefined): StoredUser[] | null => {
       if (!row) return null;
@@ -2027,7 +2033,29 @@ export class LiftOffStore {
       rtRow && typeof rtRow.updated_at === 'string' ? Date.parse(rtRow.updated_at) : 0;
 
     const rtUsers = rtRow ? extractUsers(rtRow) : null;
-    const mainUsers = data ? extractUsers(data as Record<string, unknown>) : null;
+    let mainUsers = data ? extractUsers(data as Record<string, unknown>) : null;
+
+    // Once the main snapshot is compressed, JSON-path projection cannot extract its
+    // users array. Runtime normally contains the fast auth copy; if that row is absent,
+    // decode the compressed main snapshot rather than falsely reporting "no user".
+    if (!Array.isArray(mainUsers) && !Array.isArray(rtUsers) && data) {
+      const fullMainRes = await this.supabase
+        .from('app_documents')
+        .select('payload,updated_at')
+        .eq('key', 'liftoff_state')
+        .maybeSingle();
+      if (fullMainRes.error) {
+        throw new StoreError(
+          `Account database fallback lookup failed: ${fullMainRes.error.message}`,
+          503,
+        );
+      }
+      if (fullMainRes.data?.payload) {
+        const decodedMain = this.decodeStatePayload(fullMainRes.data.payload);
+        mainUsers = Array.isArray(decodedMain.users) ? decodedMain.users : null;
+      }
+    }
+
     if (!Array.isArray(mainUsers) && !Array.isArray(rtUsers)) {
       console.error(
         '[LiftOff Auth] User lookup returned an unexpected data shape:',
