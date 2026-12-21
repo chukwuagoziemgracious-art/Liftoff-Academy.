@@ -6973,7 +6973,12 @@ app.get('/api/admin/system/backup', requireAuth, requireAdmin, async (_req, res)
 app.post('/api/admin/system/backup-now', requireAuth, requireAdmin, async (_req, res) => {
   try {
     const snap = await store.createBackupSnapshot();
-    res.json(snap);
+    // Keep the legacy response fields for already-installed Android builds.
+    res.json({
+      ...snap,
+      createdAt: snap.backupAt,
+      filename: snap.backupKey,
+    });
   } catch {
     res.status(500).json({ error: 'Unable to create backup snapshot.' });
   }
