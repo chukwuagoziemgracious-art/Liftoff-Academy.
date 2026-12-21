@@ -6995,7 +6995,12 @@ app.post('/api/admin/system/restore', largeJsonParser, requireAuth, requireAdmin
         syllabusTopics: restored.syllabusTopics.length,
       },
     });
-  } catch {
+  } catch (err) {
+    if (err instanceof StoreError) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
+    console.error('[LiftOff API] /api/admin/system/restore failed:', err);
     res.status(500).json({ error: 'Unable to restore backup snapshot.' });
   }
 });
