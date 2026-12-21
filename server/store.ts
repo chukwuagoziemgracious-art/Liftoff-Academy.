@@ -1230,18 +1230,18 @@ export class LiftOffStore {
             : mainPayload;
 
           const normalized = this.normalizeState(mergedRaw);
-          // One-time, lossless migration: compress the legacy 13MB+ JSON snapshot before
-          // allowing normal writes. A failed migration aborts startup rather than risking
-          // repeated oversized writes or silently falling back to an empty database.
-          if (!this.isCompressedStatePayload(data.payload)) {
-            await this.persistState(normalized);
-          }
           const effectiveUpdatedMs = Number.isFinite(docUpdatedMs) ? docUpdatedMs : 0;
           normalized.users = this.applyAuthOverridesToUsers(
             normalized.users,
             overrides,
             effectiveUpdatedMs,
           );
+          // One-time, lossless migration: compress the legacy 13MB+ JSON snapshot before
+          // allowing normal writes. A failed migration aborts startup rather than risking
+          // repeated oversized writes or silently falling back to an empty database.
+          if (!this.isCompressedStatePayload(data.payload)) {
+            await this.persistState(normalized);
+          }
           this.state = normalized;
           this.rebuildIndexes(normalized);
           this.lastFullPersistAtMs = Date.now();
