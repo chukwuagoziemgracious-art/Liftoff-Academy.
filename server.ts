@@ -572,8 +572,8 @@ app.get('/api/health', async (_req, res) => {
     databaseIssue = formatBackendStorageError(err, 'Backend storage could not be initialized.');
     console.error('[LiftOff Healthcheck] Storage check failed:', err);
   }
-  res.json({
-    ok: true,
+  res.status(databaseReady ? 200 : 503).json({
+    ok: databaseReady,
     service: 'liftoff-academy-api',
     storageMode: store.isSupabaseMode() ? 'supabase' : 'local',
     databaseReady,
@@ -7551,8 +7551,10 @@ async function startServer() {
             '[LiftOff Admin] First-run setup pending on /admin. Navigate to /admin to claim the administrator account.',
           );
         }
-      } catch {
-        // Non-blocking startup diagnostic
+      } catch (err) {
+        // Keep the web process available for diagnostics, but never hide a failed
+        // database pre-warm; /api/health will report 503 until storage is ready.
+        console.error('[LiftOff Startup] Database pre-warm failed:', err);
       }
     })();
   });
