@@ -2108,7 +2108,7 @@ export class LiftOffStore {
     if (!data && (rtRes.error || !rtRes.data)) {
       throw new StoreError('Academy database record was not found. Existing data was not changed.', 503);
     }
-    if (!data && rtRes.data?.payload) {
+    if (!data && rtRes.data) {
       throw new StoreError(
         'The main academy snapshot is missing while runtime student records still exist. Refusing authentication against an incomplete database.',
         503,
@@ -2139,7 +2139,13 @@ export class LiftOffStore {
     // Once the main snapshot is compressed, JSON-path projection cannot extract its
     // users array. Runtime normally contains the fast auth copy; if that row is absent,
     // decode the compressed main snapshot rather than falsely reporting "no user".
-    if (!Array.isArray(mainUsers) && !Array.isArray(rtUsers) && data) {
+    const mainSnapshotIsNewerThanRuntime =
+      Number.isFinite(docUpdatedMs) && Number.isFinite(rtUpdatedMs) && docUpdatedMs > rtUpdatedMs;
+    if (
+      !Array.isArray(mainUsers) &&
+      data &&
+      (!Array.isArray(rtUsers) || rtUsers.length === 0 || mainSnapshotIsNewerThanRuntime)
+    ) {
       const fullMainRes = await this.supabase
         .from('app_documents')
         .select('payload,updated_at')
