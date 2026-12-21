@@ -1873,7 +1873,48 @@ export class LiftOffStore {
     const existing = current as unknown as Record<string, unknown>;
 
     // A partial/older upload must never silently erase student accounts, progress,
-    // access codes, messages, or other live dynamic records.
+    // access codes, messages, or nested per-user study records.
+    const idOf = (item: unknown): string | null => {
+      if (typeof item === 'string') return item;
+      if (item && typeof item === 'object' && 'id' in item) {
+        const id = (item as { id?: unknown }).id;
+        return typeof id === 'string' ? id : null;
+      }
+      return null;
+    };
+    const preservesExistingStructure = (currentValue: unknown, incomingValue: unknown): boolean => {
+      if (Array.isArray(currentValue)) {
+        if (!Array.isArray(incomingValue) || incomingValue.length < currentValue.length) return false;
+        const incomingIds = new Set(
+          (incomingValue as unknown[]).map(idOf).filter((id): id is string => id !== null),
+        );
+        for (let index = 0; index < currentValue.length; index += 1) {
+          const currentItem = currentValue[index];
+          const currentId = idOf(currentItem);
+          if (currentId !== null) {
+            if (!incomingIds.has(currentId)) return false;
+            const matching = (incomingValue as unknown[]).find((item) => idOf(item) === currentId);
+            if (!preservesExistingStructure(currentItem, matching)) return false;
+          } else if (!preservesExistingStructure(currentItem, (incomingValue as unknown[])[index])) {
+            return false;
+          }
+        }
+        return true;
+      }
+      if (currentValue && typeof currentValue === 'object') {
+        if (!incomingValue || typeof incomingValue !== 'object' || Array.isArray(incomingValue)) {
+          return false;
+        }
+        const incomingObject = incomingValue as Record<string, unknown>;
+        return Object.entries(currentValue as Record<string, unknown>).every(
+          ([existingKey, existingChild]) =>
+            Object.prototype.hasOwnProperty.call(incomingObject, existingKey) &&
+            preservesExistingStructure(existingChild, incomingObject[existingKey]),
+        );
+      }
+      return true;
+    };
+
     for (const key of DYNAMIC_STATE_KEYS) {
       if (!Object.prototype.hasOwnProperty.call(incoming, key)) {
         throw new StoreError(
@@ -1881,52 +1922,11 @@ export class LiftOffStore {
           400,
         );
       }
-      const currentValue = existing[key];
-      const incomingValue = incoming[key];
-      if (Array.isArray(currentValue) && currentValue.length > 0) {
-        if (!Array.isArray(incomingValue) || incomingValue.length < currentValue.length) {
-          throw new StoreError(
-            `Restore rejected because the backup would remove existing "${key}" records. No data was changed.`,
-            409,
-          );
-        }
-        const idOf = (item: unknown): string | null => {
-          if (typeof item === 'string') return item;
-          if (item && typeof item === 'object' && 'id' in item) {
-            const id = (item as { id?: unknown }).id;
-            return typeof id === 'string' ? id : null;
-          }
-          return null;
-        };
-        const incomingIds = new Set(
-          (incomingValue as unknown[]).map(idOf).filter((id): id is string => id !== null),
+      if (!preservesExistingStructure(existing[key], incoming[key])) {
+        throw new StoreError(
+          `Restore rejected because the backup would remove existing "${key}" data or records. No data was changed.`,
+          409,
         );
-        const removedIds = (currentValue as unknown[])
-          .map(idOf)
-          .filter((id): id is string => id !== null && !incomingIds.has(id));
-        if (removedIds.length > 0) {
-          throw new StoreError(
-            `Restore rejected because the backup would remove existing "${key}" records. No data was changed.`,
-            409,
-          );
-        }
-      } else if (
-        currentValue &&
-        typeof currentValue === 'object' &&
-        !Array.isArray(currentValue) &&
-        Object.keys(currentValue as Record<string, unknown>).length > 0
-      ) {
-        const currentKeys = Object.keys(currentValue as Record<string, unknown>);
-        const incomingKeys =
-          incomingValue && typeof incomingValue === 'object' && !Array.isArray(incomingValue)
-            ? Object.keys(incomingValue as Record<string, unknown>)
-            : [];
-        if (currentKeys.some((existingKey) => !incomingKeys.includes(existingKey))) {
-          throw new StoreError(
-            `Restore rejected because the backup would remove existing "${key}" data. No data was changed.`,
-            409,
-          );
-        }
       }
     }
 
