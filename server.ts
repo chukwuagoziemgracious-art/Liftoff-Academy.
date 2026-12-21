@@ -3488,6 +3488,7 @@ app.get('/api/admin/status', async (req, res) => {
 
     res.json({
       envPasscodeConfigured: envPasscodeSet,
+      adminSetupTokenConfigured: Boolean(process.env.ADMIN_SETUP_TOKEN?.trim()),
       adminClaimed: Boolean(adminAccount),
       requiresInitialSetup: !envPasscodeSet && !adminAccount,
     });
