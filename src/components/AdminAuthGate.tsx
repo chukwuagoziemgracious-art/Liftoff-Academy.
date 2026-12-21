@@ -6,6 +6,7 @@ import { BrandMark } from './BrandMark';
 
 interface AdminStatusResponse {
   envPasscodeConfigured: boolean;
+  adminSetupTokenConfigured: boolean;
   adminClaimed: boolean;
   requiresInitialSetup: boolean;
 }
@@ -36,6 +37,7 @@ export function AdminAuthGate({
   const [adminEmail, setAdminEmail] = useState('');
   const [adminPhone, setAdminPhone] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
+  const [adminSetupToken, setAdminSetupToken] = useState('');
   const [adminPasscode, setAdminPasscode] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,6 +58,7 @@ export function AdminAuthGate({
       );
       setAdminStatus({
         envPasscodeConfigured: false,
+        adminSetupTokenConfigured: false,
         adminClaimed: true,
         requiresInitialSetup: false,
       });
@@ -83,6 +86,7 @@ export function AdminAuthGate({
           email: adminEmail,
           phone: adminPhone,
           password: adminPassword,
+          setupToken: adminSetupToken,
         },
       });
       onAuthenticated(res.token, res.user);
@@ -137,6 +141,7 @@ export function AdminAuthGate({
             email: adminEmail,
             phone: adminPhone,
             newPassword: adminPassword,
+            setupToken: adminSetupToken,
           },
         },
       );
@@ -283,6 +288,22 @@ export function AdminAuthGate({
                   </div>
 
                   <div>
+                    <label htmlFor="adm-setup-token" className="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1.5">
+                      Server Administrator Setup Token
+                    </label>
+                    <input
+                      id="adm-setup-token"
+                      type="password"
+                      required
+                      value={adminSetupToken}
+                      onChange={(e) => setAdminSetupToken(e.target.value)}
+                      autoComplete="off"
+                      placeholder="Enter the token configured on Render"
+                      className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    />
+                  </div>
+
+                  <div>
                     <label htmlFor="adm-pass" className="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1.5">
                       Administrator Password (8+ characters)
                     </label>
@@ -373,6 +394,25 @@ export function AdminAuthGate({
                       value={adminPhone}
                       onChange={(e) => setAdminPhone(e.target.value)}
                       placeholder="e.g. 09022201727"
+                      className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="adm-rec-token"
+                      className="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1.5"
+                    >
+                      Server Administrator Recovery Token
+                    </label>
+                    <input
+                      id="adm-rec-token"
+                      type="password"
+                      required
+                      value={adminSetupToken}
+                      onChange={(e) => setAdminSetupToken(e.target.value)}
+                      autoComplete="off"
+                      placeholder="Enter the token configured on Render"
                       className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
                     />
                   </div>

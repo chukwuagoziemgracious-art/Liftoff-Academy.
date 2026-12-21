@@ -3488,6 +3488,7 @@ app.get('/api/admin/status', async (req, res) => {
 
     res.json({
       envPasscodeConfigured: envPasscodeSet,
+      adminSetupTokenConfigured: Boolean(process.env.ADMIN_SETUP_TOKEN?.trim()),
       adminClaimed: Boolean(adminAccount),
       requiresInitialSetup: !envPasscodeSet && !adminAccount,
     });
@@ -3522,7 +3523,19 @@ app.post('/api/admin/bootstrap', async (req, res) => {
     return;
   }
 
-  // Token is not required: first-come first-served initial administrator setup
+  const configuredSetupToken = process.env.ADMIN_SETUP_TOKEN?.trim();
+  const setupToken = typeof req.body?.setupToken === 'string' ? req.body.setupToken.trim() : '';
+  if (!configuredSetupToken) {
+    res.status(503).json({
+      error: 'Administrator setup is disabled because the server setup token is not configured.',
+    });
+    return;
+  }
+  if (!timingSafeEqualString(setupToken, configuredSetupToken)) {
+    res.status(403).json({ error: 'A valid server administrator setup token is required.' });
+    return;
+  }
+
   const fullName = typeof req.body?.fullName === 'string' ? req.body.fullName.trim() : '';
   const email = typeof req.body?.email === 'string' ? normalizeEmail(req.body.email) : '';
   const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
@@ -3678,6 +3691,15 @@ app.post('/api/admin/recover/reset', async (req, res) => {
   const email = typeof req.body?.email === 'string' ? normalizeEmail(req.body.email) : '';
   const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
   const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
+  const configuredSetupToken = process.env.ADMIN_SETUP_TOKEN?.trim();
+  const setupToken = typeof req.body?.setupToken === 'string' ? req.body.setupToken.trim() : '';
+
+  if (!configuredSetupToken || !timingSafeEqualString(setupToken, configuredSetupToken)) {
+    res.status(403).json({
+      error: 'A valid server administrator recovery token is required.',
+    });
+    return;
+  }
 
   if (!email || !phone || newPassword.length < 8) {
     res.status(400).json({
@@ -6973,7 +6995,12 @@ app.post('/api/admin/system/restore', largeJsonParser, requireAuth, requireAdmin
         syllabusTopics: restored.syllabusTopics.length,
       },
     });
-  } catch {
+  } catch (err) {
+    if (err instanceof StoreError) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
+    console.error('[LiftOff API] /api/admin/system/restore failed:', err);
     res.status(500).json({ error: 'Unable to restore backup snapshot.' });
   }
 });

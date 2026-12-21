@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { gzipSync, gunzipSync } from 'node:zlib';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import {
   createDefaultPrescribedNovel,
@@ -232,6 +233,51 @@ export class LiftOffStore {
     ) {
       this.rebuildIndexes(state);
     }
+  }
+
+  private isCompressedStatePayload(payload: unknown): boolean {
+    return Boolean(
+      payload &&
+      typeof payload === 'object' &&
+      !Array.isArray(payload) &&
+      (payload as Record<string, unknown>)._format === 'gzip-base64-v1' &&
+      typeof (payload as Record<string, unknown>).data === 'string',
+    );
+  }
+
+  private decodeStatePayload(payload: unknown): Partial<DatabaseState> {
+    if (this.isCompressedStatePayload(payload)) {
+      try {
+        const encoded = (payload as { data: string }).data;
+        const decoded = gunzipSync(Buffer.from(encoded, 'base64')).toString('utf8');
+        const parsed = JSON.parse(decoded);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          throw new Error('Decoded state is not an object.');
+        }
+        return parsed as Partial<DatabaseState>;
+      } catch {
+        throw new StoreError(
+          'Academy database snapshot could not be decoded. Existing records were left untouched.',
+          503,
+        );
+      }
+    }
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      throw new StoreError(
+        'Academy database snapshot is missing or invalid. Refusing to initialize over existing records.',
+        503,
+      );
+    }
+    return payload as Partial<DatabaseState>;
+  }
+
+  private encodeStatePayload(state: DatabaseState): {
+    _format: 'gzip-base64-v1';
+    data: string;
+  } {
+    const serialized = JSON.stringify(state);
+    const compressed = gzipSync(Buffer.from(serialized, 'utf8'), { level: 9 }).toString('base64');
+    return { _format: 'gzip-base64-v1', data: compressed };
   }
 
   private pickDynamicState(state: DatabaseState): DynamicStateSnapshot {
@@ -1174,13 +1220,14 @@ export class LiftOffStore {
 
           // ALWAYS run applyRuntimeOverlay when runtime payload exists so students/progress
           // in liftoff_runtime are union-preserved even if docUpdatedMs > rtUpdatedMs!
+          const mainPayload = this.decodeStatePayload(data.payload);
           const mergedRaw = rtData?.payload
             ? this.applyRuntimeOverlay(
-                data.payload as Partial<DatabaseState>,
+                mainPayload,
                 rtData.payload as Record<string, unknown>,
                 rtIsNewer,
               )
-            : (data.payload as Partial<DatabaseState>);
+            : mainPayload;
 
           const normalized = this.normalizeState(mergedRaw);
           const effectiveUpdatedMs = Number.isFinite(docUpdatedMs) ? docUpdatedMs : 0;
@@ -1189,16 +1236,34 @@ export class LiftOffStore {
             overrides,
             effectiveUpdatedMs,
           );
+          // One-time, lossless migration: compress the legacy 13MB+ JSON snapshot before
+          // allowing normal writes. A failed migration aborts startup rather than risking
+          // repeated oversized writes or silently falling back to an empty database.
+          if (!this.isCompressedStatePayload(data.payload)) {
+            await this.persistState(normalized);
+          }
           this.state = normalized;
           this.rebuildIndexes(normalized);
           this.lastFullPersistAtMs = Date.now();
           return this.state;
         }
+        if (runtimeRes.error) {
+          throw new StoreError(
+            `Unable to verify existing student records safely (${runtimeRes.error.message}). No new database state was created.`,
+            503,
+          );
+        }
+        if (runtimeRes.data?.payload || Object.keys(overrides).length > 0) {
+          throw new StoreError(
+            'The main academy snapshot is missing while runtime or account records still exist. Refusing to create an empty replacement; restore the existing snapshot first.',
+            503,
+          );
+        }
         const initial = createInitialDatabaseState();
         const nowIso = new Date().toISOString();
         const { error: upsertError } = await this.supabase.from('app_documents').upsert({
           key: 'liftoff_state',
-          payload: initial,
+          payload: this.encodeStatePayload(initial),
           updated_at: nowIso,
         });
         if (upsertError) {
@@ -1520,7 +1585,7 @@ export class LiftOffStore {
     if (this.supabase) {
       const { error } = await this.supabase.from('app_documents').upsert({
         key: 'liftoff_state',
-        payload: nextState,
+        payload: this.encodeStatePayload(nextState),
         updated_at: nowIso,
       });
       if (error) {
@@ -1573,9 +1638,10 @@ export class LiftOffStore {
     this.hasPendingRuntimePersist = true;
     if (scope === 'full') {
       this.hasPendingFullPersist = true;
-    } else {
-      this.scheduleCoalescedFullPersist();
     }
+    // Dynamic student/account activity is persisted to liftoff_runtime only.
+    // Do not schedule a 13MB+ content snapshot every five minutes when content
+    // has not changed; full snapshots are written only for actual content changes.
     if (this.persistDebounceTimer) {
       clearTimeout(this.persistDebounceTimer);
     }
@@ -1745,24 +1811,125 @@ export class LiftOffStore {
     }
   }
 
-  async createBackupSnapshot(): Promise<{ backupAt: string; sizeBytes: number }> {
+  async createBackupSnapshot(): Promise<{ backupAt: string; sizeBytes: number; backupKey: string }> {
     await this.flushPersist();
     const state = await this.loadState();
     const backupAt = new Date().toISOString();
+    const previousBackupAt = state.lastBackupAt;
     state.lastBackupAt = backupAt;
     const serialized = JSON.stringify(state);
+    let backupKey = path.basename(this.backupFilePath);
     if (!this.supabase) {
       const dir = path.dirname(this.backupFilePath);
       await fs.mkdir(dir, { recursive: true });
       const tmp = `${this.backupFilePath}.${crypto.randomUUID()}.tmp`;
       await fs.writeFile(tmp, serialized, 'utf8');
       await fs.rename(tmp, this.backupFilePath);
+    } else {
+      // Supabase is the production store: a backup must be a separate immutable row,
+      // not another write over liftoff_state. Store it compressed and keep a small
+      // rolling history while preserving the pre-hardening recovery point.
+      backupKey = `liftoff_backup_${backupAt.replace(/[^0-9]/g, '')}`;
+      const { error } = await this.supabase.from('app_documents').insert({
+        key: backupKey,
+        payload: this.encodeStatePayload(state),
+        updated_at: backupAt,
+      });
+      if (error) {
+        state.lastBackupAt = previousBackupAt;
+        throw new StoreError(`Supabase backup snapshot failed: ${error.message}`, 500);
+      }
+
+      const { data: backups, error: listError } = await this.supabase
+        .from('app_documents')
+        .select('key,updated_at')
+        .like('key', 'liftoff_backup_%')
+        .order('updated_at', { ascending: false });
+      if (!listError && Array.isArray(backups)) {
+        const removable = backups
+          .filter((row) => row.key !== 'liftoff_backup_pre_hardening_20261221')
+          .slice(7)
+          .map((row) => row.key as string);
+        if (removable.length > 0) {
+          const { error: pruneError } = await this.supabase
+            .from('app_documents')
+            .delete()
+            .in('key', removable);
+          if (pruneError) {
+            console.error('[LiftOff Store] Backup retention cleanup failed:', pruneError.message);
+          }
+        }
+      } else if (listError) {
+        console.error('[LiftOff Store] Backup retention listing failed:', listError.message);
+      }
     }
     await this.persistState(state);
-    return { backupAt, sizeBytes: Buffer.byteLength(serialized, 'utf8') };
+    return { backupAt, sizeBytes: Buffer.byteLength(serialized, 'utf8'), backupKey };
   }
 
   async restoreFromSnapshot(rawSnapshot: Partial<DatabaseState>): Promise<DatabaseState> {
+    const current = await this.loadState();
+    const incoming = rawSnapshot as Record<string, unknown>;
+    const existing = current as unknown as Record<string, unknown>;
+
+    // A partial/older upload must never silently erase student accounts, progress,
+    // access codes, messages, or other live dynamic records.
+    for (const key of DYNAMIC_STATE_KEYS) {
+      if (!Object.prototype.hasOwnProperty.call(incoming, key)) {
+        throw new StoreError(
+          `Backup is incomplete (missing "${key}"). No existing academy data was changed.`,
+          400,
+        );
+      }
+      const currentValue = existing[key];
+      const incomingValue = incoming[key];
+      if (Array.isArray(currentValue) && currentValue.length > 0) {
+        if (!Array.isArray(incomingValue) || incomingValue.length < currentValue.length) {
+          throw new StoreError(
+            `Restore rejected because the backup would remove existing "${key}" records. No data was changed.`,
+            409,
+          );
+        }
+        const idOf = (item: unknown): string | null => {
+          if (typeof item === 'string') return item;
+          if (item && typeof item === 'object' && 'id' in item) {
+            const id = (item as { id?: unknown }).id;
+            return typeof id === 'string' ? id : null;
+          }
+          return null;
+        };
+        const incomingIds = new Set(
+          (incomingValue as unknown[]).map(idOf).filter((id): id is string => id !== null),
+        );
+        const removedIds = (currentValue as unknown[])
+          .map(idOf)
+          .filter((id): id is string => id !== null && !incomingIds.has(id));
+        if (removedIds.length > 0) {
+          throw new StoreError(
+            `Restore rejected because the backup would remove existing "${key}" records. No data was changed.`,
+            409,
+          );
+        }
+      } else if (
+        currentValue &&
+        typeof currentValue === 'object' &&
+        !Array.isArray(currentValue) &&
+        Object.keys(currentValue as Record<string, unknown>).length > 0
+      ) {
+        const currentKeys = Object.keys(currentValue as Record<string, unknown>);
+        const incomingKeys =
+          incomingValue && typeof incomingValue === 'object' && !Array.isArray(incomingValue)
+            ? Object.keys(incomingValue as Record<string, unknown>)
+            : [];
+        if (currentKeys.some((existingKey) => !incomingKeys.includes(existingKey))) {
+          throw new StoreError(
+            `Restore rejected because the backup would remove existing "${key}" data. No data was changed.`,
+            409,
+          );
+        }
+      }
+    }
+
     if (this.persistDebounceTimer) {
       clearTimeout(this.persistDebounceTimer);
       this.persistDebounceTimer = null;
@@ -1941,6 +2108,12 @@ export class LiftOffStore {
     if (!data && (rtRes.error || !rtRes.data)) {
       throw new StoreError('Academy database record was not found. Existing data was not changed.', 503);
     }
+    if (!data && rtRes.data?.payload) {
+      throw new StoreError(
+        'The main academy snapshot is missing while runtime student records still exist. Refusing authentication against an incomplete database.',
+        503,
+      );
+    }
 
     const extractUsers = (row: Record<string, unknown> | null | undefined): StoredUser[] | null => {
       if (!row) return null;
@@ -1961,7 +2134,29 @@ export class LiftOffStore {
       rtRow && typeof rtRow.updated_at === 'string' ? Date.parse(rtRow.updated_at) : 0;
 
     const rtUsers = rtRow ? extractUsers(rtRow) : null;
-    const mainUsers = data ? extractUsers(data as Record<string, unknown>) : null;
+    let mainUsers = data ? extractUsers(data as Record<string, unknown>) : null;
+
+    // Once the main snapshot is compressed, JSON-path projection cannot extract its
+    // users array. Runtime normally contains the fast auth copy; if that row is absent,
+    // decode the compressed main snapshot rather than falsely reporting "no user".
+    if (!Array.isArray(mainUsers) && !Array.isArray(rtUsers) && data) {
+      const fullMainRes = await this.supabase
+        .from('app_documents')
+        .select('payload,updated_at')
+        .eq('key', 'liftoff_state')
+        .maybeSingle();
+      if (fullMainRes.error) {
+        throw new StoreError(
+          `Account database fallback lookup failed: ${fullMainRes.error.message}`,
+          503,
+        );
+      }
+      if (fullMainRes.data?.payload) {
+        const decodedMain = this.decodeStatePayload(fullMainRes.data.payload);
+        mainUsers = Array.isArray(decodedMain.users) ? decodedMain.users : null;
+      }
+    }
+
     if (!Array.isArray(mainUsers) && !Array.isArray(rtUsers)) {
       console.error(
         '[LiftOff Auth] User lookup returned an unexpected data shape:',
