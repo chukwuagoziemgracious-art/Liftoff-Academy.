@@ -5,6 +5,10 @@ on:
     branches: [main]
     paths:
       - 'server.ts'
+      - 'node-server.ts'
+      - 'worker.ts'
+      - 'wrangler.jsonc'
+      - 'cloudflare.d.ts'
       - 'server/**'
       - 'supabase/**'
       - 'src/types/**'
@@ -40,7 +44,7 @@ jobs:
           PORT: '3000'
           SESSION_SECRET: 'ci-smoke-test-secret-only'
         run: |
-          node server.ts > /tmp/backend.log 2>&1 &
+          node node-server.ts > /tmp/backend.log 2>&1 &
           SERVER_PID=$!
           trap "kill $SERVER_PID 2>/dev/null || true" EXIT
           for i in $(seq 1 20); do
