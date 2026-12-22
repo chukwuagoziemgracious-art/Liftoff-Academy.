@@ -54,6 +54,56 @@ interface BiologyFigure {
 }
 
 const QUESTIONS_PER_PAGE = 5;
+const LAST_LESSON_STORAGE_KEY = 'liftoff_last_lesson_v1';
+const LESSON_SCROLL_STORAGE_KEY = 'liftoff_lesson_scroll_v1';
+
+interface SavedLastLesson {
+  subjectId: string;
+  lessonId: string;
+  title: string;
+  updatedAt: string;
+}
+
+function readLastLesson(): SavedLastLesson | null {
+  try {
+    const raw = localStorage.getItem(LAST_LESSON_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SavedLastLesson>;
+    if (parsed.subjectId && parsed.lessonId && parsed.title) {
+      return parsed as SavedLastLesson;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function saveLastLesson(entry: SavedLastLesson) {
+  try {
+    localStorage.setItem(LAST_LESSON_STORAGE_KEY, JSON.stringify(entry));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function readLessonScrollMap(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(LESSON_SCROLL_STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, number>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveLessonScrollPercent(lessonId: string, pct: number) {
+  try {
+    const map = readLessonScrollMap();
+    map[lessonId] = Math.max(0, Math.min(100, Math.round(pct)));
+    localStorage.setItem(LESSON_SCROLL_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 function getBiologyDiagram(lesson: Lesson): BiologyFigure {
   const haystack = `${lesson.title} ${lesson.topic} ${lesson.summary}`.toLowerCase();
@@ -164,7 +214,7 @@ function renderMarkdownContent(
       elements.push(
         <div
           key={`wx-${exampleCounter}-${elements.length}`}
-          className="my-5 border-l-4 border-emerald-600 bg-emerald-50/40 dark:bg-emerald-950/30 pl-4 pr-3 py-3 rounded-r-xl space-y-2"
+          className="my-5 rounded-2xl border border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/45 dark:bg-emerald-950/25 px-5 py-4 space-y-2"
         >
           {workedExampleBuffer}
         </div>,
@@ -416,8 +466,12 @@ export function LessonsSection({
   const [showAllChecks, setShowAllChecks] = useState(false);
   const [textScale, setTextScale] = useState<'compact' | 'standard' | 'large'>('standard');
   const [readingTheme, setReadingTheme] = useState<'paper' | 'warm'>('paper');
+  const [lastLesson, setLastLesson] = useState<SavedLastLesson | null>(() => readLastLesson());
+  const [readProgress, setReadProgress] = useState(0);
   const readerTopRef = useRef<HTMLDivElement | null>(null);
+  const articleRef = useRef<HTMLElement | null>(null);
   const autoCompletedRef = useRef<Set<string>>(new Set());
+  const scrollRestoredLessonRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (initialSubjectId) setSelectedSubjectId(initialSubjectId);
@@ -445,6 +499,26 @@ export function LessonsSection({
       '/api/subjects?summary=1',
       15 * 60_000,
     );
+    const hydrateFromOffline = async (notice?: string) => {
+      const cached = await getOfflineBundle();
+      if (!active || !cached || cached.lessons.length === 0) return false;
+      setSubjects(
+        cached.subjects.map((s) => ({
+          ...s,
+          sortOrder: 0,
+        })) as Subject[],
+      );
+      setLessons(cached.lessons);
+      setSyllabusTopics(cached.syllabusTopics ?? []);
+      setTopicMastery(cached.topicMastery ?? {});
+      if (!selectedSubjectId && cached.subjects.length > 0) {
+        setSelectedSubjectId(cached.subjects[0].id);
+      }
+      setLoading(false);
+      if (notice) setOfflineNotice(notice);
+      return true;
+    };
+
     if (cachedMem) {
       setSubjects(cachedMem.subjects);
       setLessons((prev) => {
@@ -462,6 +536,21 @@ export function LessonsSection({
       setLoading(false);
     } else {
       setLoading(true);
+      // Hydrate immediately from IndexedDB so downloaded chapters never wait on network
+      void hydrateFromOffline(
+        typeof navigator !== 'undefined' && !navigator.onLine
+          ? 'Offline mode · reading from your downloaded library.'
+          : undefined,
+      );
+    }
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      void hydrateFromOffline('Offline mode · reading from your downloaded library.').finally(() => {
+        if (active) setLoading(false);
+      });
+      return () => {
+        active = false;
+      };
     }
 
     cachedApiRequest<SubjectsSummaryResponse>('/api/subjects?summary=1', {
@@ -483,25 +572,11 @@ export function LessonsSection({
         if (!selectedSubjectId && res.subjects.length > 0) {
           setSelectedSubjectId(res.subjects[0].id);
         }
+        setOfflineNotice('');
       })
       .catch(async () => {
         if (cachedMem) return;
-        const cached = await getOfflineBundle();
-        if (active && cached && cached.lessons.length > 0) {
-          setSubjects(
-            cached.subjects.map((s) => ({
-              ...s,
-              sortOrder: 0,
-            })) as Subject[],
-          );
-          setLessons(cached.lessons);
-          setSyllabusTopics(cached.syllabusTopics ?? []);
-          setTopicMastery(cached.topicMastery ?? {});
-          if (!selectedSubjectId && cached.subjects.length > 0) {
-            setSelectedSubjectId(cached.subjects[0].id);
-          }
-          setOfflineNotice('Viewing downloaded offline lessons & syllabus topics.');
-        }
+        await hydrateFromOffline('Offline mode · reading from your downloaded library.');
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -571,12 +646,27 @@ export function LessonsSection({
       ? allSubjectLessons[activeLessonIndex + 1]
       : null;
 
-  // Lazy-load full chapter content + 20 concept checks when opening a lesson
+  // Track last opened lesson & hydrate full chapter offline-first
   useEffect(() => {
     if (!selectedLessonId) return;
     const current = lessons.find((l) => l.id === selectedLessonId);
+    if (current) {
+      const entry: SavedLastLesson = {
+        subjectId: current.subjectId,
+        lessonId: current.id,
+        title: current.title,
+        updatedAt: new Date().toISOString(),
+      };
+      setLastLesson(entry);
+      saveLastLesson(entry);
+    }
+
     if (!current || (current.content && current.content.trim().length > 0)) {
-      if (nextLesson && (!nextLesson.content || nextLesson.content.trim().length === 0)) {
+      if (
+        nextLesson &&
+        (!nextLesson.content || nextLesson.content.trim().length === 0) &&
+        (typeof navigator === 'undefined' || navigator.onLine)
+      ) {
         void cachedApiRequest<{ lesson: Lesson }>(`/api/lessons/${nextLesson.id}`, {
           ttlMs: 10 * 60_000,
         }).catch(() => undefined);
@@ -588,6 +678,25 @@ export function LessonsSection({
     setLoadingLessonId(selectedLessonId);
 
     (async () => {
+      // Immediately check offline bundle so downloaded chapters open instantly
+      const offline = await getOfflineBundle();
+      const foundOffline = offline?.lessons.find((l) => l.id === selectedLessonId);
+      if (active && foundOffline && foundOffline.content) {
+        setLessons((prev) =>
+          prev.map((l) => (l.id === selectedLessonId ? { ...l, ...foundOffline } : l)),
+        );
+        setLoadingLessonId(null);
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          setOfflineNotice('Reading downloaded chapter offline.');
+          return;
+        }
+      }
+
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        if (active) setLoadingLessonId(null);
+        return;
+      }
+
       try {
         const res = await cachedApiRequest<{ lesson: Lesson }>(
           `/api/lessons/${selectedLessonId}`,
@@ -598,13 +707,11 @@ export function LessonsSection({
           prev.map((l) => (l.id === selectedLessonId ? { ...l, ...res.lesson } : l)),
         );
       } catch {
-        const offline = await getOfflineBundle();
-        const found = offline?.lessons.find((l) => l.id === selectedLessonId);
-        if (active && found) {
+        if (active && foundOffline) {
           setLessons((prev) =>
-            prev.map((l) => (l.id === selectedLessonId ? { ...l, ...found } : l)),
+            prev.map((l) => (l.id === selectedLessonId ? { ...l, ...foundOffline } : l)),
           );
-          setOfflineNotice('Viewing downloaded offline chapter.');
+          setOfflineNotice('Reading downloaded chapter offline.');
         }
       } finally {
         if (active) setLoadingLessonId(null);
@@ -615,6 +722,51 @@ export function LessonsSection({
       active = false;
     };
   }, [selectedLessonId, lessons.length, nextLesson?.id]);
+
+  // Live window reading progress bar & smooth scroll restoration
+  useEffect(() => {
+    if (!activeLesson?.id) {
+      setReadProgress(0);
+      scrollRestoredLessonRef.current = null;
+      return;
+    }
+
+    if (scrollRestoredLessonRef.current !== activeLesson.id && activeLesson.content) {
+      scrollRestoredLessonRef.current = activeLesson.id;
+      const savedPct = readLessonScrollMap()[activeLesson.id] ?? 0;
+      if (savedPct > 5 && savedPct < 98) {
+        requestAnimationFrame(() => {
+          const el = articleRef.current;
+          if (!el) return;
+          const top = el.getBoundingClientRect().top + window.scrollY;
+          const span = Math.max(1, el.scrollHeight - window.innerHeight);
+          window.scrollTo({ top: top + (savedPct / 100) * span, behavior: 'auto' });
+        });
+      }
+    }
+
+    let saveTimer: number | null = null;
+    const onScroll = () => {
+      const el = articleRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const total = Math.max(1, el.scrollHeight - window.innerHeight);
+      const passed = Math.max(0, -rect.top);
+      const pct = Math.min(100, Math.round((passed / total) * 100));
+      setReadProgress(pct);
+      if (saveTimer !== null) window.clearTimeout(saveTimer);
+      saveTimer = window.setTimeout(() => {
+        saveLessonScrollPercent(activeLesson.id, pct);
+      }, 450);
+    };
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (saveTimer !== null) window.clearTimeout(saveTimer);
+    };
+  }, [activeLesson?.id, activeLesson?.content]);
 
   const lessonChecks = activeLesson?.conceptChecks ?? [];
   const totalChecks = lessonChecks.length;
@@ -754,8 +906,10 @@ export function LessonsSection({
 
   if (loading) {
     return (
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-sm text-slate-500 dark:text-slate-400">
-        Loading study library...
+      <div className="space-y-4 animate-pulse">
+        <div className="h-14 surface-card rounded-2xl w-1/2" />
+        <div className="h-12 surface-card rounded-2xl" />
+        <div className="h-72 surface-card rounded-3xl" />
       </div>
     );
   }
@@ -777,31 +931,35 @@ export function LessonsSection({
         }));
 
   const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
+  const resumeCandidate =
+    !activeLesson && lastLesson && lessons.some((l) => l.id === lastLesson.lessonId)
+      ? lastLesson
+      : null;
 
   return (
-    <div className="space-y-6" ref={readerTopRef}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-1">
-          <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
-            Lessons &amp; IBASS Curriculum Library
+    <div className="space-y-5" ref={readerTopRef}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-0.5">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+            Lessons
           </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400">
-            Structured SS3 textbook chapters, worked calculation examples, embedded &lt;5 min videos on hard topics, and 20-question mastery checks.
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+            Textbook chapters, worked examples, and mastery checks.
           </p>
         </div>
         <button
           type="button"
           disabled={savingOffline}
           onClick={handleSaveSubjectOffline}
-          className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 px-3.5 py-2 text-xs font-bold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950 disabled:opacity-60"
+          className="press-feedback inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 px-4 py-2 text-xs font-semibold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950 disabled:opacity-60 transition-colors"
         >
           <Download className="h-4 w-4" />
-          {savingOffline ? 'Saving Offline...' : 'Save Lessons Offline'}
+          {savingOffline ? 'Saving…' : 'Save offline'}
         </button>
       </div>
 
       {offlineNotice && (
-        <div className="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 px-4 py-2.5 text-xs font-medium text-emerald-900 dark:text-emerald-200">
+        <div className="rounded-xl border border-emerald-200/80 dark:border-emerald-800/80 bg-emerald-50/80 dark:bg-emerald-950/50 px-4 py-2.5 text-xs font-medium text-emerald-900 dark:text-emerald-200">
           {offlineNotice}
         </div>
       )}
@@ -818,7 +976,7 @@ export function LessonsSection({
                 setSelectedSubjectId(subj.id);
                 setSelectedLessonId(null);
               }}
-              className={`min-h-[42px] px-4 py-2 rounded-xl text-sm font-semibold whitespace-nowrap shrink-0 transition-colors border ${
+              className={`press-feedback min-h-[44px] px-4 py-2 rounded-xl text-sm font-semibold whitespace-nowrap shrink-0 transition-colors border ${
                 isActive
                   ? 'bg-slate-900 dark:bg-emerald-600 text-white border-slate-900 dark:border-emerald-600'
                   : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800'
@@ -830,17 +988,52 @@ export function LessonsSection({
         })}
       </div>
 
+      {resumeCandidate && (
+        <button
+          type="button"
+          onClick={() => {
+            setSelectedSubjectId(resumeCandidate.subjectId);
+            openLesson(resumeCandidate.lessonId);
+          }}
+          className="press-feedback w-full surface-card rounded-2xl p-4 flex items-center justify-between gap-4 text-left hover:border-emerald-300 dark:hover:border-emerald-800 transition-colors group"
+        >
+          <div className="min-w-0 space-y-0.5">
+            <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+              Continue reading
+            </div>
+            <div className="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
+              {resumeCandidate.title}
+            </div>
+          </div>
+          <span className="min-h-[38px] px-3.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold flex items-center gap-1.5 shrink-0">
+            <span>Resume</span>
+            <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+          </span>
+        </button>
+      )}
+
       {activeLesson ? (
         /* Textbook Reader View */
-        <article className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-8 space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
+        <article
+          ref={articleRef}
+          className="surface-card rounded-3xl p-4 sm:p-8 space-y-6 relative overflow-hidden"
+        >
+          {/* Reading progress hairline */}
+          <div className="sticky top-14 z-20 -mx-4 sm:-mx-8 -mt-4 sm:-mt-8 h-1 bg-slate-100/90 dark:bg-slate-800/90 overflow-hidden">
+            <div
+              className="h-full bg-emerald-600 origin-left transition-transform duration-150 ease-out"
+              style={{ transform: `scaleX(${readProgress / 100})` }}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4 pt-1">
             <button
               type="button"
               onClick={() => setSelectedLessonId(null)}
-              className="min-h-[40px] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-1.5"
+              className="press-feedback min-h-[42px] px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-1.5"
             >
               <ArrowLeft className="w-4 h-4" />
-              <span>Back to {currentSubject?.name}</span>
+              <span>{currentSubject?.name}</span>
             </button>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -995,10 +1188,10 @@ export function LessonsSection({
 
           {/* Continuous Textbook Reading Column */}
           <div
-            className={`max-w-3xl mx-auto rounded-2xl border p-5 sm:p-8 ${
+            className={`max-w-[68ch] mx-auto rounded-2xl border p-5 sm:p-8 ${
               readingTheme === 'warm'
-                ? 'bg-[#fcfaf2] dark:bg-stone-900/90 border-amber-200/70 dark:border-amber-900/50'
-                : 'bg-slate-50/70 dark:bg-slate-950/70 border-slate-200 dark:border-slate-800'
+                ? 'bg-[#fbf6ea] dark:bg-stone-900/90 border-amber-200/70 dark:border-amber-900/50'
+                : 'bg-slate-50/60 dark:bg-slate-950/60 border-slate-200/80 dark:border-slate-800'
             }`}
           >
             {loadingLessonId === activeLesson.id && !activeLesson.content ? (
@@ -1384,18 +1577,15 @@ export function LessonsSection({
         </article>
       ) : (
         /* Subject Lessons & IBASS Topic Explorer */
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-5">
+        <div className="surface-card rounded-3xl p-5 sm:p-6 space-y-5">
           {currentSubject && (
             <div className="border-b border-slate-100 dark:border-slate-800 pb-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div className="space-y-1">
                 <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">
                   {currentSubject.name}
                 </h2>
-                <p className="text-sm text-slate-600 dark:text-slate-400">
+                <p className="text-sm text-slate-500 dark:text-slate-400">
                   {currentSubject.description}
-                </p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Score at least 15/20 on each lesson&apos;s concept check to mark it learned and advance cleanly.
                 </p>
               </div>
 
@@ -1458,27 +1648,25 @@ export function LessonsSection({
                       <div className="space-y-1 flex-1 min-w-0">
                         <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
                           <span className="font-mono">
-                            Topic {String(idx + 1).padStart(2, '0')} · {topic.section}
+                            {String(idx + 1).padStart(2, '0')} · {topic.section}
                           </span>
                           {mastery ? (
                             <span
-                              className={`rounded px-2 py-0.5 text-[10px] font-bold tabular-nums ${
+                              className={`font-semibold tabular-nums ${
                                 mastery.accuracy >= 70
-                                  ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
-                                  : 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : 'text-amber-700 dark:text-amber-400'
                               }`}
                             >
-                              Mastery: {mastery.accuracy}% ({mastery.correct}/{mastery.attempts})
+                              · Mastery {mastery.accuracy}% ({mastery.correct}/{mastery.attempts})
                             </span>
                           ) : (
-                            <span className="rounded bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-medium text-slate-500 dark:text-slate-400">
-                              Not quizzed yet
-                            </span>
+                            <span className="text-slate-400 dark:text-slate-500">· Not quizzed</span>
                           )}
                           {linkedLesson?.videoEmbed && (
-                            <span className="inline-flex items-center gap-1 rounded bg-indigo-50 dark:bg-indigo-950/60 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300">
-                              <Video className="w-3 h-3" />
-                              {linkedLesson.videoEmbed.durationLabel} Video
+                            <span className="inline-flex items-center gap-1 font-medium text-indigo-700 dark:text-indigo-400">
+                              · <Video className="w-3 h-3" />
+                              {linkedLesson.videoEmbed.durationLabel}
                             </span>
                           )}
                         </div>
@@ -1541,35 +1729,35 @@ export function LessonsSection({
                       onClick={() => openLesson(lesson.id)}
                       className="text-left flex-1 space-y-1 group"
                     >
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                         <span>
-                          Chapter {String(idx + 1).padStart(2, '0')} · {lesson.topic} ·{' '}
+                          Ch. {String(idx + 1).padStart(2, '0')} · {lesson.topic} ·{' '}
                           {lesson.durationMinutes} min
                         </span>
                         {(lesson.conceptCheckCount ?? lesson.conceptChecks?.length ?? 0) > 0 && (
-                          <span className="rounded bg-emerald-50 dark:bg-emerald-950/60 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
-                            {lesson.conceptCheckCount ?? lesson.conceptChecks?.length} questions
+                          <span className="text-emerald-700 dark:text-emerald-400 font-medium">
+                            · {lesson.conceptCheckCount ?? lesson.conceptChecks?.length} Qs
                           </span>
                         )}
                         {lesson.videoEmbed && (
-                          <span className="inline-flex items-center gap-1 rounded bg-indigo-50 dark:bg-indigo-950/60 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300">
-                            <Video className="w-3 h-3" />
-                            Video {lesson.videoEmbed.durationLabel}
+                          <span className="inline-flex items-center gap-1 text-indigo-700 dark:text-indigo-400 font-medium">
+                            · <Video className="w-3 h-3" />
+                            {lesson.videoEmbed.durationLabel}
                           </span>
                         )}
                         {mastery && (
                           <span
-                            className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                            className={`font-semibold ${
                               mastery.accuracy >= 70
-                                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
-                                : 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'text-amber-700 dark:text-amber-400'
                             }`}
                           >
-                            Mastery {mastery.accuracy}%
+                            · Mastery {mastery.accuracy}%
                           </span>
                         )}
                         {bookmarkedIds.includes(lesson.id) && (
-                          <Bookmark className="h-3.5 w-3.5 fill-amber-500 text-amber-500" />
+                          <Bookmark className="h-3.5 w-3.5 fill-amber-500 text-amber-500 ml-1" />
                         )}
                       </div>
                       <div className="font-display font-semibold text-base text-slate-900 dark:text-white group-hover:text-emerald-700 dark:group-hover:text-emerald-400 transition-colors">

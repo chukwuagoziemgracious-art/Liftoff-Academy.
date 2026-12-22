@@ -108,44 +108,45 @@ export function OfflineManagerModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 dark:bg-slate-950/75 p-4 backdrop-blur-xs">
-      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xl">
+      <div className="surface-elevated max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-3xl p-5 sm:p-6">
         <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             <HardDrive className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
-            <h2 className="text-base font-bold text-slate-900 dark:text-white">Offline Study & Data Saver</h2>
+            <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">Offline &amp; Data</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+            aria-label="Close offline manager"
+            className="press-feedback flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         <div className="mt-4 space-y-4">
-          <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 p-3.5 text-xs text-slate-700 dark:text-slate-300">
+          <div className="rounded-2xl border border-slate-200/80 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/70 p-4 text-xs text-slate-700 dark:text-slate-300">
             <div className="flex items-center justify-between">
-              <span className="font-semibold text-slate-900 dark:text-white">Downloaded Offline Pack</span>
-              <span className="font-mono text-slate-600 dark:text-slate-400">
-                {estimate ? formatSize(estimate.usageBytes) : 'Checking...'}
+              <span className="font-semibold text-slate-900 dark:text-white">Downloaded pack</span>
+              <span className="font-mono text-slate-600 dark:text-slate-400 tabular-nums">
+                {estimate ? formatSize(estimate.usageBytes) : 'Checking…'}
               </span>
             </div>
             {estimate?.downloadedAt ? (
-              <div className="mt-2 space-y-1 text-slate-600 dark:text-slate-300">
+              <div className="mt-2 space-y-1 text-slate-600 dark:text-slate-300 tabular-nums">
                 <p>
                   <strong>{estimate.lessonCount}</strong> lessons ·{' '}
-                  <strong>{estimate.questionCount}</strong> practice & quiz questions ·{' '}
+                  <strong>{estimate.questionCount}</strong> questions ·{' '}
                   <strong>{estimate.novelChaptersCount}</strong> novel chapters
                 </p>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Subjects: {estimate.downloadedSubjectNames.join(', ') || 'Registered 4 subjects'} ·
-                  Updated {new Date(estimate.downloadedAt).toLocaleString()}
+                  {estimate.downloadedSubjectNames.join(', ') || 'Registered subjects'} · Updated{' '}
+                  {new Date(estimate.downloadedAt).toLocaleString()}
                 </p>
               </div>
             ) : (
               <p className="mt-1.5 text-slate-500 dark:text-slate-400">
-                No study pack downloaded yet. Download once on Wi-Fi or low data to study offline.
+                Download once to study lessons, novels, and CBT drills offline.
               </p>
             )}
           </div>
@@ -168,10 +169,10 @@ export function OfflineManagerModal({
               type="button"
               disabled={busy}
               onClick={handleDownloadPack}
-              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
+              className="press-feedback inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60 transition-colors"
             >
               <Download className="h-4 w-4" />
-              {estimate?.downloadedAt ? 'Refresh Offline Pack' : 'Download Study Pack'}
+              {estimate?.downloadedAt ? 'Refresh pack' : 'Download pack'}
             </button>
 
             {pendingSyncCount > 0 && (

@@ -19,7 +19,69 @@ import {
   recordQuestionOutcomesForUser,
 } from './logic.ts';
 import type { LiftOffStore } from './store.ts';
-import type { StoredTutorialSession } from './seed.ts';
+import type { DatabaseState, StoredTutorialSession } from './seed.ts';
+
+function postTutorialIntoSubjectChannel(
+  draft: DatabaseState,
+  session: StoredTutorialSession,
+  subjectId: string,
+  dateKey: string,
+  replaceExisting = false,
+): string | null {
+  const subjectChannel = draft.channels.find((c) => !c.isGeneral && c.subjectId === subjectId);
+  if (!subjectChannel) return null;
+
+  // Ensure all students offering this subject and all admins are enrolled in the class
+  const enrolledIds = new Set<string>(
+    draft.users
+      .filter(
+        (u) =>
+          u.role === 'admin' ||
+          (Array.isArray(u.selectedSubjectIds) && u.selectedSubjectIds.includes(subjectId)),
+      )
+      .map((u) => u.id),
+  );
+  subjectChannel.memberIds = Array.from(enrolledIds);
+
+  const dedupeKey = `tutorial-open:${dateKey}:${subjectId}`;
+  const firstMsg = session.messages[0];
+  const openingText = firstMsg?.content?.trim();
+  if (!openingText) return subjectChannel.id;
+
+  const isLive = session.status === 'live';
+  const formattedBody = isLive
+    ? `8:00 PM Live Class — ${session.subjectName}: ${session.topicTitle}\n\n${openingText}\n\nAsk questions right here in ${subjectChannel.name} anytime during the class!`
+    : openingText;
+
+  const existingIdx = draft.messages.findIndex((m) => m.dedupeKey === dedupeKey);
+  if (existingIdx >= 0) {
+    if (replaceExisting) {
+      draft.messages[existingIdx] = {
+        ...draft.messages[existingIdx],
+        content: formattedBody,
+        tutorialSessionId: session.id,
+        createdAt: new Date().toISOString(),
+      };
+    }
+    return subjectChannel.id;
+  }
+
+  draft.messages.push({
+    id: crypto.randomUUID(),
+    channelId: subjectChannel.id,
+    userId: isLive ? 'liftoff-tutor-ai' : 'system',
+    authorName: isLive ? 'LiftOff Tutor' : 'LiftOff System',
+    authorRole: 'admin',
+    messageType: isLive ? 'ai_tutor' : 'system',
+    content: formattedBody,
+    isPinned: false,
+    tutorialSessionId: session.id,
+    dedupeKey,
+    createdAt: new Date().toISOString(),
+  });
+
+  return subjectChannel.id;
+}
 
 let schedulerTimer: ReturnType<typeof setInterval> | null = null;
 let isTickRunning = false;
@@ -242,6 +304,13 @@ export async function runScheduledTick(store: LiftOffStore, dateOverride?: Date)
                 startedAt: new Date().toISOString(),
               };
 
+          session.channelId = postTutorialIntoSubjectChannel(
+            draft,
+            session,
+            slot.subjectId!,
+            clock.dateKey,
+            false,
+          );
           draft.tutorialSessions.unshift(session);
 
           draft.schedulerRuns.unshift({
@@ -513,6 +582,14 @@ export async function triggerTutorialNow(
           assignmentId: null,
           startedAt: new Date().toISOString(),
         };
+
+    session.channelId = postTutorialIntoSubjectChannel(
+      draft,
+      session,
+      targetSubject.id,
+      clock.dateKey,
+      true,
+    );
 
     if (existingIdx >= 0) {
       draft.tutorialSessions[existingIdx] = session;

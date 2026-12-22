@@ -89,7 +89,7 @@ export function AiMessageContent({ text, isUser = false }: AiMessageContentProps
     elements.push(
       <div
         key={`q-${elements.length}`}
-        className="my-2 border-l-4 border-emerald-600 bg-emerald-50/60 dark:bg-emerald-950/40 rounded-r-xl px-3.5 py-2.5 space-y-1.5 text-slate-800 dark:text-slate-200"
+        className="my-2 rounded-2xl border border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/55 dark:bg-emerald-950/35 px-4 py-3 space-y-1.5 text-slate-800 dark:text-slate-200"
       >
         {quoteLines.map((qLine, idx) => (
           <p key={idx} className="leading-relaxed">

@@ -262,6 +262,12 @@ export interface CommunityChannel {
   subjectId: string | null;
   isGeneral: boolean;
   memberIds?: string[];
+  activeTutorial?: {
+    id: string;
+    topicTitle: string;
+    status: 'scheduled' | 'live' | 'completed' | 'ai_unavailable';
+    dateKey: string;
+  } | null;
 }
 
 export interface CommunityMessage {
@@ -273,8 +279,11 @@ export interface CommunityMessage {
   content: string;
   isPinned: boolean;
   messageType?: 'chat' | 'system' | 'sunday_bible' | 'ai_tutor' | 'brainstorm_results';
-  attachmentType?: 'image';
+  attachmentType?: 'image' | 'audio';
   attachmentDataUrl?: string;
+  attachmentDurationSec?: number;
+  attachmentMimeType?: string;
+  tutorialSessionId?: string;
   replyToId?: string;
   replyToAuthor?: string;
   replyToExcerpt?: string;
@@ -305,6 +314,7 @@ export interface CooperativeTutorialSession {
   dayOfWeek: string;
   subjectId: string;
   subjectName: string;
+  channelId?: string | null;
   topicTitle: string;
   status: 'scheduled' | 'live' | 'completed' | 'ai_unavailable';
   statusNote: string;

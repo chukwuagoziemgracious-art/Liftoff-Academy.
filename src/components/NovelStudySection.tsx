@@ -3,6 +3,8 @@ import {
   Bookmark,
   BookOpen,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Download,
   FileText,
   Headphones,
@@ -52,8 +54,11 @@ export function NovelStudySection({
   const [statusNotice, setStatusNotice] = useState('');
   const [offlineCached, setOfflineCached] = useState(false);
   const [speaking, setSpeaking] = useState(false);
+  const [mobileChaptersOpen, setMobileChaptersOpen] = useState(false);
+  const [scrollProgressPct, setScrollProgressPct] = useState(0);
   const readerRef = useRef<HTMLDivElement | null>(null);
   const scrollSaveTimerRef = useRef<number | null>(null);
+  const restoredChapterRef = useRef<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -101,9 +106,43 @@ export function NovelStudySection({
         setNovelQuestionCount(syncCached.novelQuestionCount);
         const firstId = syncCached.progress?.lastChapterId ?? syncCached.novel.chapters[0]?.id ?? null;
         if (firstId) setActiveChapterId(firstId);
+        if (syncCached.progress) {
+          setProgress(syncCached.progress);
+          setScrollProgressPct(syncCached.progress.scrollPercent ?? 0);
+        }
         setLoading(false);
       } else {
         setLoading(true);
+        // Hydrate immediately from IndexedDB so downloaded novel chapters open offline in 0ms
+        const [cached, localProg] = await Promise.all([
+          getOfflineBundle(),
+          getLocalNovelProgress(),
+        ]);
+        if (active && cached?.prescribedNovel) {
+          setNovel(cached.prescribedNovel);
+          const effectiveProgress = localProg ?? cached.novelProgress ?? null;
+          if (effectiveProgress) {
+            setProgress(effectiveProgress);
+            setScrollProgressPct(effectiveProgress.scrollPercent ?? 0);
+          }
+          const firstId =
+            effectiveProgress?.lastChapterId ?? cached.prescribedNovel.chapters[0]?.id ?? null;
+          setActiveChapterId(firstId);
+          if (firstId && effectiveProgress) {
+            setNoteDraft(effectiveProgress.notesByChapter[firstId] ?? '');
+          }
+          setOfflineCached(true);
+          setLoading(false);
+          if (typeof navigator !== 'undefined' && !navigator.onLine) {
+            setStatusNotice('Offline mode · reading saved novel guide.');
+            return;
+          }
+        }
+      }
+
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        if (active) setLoading(false);
+        return;
       }
 
       try {
@@ -135,6 +174,7 @@ export function NovelStudySection({
           const effectiveProgress = localProg ?? cached.novelProgress ?? null;
           if (effectiveProgress) {
             setProgress(effectiveProgress);
+            setScrollProgressPct(effectiveProgress.scrollPercent ?? 0);
           }
           const firstId =
             effectiveProgress?.lastChapterId ?? cached.prescribedNovel.chapters[0]?.id ?? null;
@@ -143,7 +183,7 @@ export function NovelStudySection({
             setNoteDraft(effectiveProgress.notesByChapter[firstId] ?? '');
           }
           setOfflineCached(true);
-          setStatusNotice('Viewing downloaded offline novel guide — your bookmarks and notes stay saved locally.');
+          setStatusNotice('Offline mode · reading saved novel guide.');
         } else if (active && err instanceof ApiError) {
           setStatusNotice(err.message);
         }
@@ -165,6 +205,29 @@ export function NovelStudySection({
 
   const currentChapter =
     novel?.chapters.find((c) => c.id === activeChapterId) ?? novel?.chapters[0] ?? null;
+
+  // Restore scroll position when reopening the saved chapter
+  useEffect(() => {
+    if (!currentChapter?.id || !readerRef.current) return;
+    if (restoredChapterRef.current === currentChapter.id) return;
+    restoredChapterRef.current = currentChapter.id;
+
+    const targetPct =
+      progress.lastChapterId === currentChapter.id ? progress.scrollPercent : 0;
+    if (targetPct > 2 && targetPct < 99) {
+      requestAnimationFrame(() => {
+        const el = readerRef.current;
+        if (!el) return;
+        const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
+        if (maxScroll > 0) {
+          el.scrollTop = Math.round((targetPct / 100) * maxScroll);
+          setScrollProgressPct(targetPct);
+        }
+      });
+    } else {
+      setScrollProgressPct(0);
+    }
+  }, [currentChapter?.id, progress.lastChapterId, progress.scrollPercent]);
 
   const persistProgress = async (next: NovelReaderProgress) => {
     setProgress(next);
@@ -202,6 +265,9 @@ export function NovelStudySection({
       setSpeaking(false);
     }
     setActiveChapterId(chapterId);
+    setMobileChaptersOpen(false);
+    setScrollProgressPct(0);
+    restoredChapterRef.current = chapterId;
     setNoteDraft(progress.notesByChapter[chapterId] ?? '');
     if (readerRef.current) {
       readerRef.current.scrollTop = 0;
@@ -256,22 +322,47 @@ export function NovelStudySection({
 
   const toggleReadAloud = () => {
     if (!currentChapter || typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      setStatusNotice('Audio read-aloud is not supported in this browser.');
+      setStatusNotice('Audio read-aloud is not available on this device browser.');
       return;
     }
     if (speaking) {
-      window.speechSynthesis.cancel();
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore teardown errors
+      }
       setSpeaking(false);
       return;
     }
-    const textToRead = `${currentChapter.title}. ${currentChapter.summary ? `${currentChapter.summary}. ` : ''}${currentChapter.content}`;
-    const utter = new SpeechSynthesisUtterance(textToRead.slice(0, 6000));
-    utter.rate = 0.95;
-    utter.onend = () => setSpeaking(false);
-    utter.onerror = () => setSpeaking(false);
-    window.speechSynthesis.cancel();
-    window.speechSynthesis.speak(utter);
-    setSpeaking(true);
+    try {
+      const synth = window.speechSynthesis;
+      const textToRead = `${currentChapter.title}. ${currentChapter.summary ? `${currentChapter.summary}. ` : ''}${currentChapter.content}`;
+      const utter = new SpeechSynthesisUtterance(textToRead.slice(0, 6000));
+      const voices = typeof synth.getVoices === 'function' ? synth.getVoices() : [];
+      const preferredVoice =
+        voices.find((v) => /^en[-_]NG/i.test(v.lang)) ??
+        voices.find((v) => /^en[-_](GB|US)/i.test(v.lang)) ??
+        voices.find((v) => /^en/i.test(v.lang));
+      if (preferredVoice) {
+        utter.voice = preferredVoice;
+        utter.lang = preferredVoice.lang;
+      } else {
+        utter.lang = 'en-GB';
+      }
+      utter.rate = 0.95;
+      utter.onend = () => setSpeaking(false);
+      utter.onerror = () => {
+        setSpeaking(false);
+        setStatusNotice('Read-aloud could not start on this device. Install Google Speech Services on Android if needed.');
+      };
+      synth.cancel();
+      synth.resume?.();
+      synth.speak(utter);
+      setSpeaking(true);
+    } catch {
+      setSpeaking(false);
+      setStatusNotice('Read-aloud is unavailable in this WebView.');
+    }
   };
 
   if (loading) {
@@ -296,34 +387,36 @@ export function NovelStudySection({
   return (
     <div className="space-y-5">
       {/* Header Banner */}
-      <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900 bg-gradient-to-br from-emerald-950 via-emerald-900 to-teal-900 p-5 text-white shadow-sm">
+      <div className="rounded-3xl border border-emerald-900/70 bg-emerald-950 dark:bg-emerald-950/90 p-5 sm:p-6 text-white">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
-              {novel.examScope || `${novel.examYear} UTME`} · Compulsory Use of English Text
+            <p className="text-xs font-semibold text-emerald-300">
+              {novel.examScope || `${novel.examYear} UTME`} · Use of English Text
             </p>
-            <h1 className="mt-1 text-2xl font-extrabold tracking-tight">{novel.title}</h1>
-            <p className="text-sm text-emerald-100">by {novel.author}</p>
-            <p className="mt-2 max-w-3xl text-xs leading-relaxed text-emerald-100/90">
-              {novel.officialSummary || novel.importNotice}
-            </p>
+            <h1 className="mt-1 font-display text-2xl font-bold tracking-tight">{novel.title}</h1>
+            <p className="text-sm text-emerald-100/90">by {novel.author}</p>
+            {(novel.officialSummary || novel.importNotice) && (
+              <p className="mt-2 max-w-2xl text-xs leading-relaxed text-emerald-100/80 line-clamp-2">
+                {novel.officialSummary || novel.importNotice}
+              </p>
+            )}
           </div>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
               onClick={handleDownloadOffline}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-emerald-400/40 bg-emerald-800/70 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+              className="press-feedback inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-emerald-700/80 bg-emerald-900/80 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 transition-colors"
             >
               {offlineCached ? <CheckCircle2 className="h-4 w-4 text-emerald-300" /> : <Download className="h-4 w-4" />}
-              {offlineCached ? 'Saved Offline' : 'Save Offline'}
+              {offlineCached ? 'Saved offline' : 'Save offline'}
             </button>
             <button
               type="button"
               onClick={onLaunchNovelDrill}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-amber-400 px-4 py-2 text-xs font-extrabold text-slate-950 hover:bg-amber-300"
+              className="press-feedback inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-white px-4 py-2 text-xs font-bold text-emerald-950 hover:bg-emerald-50 transition-colors"
             >
-              <Sparkles className="h-4 w-4" />
-              Novel CBT Drill ({novelQuestionCount > 0 ? `${novelQuestionCount} Qs` : 'Practice'})
+              <Sparkles className="h-4 w-4 text-emerald-700" />
+              Novel CBT ({novelQuestionCount > 0 ? `${novelQuestionCount} Qs` : 'Practice'})
             </button>
           </div>
         </div>
@@ -378,41 +471,53 @@ export function NovelStudySection({
 
       {/* READER TAB */}
       {activeTab === 'reader' && (
-        <div className="grid gap-5 lg:grid-cols-[280px_1fr]">
-          {/* Chapter List */}
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Chapters ({novel.chapters.length})
-            </h2>
-            {novel.chapters.length === 0 ? (
-              <p className="mt-3 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                No chapters imported yet. Once the administrator pastes or uploads an authorized copy of <em>Wounds to Wings</em>, chapters, summaries, audio read-aloud, and personal notes will appear here.
-              </p>
-            ) : (
-              <div className="mt-3 space-y-1.5">
-                {novel.chapters.map((ch) => {
-                  const isActive = currentChapter?.id === ch.id;
-                  const isBookmarked = progress.bookmarkedChapterIds.includes(ch.id);
-                  return (
-                    <button
-                      key={ch.id}
-                      type="button"
-                      onClick={() => handleSelectChapter(ch.id)}
-                      className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-xs transition ${
-                        isActive
-                          ? 'bg-emerald-50 dark:bg-emerald-950/60 font-bold text-emerald-900 dark:text-emerald-300 ring-1 ring-emerald-200 dark:ring-emerald-800'
-                          : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
-                      }`}
-                    >
-                      <span className="line-clamp-2">
-                        Ch. {ch.chapterNumber}: {ch.title}
-                      </span>
-                      {isBookmarked && <Bookmark className="h-3.5 w-3.5 shrink-0 fill-amber-500 text-amber-500" />}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+        <div className="grid gap-5 lg:grid-cols-[270px_1fr]">
+          {/* Chapter List (collapsible on mobile so text starts high) */}
+          <div className="surface-card rounded-2xl p-4 h-fit">
+            <button
+              type="button"
+              onClick={() => setMobileChaptersOpen((v) => !v)}
+              className="flex w-full items-center justify-between gap-2 text-left lg:pointer-events-none"
+            >
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Chapters ({novel.chapters.length})
+                {currentChapter ? ` · Ch. ${currentChapter.chapterNumber}` : ''}
+              </span>
+              <span className="lg:hidden text-slate-500 dark:text-slate-400">
+                {mobileChaptersOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+              </span>
+            </button>
+            <div className={`${mobileChaptersOpen ? 'block' : 'hidden'} lg:block`}>
+              {novel.chapters.length === 0 ? (
+                <p className="mt-3 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                  Chapters appear once an authorized copy of <em>{novel.title}</em> is uploaded.
+                </p>
+              ) : (
+                <div className="mt-3 space-y-1 max-h-[60vh] overflow-y-auto touch-scroll pr-0.5">
+                  {novel.chapters.map((ch) => {
+                    const isActive = currentChapter?.id === ch.id;
+                    const isBookmarked = progress.bookmarkedChapterIds.includes(ch.id);
+                    return (
+                      <button
+                        key={ch.id}
+                        type="button"
+                        onClick={() => handleSelectChapter(ch.id)}
+                        className={`press-feedback flex w-full min-h-[42px] items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs transition ${
+                          isActive
+                            ? 'bg-emerald-50 dark:bg-emerald-950/60 font-bold text-emerald-900 dark:text-emerald-300'
+                            : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <span className="line-clamp-2">
+                          Ch. {ch.chapterNumber}: {ch.title}
+                        </span>
+                        {isBookmarked && <Bookmark className="h-3.5 w-3.5 shrink-0 fill-amber-500 text-amber-500" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Reading Pane */}
@@ -420,13 +525,21 @@ export function NovelStudySection({
             {currentChapter ? (
               <>
                 <div
-                  className={`rounded-2xl border p-5 transition ${
+                  className={`rounded-3xl border overflow-hidden transition ${
                     sepiaMode
                       ? 'border-amber-200 dark:border-amber-900/60 bg-[#fbf5e6] dark:bg-[#231d14] text-stone-900 dark:text-amber-50'
-                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100'
+                      : 'surface-card text-slate-900 dark:text-slate-100'
                   }`}
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/70 dark:border-slate-700/70 pb-3">
+                  {/* Chapter reading progress hairline */}
+                  <div className="h-1 w-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                    <div
+                      className="h-full bg-emerald-600 origin-left transition-transform duration-150 ease-out"
+                      style={{ transform: `scaleX(${scrollProgressPct / 100})` }}
+                    />
+                  </div>
+                  <div className="p-5 sm:p-6">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/70 dark:border-slate-700/70 pb-3.5">
                     <div>
                       <span className="font-mono text-[11px] font-semibold uppercase text-emerald-700 dark:text-emerald-400">
                         Chapter {currentChapter.chapterNumber}
@@ -499,15 +612,17 @@ export function NovelStudySection({
 
                   <div
                     ref={readerRef}
-                    className={`mt-4 max-h-[480px] space-y-4 overflow-y-auto pr-2 whitespace-pre-wrap ${fontSizeClass}`}
+                    className={`mt-5 max-h-[520px] max-w-[66ch] space-y-4 overflow-y-auto touch-scroll pr-2 whitespace-pre-wrap ${fontSizeClass}`}
                     onScroll={(e) => {
                       const el = e.currentTarget;
                       const maxScroll = el.scrollHeight - el.clientHeight;
                       if (maxScroll > 0) {
-                        const pct = Math.round((el.scrollTop / maxScroll) * 100);
-                        if (Math.abs(pct - progress.scrollPercent) >= 15) {
+                        const pct = Math.min(100, Math.round((el.scrollTop / maxScroll) * 100));
+                        setScrollProgressPct(pct);
+                        if (Math.abs(pct - progress.scrollPercent) >= 5) {
                           const updated: NovelReaderProgress = {
                             ...progress,
+                            lastChapterId: currentChapter.id,
                             scrollPercent: pct,
                             updatedAt: new Date().toISOString(),
                           };
@@ -568,10 +683,11 @@ export function NovelStudySection({
                       </button>
                     </div>
                   )}
+                  </div>
                 </div>
 
                 {/* Personal Study Notes */}
-                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+                <div className="surface-card rounded-2xl p-4 sm:p-5">
                   <div className="flex items-center justify-between">
                     <p className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
                       <StickyNote className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />

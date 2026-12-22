@@ -55,29 +55,29 @@ export function OfflineBanner({
   }
 
   return (
-    <div className="space-y-1.5">
+    <div role="status" aria-live="polite">
       {!isOnline && (
-        <div className="flex flex-wrap items-center justify-between gap-2 bg-amber-900 px-4 py-2 text-xs font-medium text-amber-50">
-          <div className="flex items-center gap-2">
-            <CloudOff className="h-4 w-4 shrink-0 text-amber-300" />
-            <span>
-              <strong>Offline Mode:</strong> Downloaded lessons, study plan, novel chapters, and offline practice drills work without data. AI Tutor, Live Tutorials, Chat, Auth, and Saturday Mock Exam require internet.
+        <div className="flex items-center justify-between gap-2 bg-amber-900 dark:bg-amber-950 border-b border-amber-800/60 px-4 py-1.5 text-[11px] sm:text-xs font-medium text-amber-50">
+          <div className="flex items-center gap-2 min-w-0">
+            <CloudOff className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+            <span className="truncate">
+              Offline · Saved lessons, novel &amp; drills available
             </span>
           </div>
           {pendingSyncCount > 0 && (
-            <span className="rounded-md bg-amber-800 px-2 py-0.5 font-mono text-[11px]">
-              {pendingSyncCount} action{pendingSyncCount === 1 ? '' : 's'} queued
+            <span className="shrink-0 font-mono text-[11px] text-amber-200 tabular-nums">
+              {pendingSyncCount} queued
             </span>
           )}
         </div>
       )}
 
       {isOnline && pendingSyncCount > 0 && (
-        <div className="flex items-center justify-between gap-2 bg-emerald-800 px-4 py-2 text-xs font-medium text-white">
-          <div className="flex items-center gap-2">
-            <Wifi className="h-4 w-4 shrink-0 text-emerald-200" />
-            <span>
-              Back online — {pendingSyncCount} offline study update{pendingSyncCount === 1 ? '' : 's'} ready to sync.
+        <div className="flex items-center justify-between gap-2 bg-emerald-800 dark:bg-emerald-950 border-b border-emerald-700/60 px-4 py-1.5 text-[11px] sm:text-xs font-medium text-white">
+          <div className="flex items-center gap-2 min-w-0">
+            <Wifi className="h-3.5 w-3.5 shrink-0 text-emerald-200" />
+            <span className="truncate tabular-nums">
+              {pendingSyncCount} offline update{pendingSyncCount === 1 ? '' : 's'} ready to sync
             </span>
           </div>
           <button
@@ -91,10 +91,10 @@ export function OfflineBanner({
                 setSyncing(false);
               }
             }}
-            className="inline-flex items-center gap-1 rounded-md bg-white px-2.5 py-1 text-xs font-semibold text-emerald-900 hover:bg-emerald-50 disabled:opacity-60"
+            className="inline-flex min-h-[28px] shrink-0 items-center gap-1 rounded-lg bg-white/95 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-900 hover:bg-white disabled:opacity-60 transition-colors"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
-            {syncing ? 'Syncing...' : 'Sync Now'}
+            <RefreshCw className={`h-3 w-3 ${syncing ? 'animate-spin' : ''}`} />
+            {syncing ? 'Syncing' : 'Sync'}
           </button>
         </div>
       )}

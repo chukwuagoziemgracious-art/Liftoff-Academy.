@@ -199,9 +199,17 @@ interface NavItemConfig {
 
 function WorkspaceLoader() {
   return (
-    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 animate-pulse space-y-4">
-      <div className="h-6 w-48 bg-slate-200 dark:bg-slate-800 rounded-lg" />
-      <div className="h-28 bg-slate-100 dark:bg-slate-800/70 rounded-xl" />
+    <div className="space-y-4 animate-view-enter" aria-label="Loading view">
+      <div className="surface-card rounded-2xl p-6 space-y-4">
+        <div className="h-5 w-44 rounded-lg bg-slate-200/80 dark:bg-slate-800 animate-pulse" />
+        <div className="h-4 w-72 max-w-full rounded-md bg-slate-100 dark:bg-slate-800/70 animate-pulse" />
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
+          <div className="h-20 rounded-xl bg-slate-100 dark:bg-slate-800/60 animate-pulse" />
+          <div className="h-20 rounded-xl bg-slate-100 dark:bg-slate-800/60 animate-pulse" />
+          <div className="h-20 rounded-xl bg-slate-100 dark:bg-slate-800/60 animate-pulse" />
+          <div className="h-20 rounded-xl bg-slate-100 dark:bg-slate-800/60 animate-pulse" />
+        </div>
+      </div>
     </div>
   );
 }
@@ -279,7 +287,7 @@ export default function App() {
     }
     if (Capacitor.isNativePlatform()) {
       void StatusBar.setStyle({ style: isDark ? Style.Light : Style.Dark }).catch(() => undefined);
-      void StatusBar.setBackgroundColor({ color: isDark ? '#0F172A' : '#FFFFFF' }).catch(() => undefined);
+      void StatusBar.setBackgroundColor({ color: isDark ? '#070C17' : '#FFFFFF' }).catch(() => undefined);
     }
   }, [theme]);
 
@@ -844,9 +852,16 @@ export default function App() {
 
   if (restoringSession) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 dark:bg-slate-950 p-6 text-slate-700 dark:text-slate-200 gap-3">
-        <BrandMark size={40} />
-        <p className="text-sm font-medium">Loading LiftOff Academy...</p>
+      <div className="min-h-screen flex flex-col items-center justify-center bg-[#f6f8fa] dark:bg-[#070c17] p-6 text-slate-700 dark:text-slate-200 gap-4">
+        <BrandMark size={48} className="shadow-sm" />
+        <div className="text-center space-y-1">
+          <div className="font-display font-bold text-base text-slate-900 dark:text-white tracking-tight">
+            LiftOff Academy
+          </div>
+          <div className="text-xs text-slate-500 dark:text-slate-400">
+            Restoring your study workspace…
+          </div>
+        </div>
       </div>
     );
   }
@@ -883,7 +898,7 @@ export default function App() {
     }
 
     return (
-      <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950">
+      <div className="min-h-screen flex flex-col bg-[#f6f8fa] dark:bg-[#070c17]">
         {notificationPromptNode}
         {updatePromptNode}
         <OfflineBanner pendingSyncCount={pendingSyncCount} onSyncNow={handleSyncNow} />
@@ -1038,16 +1053,16 @@ export default function App() {
     },
     {
       id: 'tutorials',
-      label: '8PM Class',
-      subtitle: 'Live cooperative group tutorial',
+      label: 'Class Schedule',
+      subtitle: 'Weekly 8 PM subject timetable',
       icon: MessageSquare,
       group: 'practice',
       isAcademic: true,
     },
     {
       id: 'community',
-      label: 'General Class',
-      subtitle: 'Discussions, brainstorming, Q&A & Sunday Bible',
+      label: 'Classes & Chat',
+      subtitle: 'Subject classes, live 8 PM, voice notes & Q&A',
       icon: Users,
       group: 'practice',
     },
@@ -1090,17 +1105,17 @@ export default function App() {
         ];
 
   return (
-    <div className="min-h-screen flex bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+    <div className="min-h-screen flex bg-[#f6f8fa] dark:bg-[#070c17] text-slate-900 dark:text-slate-100">
       {/* Desktop Categorized Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 sticky top-0 h-screen">
-        <div className="h-16 px-5 border-b border-slate-200 dark:border-slate-800 flex items-center gap-2.5 shrink-0">
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 bg-white dark:bg-slate-900 border-r border-slate-200/80 dark:border-slate-800/80 sticky top-0 h-screen">
+        <div className="h-16 px-5 border-b border-slate-100 dark:border-slate-800/80 flex items-center gap-3 shrink-0">
           <BrandMark size={30} />
           <div className="min-w-0">
-            <div className="font-display font-bold text-base tracking-tight text-slate-900 dark:text-slate-100 truncate">
+            <div className="font-display font-bold text-[15px] tracking-tight text-slate-900 dark:text-slate-100 truncate">
               LiftOff Academy
             </div>
             <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-              {user.role === 'admin' ? 'Administrator Portal' : '2027 UTME Workspace'}
+              {user.role === 'admin' ? 'Administrator Portal' : '2027 UTME'}
             </div>
           </div>
         </div>
@@ -1111,7 +1126,7 @@ export default function App() {
             if (items.length === 0) return null;
             return (
               <div key={group.id} className="space-y-1">
-                <div className="px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                <div className="px-3 pb-0.5 text-[11px] font-semibold text-slate-400 dark:text-slate-500">
                   {group.title}
                 </div>
                 <div className="space-y-0.5">
@@ -1123,22 +1138,23 @@ export default function App() {
                         key={item.id}
                         type="button"
                         onClick={() => navigateTo(item.id)}
-                        className={`w-full min-h-[40px] px-3 py-2 rounded-xl text-left text-sm flex items-center justify-between gap-2 transition-colors whitespace-nowrap ${
+                        className={`w-full min-h-[40px] px-3 py-2 rounded-xl text-left text-sm flex items-center justify-between gap-2 press-feedback whitespace-nowrap ${
                           isActive
                             ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-900 dark:text-emerald-300 font-semibold'
-                            : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-white font-medium'
+                            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-white font-medium'
                         }`}
                       >
                         <span className="flex items-center gap-2.5 min-w-0">
                           <Icon
-                            className={`w-4 h-4 shrink-0 ${
-                              isActive ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-400 dark:text-slate-500'
+                            className={`w-[18px] h-[18px] shrink-0 ${
+                              isActive ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400 dark:text-slate-500'
                             }`}
+                            strokeWidth={isActive ? 2.2 : 1.85}
                           />
                           <span className="truncate">{item.label}</span>
                         </span>
                         {item.id === 'notifications' && unreadNotifications > 0 && (
-                          <span className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400 tabular-nums shrink-0">
+                          <span className="font-mono text-[11px] font-bold text-emerald-700 dark:text-emerald-400 tabular-nums shrink-0">
                             {unreadNotifications}
                           </span>
                         )}
@@ -1151,19 +1167,19 @@ export default function App() {
           })}
         </nav>
 
-        <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-2 shrink-0">
-          <div className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80">
+        <div className="p-3 border-t border-slate-100 dark:border-slate-800/80 space-y-2 shrink-0">
+          <div className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/60">
             <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">{user.fullName}</div>
             <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{user.email}</div>
           </div>
           <button
             type="button"
             onClick={() => setShowOfflineModal(true)}
-            className="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center justify-between gap-2 whitespace-nowrap"
+            className="w-full min-h-[40px] px-3 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-white dark:bg-slate-800/70 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center justify-between gap-2 whitespace-nowrap press-feedback"
           >
             <span className="flex items-center gap-2">
-              <HardDrive className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
-              <span>Offline &amp; Data Saver</span>
+              <HardDrive className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+              <span>Offline &amp; Data</span>
             </span>
             {pendingSyncCount > 0 && (
               <span className="font-mono text-[11px] font-bold text-amber-600 dark:text-amber-400 tabular-nums">
@@ -1174,7 +1190,7 @@ export default function App() {
           <button
             type="button"
             onClick={handleLogout}
-            className="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center justify-center gap-2 whitespace-nowrap"
+            className="w-full min-h-[40px] px-3 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white flex items-center justify-center gap-2 whitespace-nowrap press-feedback"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span>Sign Out</span>
@@ -1183,18 +1199,18 @@ export default function App() {
       </aside>
 
       {/* Main Content Area */}
-      <div className="flex-1 min-w-0 flex flex-col pb-20 lg:pb-0">
+      <div className="flex-1 min-w-0 flex flex-col pb-[calc(4.5rem+env(safe-area-inset-bottom,0px))] lg:pb-0">
         <OfflineBanner pendingSyncCount={pendingSyncCount} onSyncNow={handleSyncNow} />
 
-        {/* Clean Top Header Bar with Chess.com-style Streak Flame & Day/Night Mode */}
-        <header className="sticky top-0 z-30 pt-safe bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
-          <div className="max-w-7xl mx-auto h-14 sm:h-16 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-3">
+        {/* Clean Top App Bar */}
+        <header className="sticky top-0 z-30 pt-safe bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/80">
+          <div className="max-w-7xl mx-auto h-14 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-3">
             <div className="flex items-center gap-2 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
                 aria-label="Open navigation menu"
-                className="lg:hidden min-h-[44px] min-w-[44px] -ml-1.5 rounded-xl flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+                className="lg:hidden min-h-[44px] min-w-[44px] -ml-2 rounded-xl flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 press-feedback"
               >
                 <Menu className="w-5 h-5" />
               </button>
@@ -1204,43 +1220,41 @@ export default function App() {
                 onClick={() => navigateTo(user.role === 'admin' ? 'admin' : 'home')}
                 className="lg:hidden flex items-center gap-2 whitespace-nowrap shrink-0"
               >
-                <BrandMark size={28} />
-                <span className="font-display font-bold text-base tracking-tight text-slate-900 dark:text-slate-100">
-                  LiftOff
+                <BrandMark size={26} />
+                <span className="font-display font-bold text-[15px] tracking-tight text-slate-900 dark:text-slate-100">
+                  {activeTab === 'home' ? 'LiftOff' : activeNavMeta.label}
                 </span>
               </button>
 
-              <div className="hidden lg:block min-w-0">
-                <div className="font-display font-bold text-base text-slate-900 dark:text-slate-100 truncate">
+              <div className="hidden lg:flex items-center gap-2 min-w-0">
+                <span className="font-display font-bold text-[15px] text-slate-900 dark:text-slate-100 truncate">
                   {activeNavMeta.label}
-                </div>
-                <div className="text-xs text-slate-500 dark:text-slate-400 truncate">{activeNavMeta.subtitle}</div>
+                </span>
               </div>
             </div>
 
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-              {/* Fire Streak (🔥 N) directly before Day/Night mode toggle */}
               {user.role === 'student' && (
                 <button
                   type="button"
                   onClick={() => navigateTo('planner')}
                   title={
                     streakInfo.active
-                      ? `${streakInfo.days}-day reading streak active! Tap to open Reading Desk.`
-                      : 'Start your reading desk timer today to light your streak flame!'
+                      ? `${streakInfo.days}-day reading streak active`
+                      : 'Start reading today to light your streak'
                   }
                   aria-label={`Study streak: ${streakInfo.days} days`}
-                  className={`min-h-[40px] px-2.5 rounded-xl border text-xs font-bold flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
+                  className={`min-h-[38px] px-2.5 rounded-xl text-xs font-bold flex items-center gap-1 whitespace-nowrap shrink-0 press-feedback ${
                     streakInfo.active
-                      ? 'border-orange-300 dark:border-orange-700/70 bg-orange-50 dark:bg-orange-950/50 text-orange-700 dark:text-orange-300 shadow-xs'
-                      : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700'
+                      ? 'bg-orange-50 dark:bg-orange-950/50 text-orange-700 dark:text-orange-300'
+                      : 'bg-slate-100/80 dark:bg-slate-800/80 text-slate-500 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-700'
                   }`}
                 >
                   <Flame
-                    className={`w-4 h-4 shrink-0 transition-transform ${
+                    className={`w-4 h-4 shrink-0 ${
                       streakInfo.active
                         ? streakInfo.studiedToday
-                          ? 'text-orange-500 fill-orange-500 drop-shadow-[0_0_6px_rgba(249,115,22,0.55)]'
+                          ? 'text-orange-500 fill-orange-500'
                           : 'text-amber-500 fill-amber-400'
                         : 'text-slate-400 dark:text-slate-500'
                     }`}
@@ -1249,24 +1263,17 @@ export default function App() {
                 </button>
               )}
 
-              {/* Day / Night Mode Toggle */}
               <button
                 type="button"
                 onClick={toggleTheme}
-                aria-label={theme === 'dark' ? 'Switch to Day mode' : 'Switch to Night mode'}
-                title={theme === 'dark' ? 'Switch to Day Mode' : 'Switch to Night Mode'}
-                className="min-h-[40px] min-w-[40px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+                aria-label={theme === 'dark' ? 'Switch to Light mode' : 'Switch to Dark mode'}
+                title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
+                className="min-h-[38px] min-w-[38px] px-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0 press-feedback"
               >
                 {theme === 'dark' ? (
-                  <>
-                    <Sun className="w-4 h-4 text-amber-400" />
-                    <span className="hidden md:inline">Day</span>
-                  </>
+                  <Sun className="w-[18px] h-[18px] text-amber-400" />
                 ) : (
-                  <>
-                    <Moon className="w-4 h-4 text-slate-700" />
-                    <span className="hidden md:inline">Night</span>
-                  </>
+                  <Moon className="w-[18px] h-[18px]" />
                 )}
               </button>
 
@@ -1274,16 +1281,16 @@ export default function App() {
                 type="button"
                 onClick={() => navigateTo('notifications')}
                 aria-label="Notifications"
-                className={`min-h-[40px] min-w-[40px] px-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 ${
+                className={`relative min-h-[38px] min-w-[38px] px-2 rounded-xl flex items-center justify-center gap-1 shrink-0 press-feedback ${
                   activeTab === 'notifications'
-                    ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
-                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                 }`}
               >
-                <Bell className="w-4 h-4" />
+                <Bell className="w-[18px] h-[18px]" />
                 {unreadNotifications > 0 && (
-                  <span className="font-mono text-[11px] font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
-                    {unreadNotifications}
+                  <span className="font-mono text-[11px] font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                    {unreadNotifications > 99 ? '99+' : unreadNotifications}
                   </span>
                 )}
               </button>
@@ -1291,9 +1298,10 @@ export default function App() {
           </div>
         </header>
 
-        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-7">
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 scroll-pb-keyboard">
           <ErrorBoundary onReset={() => navigateTo(user.role === 'admin' ? 'admin' : 'home')}>
             <Suspense fallback={<WorkspaceLoader />}>
+              <div key={activeTab} className="animate-view-enter">
               {academicLockedForSunday && isAcademicTab ? (
                 <SundayReflectionView onOpenGeneralClass={() => navigateTo('community')} />
               ) : (
@@ -1386,6 +1394,10 @@ export default function App() {
                     <TutorialsSection
                       user={user}
                       onOpenBrainstorming={() => navigateTo('community')}
+                      onOpenSubjectClass={(channelId) => {
+                        setTargetCommunityChannelId(channelId);
+                        navigateTo('community');
+                      }}
                     />
                   )}
 
@@ -1439,6 +1451,7 @@ export default function App() {
                   )}
                 </>
               )}
+              </div>
             </Suspense>
           </ErrorBoundary>
         </main>
@@ -1453,37 +1466,37 @@ export default function App() {
           aria-label="Full Navigation Menu"
         >
           <div
-            className="fixed inset-0 bg-slate-900/60"
+            className="fixed inset-0 bg-slate-950/55 backdrop-blur-[2px]"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <div className="relative z-10 w-80 max-w-[85vw] bg-white dark:bg-slate-900 h-full shadow-xl flex flex-col pt-safe pb-safe">
-            <div className="h-16 px-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
+          <div className="relative z-10 w-[304px] max-w-[85vw] bg-white dark:bg-slate-900 h-full shadow-2xl flex flex-col pt-safe pb-safe">
+            <div className="h-16 px-4 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
-                <BrandMark size={28} />
+                <BrandMark size={30} />
                 <div className="min-w-0">
                   <div className="font-display font-bold text-sm text-slate-900 dark:text-slate-100 truncate">
-                    LiftOff Academy
+                    {user.fullName}
                   </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{user.fullName}</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{user.email}</div>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
                 aria-label="Close menu"
-                className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 press-feedback"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
+            <div className="flex-1 overflow-y-auto touch-scroll px-3 py-4 space-y-5">
               {navGroups.map((group) => {
                 const items = navItems.filter((item) => item.group === group.id);
                 if (items.length === 0) return null;
                 return (
                   <div key={group.id} className="space-y-1">
-                    <div className="px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                    <div className="px-3 pb-0.5 text-[11px] font-semibold text-slate-400 dark:text-slate-500">
                       {group.title}
                     </div>
                     <div className="space-y-0.5">
@@ -1495,27 +1508,23 @@ export default function App() {
                             key={item.id}
                             type="button"
                             onClick={() => navigateTo(item.id)}
-                            className={`w-full min-h-[46px] px-3 py-2 rounded-xl text-left flex items-center justify-between gap-2 transition-colors ${
+                            className={`w-full min-h-[46px] px-3 py-2 rounded-xl text-left flex items-center justify-between gap-2 press-feedback ${
                               isActive
-                                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-950 dark:text-emerald-300 font-semibold'
-                                : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 font-medium'
+                                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-900 dark:text-emerald-300 font-semibold'
+                                : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-slate-800 font-medium'
                             }`}
                           >
                             <span className="flex items-center gap-3 min-w-0">
                               <Icon
-                                className={`w-4 h-4 shrink-0 ${
-                                  isActive ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-400 dark:text-slate-500'
+                                className={`w-[18px] h-[18px] shrink-0 ${
+                                  isActive ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400 dark:text-slate-500'
                                 }`}
+                                strokeWidth={isActive ? 2.2 : 1.85}
                               />
-                              <span className="min-w-0">
-                                <span className="block text-sm truncate">{item.label}</span>
-                                <span className="block text-[11px] text-slate-500 dark:text-slate-400 font-normal truncate">
-                                  {item.subtitle}
-                                </span>
-                              </span>
+                              <span className="text-sm truncate">{item.label}</span>
                             </span>
                             {item.id === 'notifications' && unreadNotifications > 0 && (
-                              <span className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400 tabular-nums shrink-0">
+                              <span className="font-mono text-xs font-bold text-emerald-600 dark:text-emerald-400 tabular-nums shrink-0">
                                 {unreadNotifications}
                               </span>
                             )}
@@ -1528,18 +1537,18 @@ export default function App() {
               })}
             </div>
 
-            <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-2 shrink-0">
+            <div className="p-3 border-t border-slate-100 dark:border-slate-800/80 space-y-2 shrink-0">
               <button
                 type="button"
                 onClick={() => {
                   setMobileMenuOpen(false);
                   setShowOfflineModal(true);
                 }}
-                className="w-full min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center justify-between gap-2"
+                className="w-full min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center justify-between gap-2 press-feedback"
               >
                 <span className="flex items-center gap-2">
-                  <HardDrive className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
-                  <span>Offline &amp; Data Saver</span>
+                  <HardDrive className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  <span>Offline &amp; Data</span>
                 </span>
                 {pendingSyncCount > 0 && (
                   <span className="font-mono text-[11px] font-bold text-amber-600 dark:text-amber-400 tabular-nums">
@@ -1550,7 +1559,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleLogout}
-                className="w-full min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center justify-center gap-2"
+                className="w-full min-h-[44px] px-4 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300 flex items-center justify-center gap-2 press-feedback"
               >
                 <LogOut className="w-4 h-4" />
                 <span>Sign Out</span>
@@ -1568,12 +1577,12 @@ export default function App() {
         onRefreshSyncCount={refreshSyncCount}
       />
 
-      {/* Mobile Fixed Bottom Thumb Navigation Bar (5 compact thumb anchors) */}
+      {/* Mobile Fixed Bottom Thumb Navigation Bar */}
       <nav
         aria-label="Mobile Navigation"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 pb-safe"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/92 dark:bg-slate-900/92 backdrop-blur-md border-t border-slate-200/80 dark:border-slate-800/80 pb-safe"
       >
-        <div className="grid grid-cols-5 h-16 items-center">
+        <div className="grid grid-cols-5 h-16 items-center px-1">
           {mobilePrimaryItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
@@ -1582,12 +1591,18 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => navigateTo(item.id)}
-                className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors ${
-                  isActive ? 'text-emerald-700 dark:text-emerald-400 font-semibold' : 'text-slate-500 dark:text-slate-400'
+                className={`relative min-h-[48px] flex flex-col items-center justify-center gap-1 rounded-xl press-feedback ${
+                  isActive ? 'text-emerald-700 dark:text-emerald-400 font-semibold' : 'text-slate-500 dark:text-slate-400 font-medium'
                 }`}
               >
-                <Icon className="w-5 h-5" strokeWidth={isActive ? 2.4 : 1.9} />
-                <span className="text-[11px] tracking-tight truncate max-w-full px-1">
+                <span
+                  className={`flex items-center justify-center w-12 h-7 rounded-full transition-colors ${
+                    isActive ? 'bg-emerald-50 dark:bg-emerald-950/70' : 'bg-transparent'
+                  }`}
+                >
+                  <Icon className="w-5 h-5" strokeWidth={isActive ? 2.3 : 1.85} />
+                </span>
+                <span className="text-[11px] leading-none tracking-tight truncate max-w-full px-0.5">
                   {item.label}
                 </span>
               </button>
@@ -1596,14 +1611,22 @@ export default function App() {
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
-            className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors ${
+            className={`relative min-h-[48px] flex flex-col items-center justify-center gap-1 rounded-xl press-feedback ${
               mobileMenuOpen || !mobilePrimaryItems.some((m) => m.id === activeTab)
                 ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
-                : 'text-slate-500 dark:text-slate-400'
+                : 'text-slate-500 dark:text-slate-400 font-medium'
             }`}
           >
-            <LayoutGrid className="w-5 h-5" strokeWidth={mobileMenuOpen ? 2.4 : 1.9} />
-            <span className="text-[11px] tracking-tight">Menu</span>
+            <span
+              className={`flex items-center justify-center w-12 h-7 rounded-full transition-colors ${
+                mobileMenuOpen || !mobilePrimaryItems.some((m) => m.id === activeTab)
+                  ? 'bg-emerald-50 dark:bg-emerald-950/70'
+                  : 'bg-transparent'
+              }`}
+            >
+              <LayoutGrid className="w-5 h-5" strokeWidth={mobileMenuOpen ? 2.3 : 1.85} />
+            </span>
+            <span className="text-[11px] leading-none tracking-tight">More</span>
           </button>
         </div>
       </nav>

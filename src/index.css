@@ -5,6 +5,38 @@
   --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   --font-sans: "Manrope", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-brand-50: #ecfdf5;
+  --color-brand-100: #d1fae5;
+  --color-brand-500: #10b981;
+  --color-brand-600: #059669;
+  --color-brand-700: #047857;
+  --color-brand-800: #065f46;
+  --color-brand-900: #064e3b;
+}
+
+:root {
+  --surface-canvas: #f6f8fa;
+  --surface-card: #ffffff;
+  --surface-subtle: #f1f5f9;
+  --surface-border: #e2e8f0;
+  --ink-primary: #0f172a;
+  --ink-secondary: #475569;
+  --ink-muted: #64748b;
+  --shadow-card: 0 1px 2px 0 rgba(15, 23, 42, 0.04), 0 4px 12px -4px rgba(15, 23, 42, 0.05);
+  --shadow-elevated: 0 8px 28px -8px rgba(15, 23, 42, 0.12), 0 2px 6px -1px rgba(15, 23, 42, 0.04);
+  --ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+html.dark {
+  --surface-canvas: #070c17;
+  --surface-card: #0f172a;
+  --surface-subtle: #162036;
+  --surface-border: #1e293b;
+  --ink-primary: #f1f5f9;
+  --ink-secondary: #cbd5e1;
+  --ink-muted: #94a3b8;
+  --shadow-card: 0 1px 2px 0 rgba(0, 0, 0, 0.25);
+  --shadow-elevated: 0 12px 32px -8px rgba(0, 0, 0, 0.5);
 }
 
 @layer base {
@@ -12,29 +44,75 @@
     font-family: var(--font-sans);
     scroll-behavior: smooth;
     -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
     color-scheme: light;
+    background-color: var(--surface-canvas);
   }
 
   html.dark {
     color-scheme: dark;
+    background-color: var(--surface-canvas);
   }
 
   body {
-    line-height: 1.6;
-    background-color: #f8fafc;
-    color: #0f172a;
-    transition: background-color 0.2s ease, color 0.2s ease;
-  }
-
-  html.dark body {
-    background-color: #020617;
-    color: #f1f5f9;
+    line-height: 1.55;
+    background-color: var(--surface-canvas);
+    color: var(--ink-primary);
+    overflow-x: hidden;
+    transition: background-color 180ms var(--ease-spring), color 180ms var(--ease-spring);
   }
 
   h1, h2, h3, h4, .font-display {
     font-family: var(--font-display);
-    letter-spacing: -0.02em;
+    letter-spacing: -0.022em;
   }
+
+  button, a, input, select, textarea {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid #059669;
+    outline-offset: 2px;
+  }
+
+  /* Avoid jarring auto-zoom on Android WebView / mobile inputs */
+  @media (max-width: 640px) {
+    input[type="text"],
+    input[type="email"],
+    input[type="password"],
+    input[type="tel"],
+    input[type="search"],
+    input[type="time"],
+    select,
+    textarea {
+      font-size: 16px;
+    }
+  }
+}
+
+.surface-card {
+  background-color: var(--surface-card);
+  border: 1px solid var(--surface-border);
+  box-shadow: var(--shadow-card);
+}
+
+.surface-elevated {
+  background-color: var(--surface-card);
+  border: 1px solid var(--surface-border);
+  box-shadow: var(--shadow-elevated);
+}
+
+.press-feedback {
+  transition: transform 140ms var(--ease-spring), background-color 140ms var(--ease-spring), border-color 140ms var(--ease-spring), opacity 140ms var(--ease-spring);
+}
+
+.press-feedback:active {
+  transform: scale(0.985);
 }
 
 .tabular-nums {
@@ -49,13 +127,53 @@
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
 
-/* Custom subtle scrollbars for sticky-notes horizontal rail */
+.scroll-pb-keyboard {
+  scroll-padding-bottom: 6rem;
+}
+
+/* Smooth subtle compositor-only fade-in for route/tab changes */
+@keyframes viewEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.animate-view-enter {
+  animation: viewEnter 180ms var(--ease-spring) both;
+}
+
+@keyframes voiceWave {
+  0%, 100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.animate-voice-wave {
+  transform-origin: center;
+  animation: voiceWave 900ms ease-in-out infinite;
+}
+
+/* Subtle horizontal scrollbars */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/* Smooth Android native momentum scrolling */
+.touch-scroll {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
 }
 
 @media (prefers-reduced-motion: reduce) {

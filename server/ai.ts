@@ -302,6 +302,8 @@ export async function generateGeneralClassAiReply(params: {
   imageDataUrl?: string;
   recentMessages: Array<{ authorName: string; content: string }>;
   todaySubjectName?: string;
+  channelName?: string;
+  tutorialTopicTitle?: string;
 }): Promise<{ ok: true; text: string } | { ok: false; status: AiServiceStatus }> {
   const availability = getAiAvailability(params.aiTutorEnabled);
   if (!availability.available) return { ok: false, status: availability };
@@ -319,16 +321,19 @@ export async function generateGeneralClassAiReply(params: {
   }
 
   try {
+    const classLabel = params.channelName || 'General Class';
     const thread = params.recentMessages
       .slice(-8)
       .map((m) => `${m.authorName}: ${m.content}`)
       .join('\n');
 
     const promptText = [
-      params.todaySubjectName ? `Today's Scheduled UTME Subject Focus: ${params.todaySubjectName}.` : '',
-      thread ? `Recent General Class messages:\n${thread}` : '',
-      `${params.studentName} asked in General Class:\n"${params.studentMessage || '(Sent an image question for explanation)'}"`,
-      `Give a helpful, clear, encouraging UTME-standard explanation directly addressing ${params.studentName} in General Class. Keep it focused and easy to read on mobile.`,
+      `Class Group: ${classLabel}.`,
+      params.todaySubjectName ? `Subject Focus: ${params.todaySubjectName}.` : '',
+      params.tutorialTopicTitle ? `Live 8:00 PM Tutorial Topic: ${params.tutorialTopicTitle}.` : '',
+      thread ? `Recent ${classLabel} messages:\n${thread}` : '',
+      `${params.studentName} asked in ${classLabel}:\n"${params.studentMessage || '(Sent an image question for explanation)'}"`,
+      `Give a helpful, clear, encouraging UTME-standard explanation directly addressing ${params.studentName} in ${classLabel}. Keep it focused and easy to read on mobile.`,
     ]
       .filter(Boolean)
       .join('\n\n');
@@ -353,8 +358,7 @@ export async function generateGeneralClassAiReply(params: {
       model,
       contents,
       config: {
-        systemInstruction:
-          'You are @liftoff tutor, the official AI Study Tutor inside LiftOff Academy General Class. Answer tagged questions or general AI questions clearly with step-by-step reasoning and Unicode textbook math notation (x², √3, 30°, ×, ÷, ⇒) without LaTeX $ delimiters.',
+        systemInstruction: `You are @liftoff tutor, the official AI Study Tutor inside LiftOff Academy (${classLabel}). Answer tagged questions or live 8 PM tutorial questions clearly with step-by-step reasoning and Unicode textbook math notation (x², √3, 30°, ×, ÷, ⇒) without LaTeX $ delimiters.`,
       },
     }));
 

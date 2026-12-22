@@ -309,13 +309,19 @@ export function StudentDashboard({
 
   if (loading) {
     return (
-      <div className="space-y-6 animate-pulse">
-        <div className="h-32 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl" />
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="h-24 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl" />
-          <div className="h-24 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl" />
-          <div className="h-24 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl" />
-          <div className="h-24 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl" />
+      <div className="space-y-5 animate-pulse">
+        <div className="h-36 surface-card rounded-3xl" />
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
+          <div className="h-24 surface-card rounded-2xl" />
+          <div className="h-24 surface-card rounded-2xl" />
+          <div className="h-24 surface-card rounded-2xl" />
+          <div className="h-24 surface-card rounded-2xl" />
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="h-32 surface-card rounded-2xl" />
+          <div className="h-32 surface-card rounded-2xl" />
+          <div className="h-32 surface-card rounded-2xl" />
+          <div className="h-32 surface-card rounded-2xl" />
         </div>
       </div>
     );
@@ -378,127 +384,124 @@ export function StudentDashboard({
         </div>
       )}
 
-      {/* Welcome & Prominent JAMB Countdown Banner */}
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-7 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-        <div className="lg:col-span-7 space-y-2.5">
-          <div className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
-            Personal JAMB Workspace · LiftOff Academy
+      {/* Welcome & JAMB Countdown */}
+      <section className="surface-card rounded-3xl p-5 sm:p-7 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+        <div className="lg:col-span-7 space-y-3">
+          <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+            LiftOff Academy · UTME Workspace
           </div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+          <h1 className="font-display text-2xl sm:text-[32px] font-bold tracking-tight text-slate-900 dark:text-slate-100 leading-tight">
             Welcome back, {user.fullName.split(' ')[0]}
           </h1>
-          <p className="text-sm sm:text-base text-slate-600 dark:text-slate-400">
-            Track your 4-subject UTME progress, daily study hours, recent CBT and mock scores, and
-            live study notifications in one workspace.
+          <p className="text-sm text-slate-600 dark:text-slate-400 max-w-md">
+            Your 4-subject progress, daily reading target, and exam readiness.
           </p>
-          <div className="flex flex-wrap items-center gap-2 pt-1">
+          <div className="flex flex-wrap items-center gap-2 pt-1.5">
             <button
               type="button"
               onClick={() => onNavigateTab('planner')}
-              className="min-h-[42px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0"
+              className="press-feedback min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors"
             >
-              Start Reading Timer
+              Reading Timer
             </button>
             <button
               type="button"
               onClick={() => onNavigateTab('quizzes')}
-              className="min-h-[42px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0"
+              className="press-feedback min-h-[44px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors"
             >
-              Take CBT Drill
+              CBT Drill
             </button>
             <button
               type="button"
               onClick={() => onNavigateTab('revision')}
-              className="min-h-[42px] px-4 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-900 dark:text-emerald-200 text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0"
+              className="press-feedback min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors"
             >
               Sticky Notes
             </button>
             <button
               type="button"
               onClick={() => onNavigateTab('tutor')}
-              className="min-h-[42px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0"
+              className="press-feedback min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors"
             >
-              Ask AI Tutor
+              AI Tutor
             </button>
           </div>
         </div>
 
-        <div className="lg:col-span-5 bg-slate-900 dark:bg-slate-950 dark:border dark:border-slate-800 text-white rounded-2xl p-5 space-y-3">
+        <div className="lg:col-span-5 bg-slate-900 dark:bg-slate-950 border border-slate-800/80 text-white rounded-2xl p-5 space-y-3.5">
           <div className="flex items-center justify-between gap-2 text-xs text-emerald-300">
             <span className="flex items-center gap-1.5 font-semibold">
               <CalendarClock className="w-4 h-4 shrink-0" />
               <span>{data.jambExamLabel}</span>
             </span>
             {data.jambExamDate && (
-              <span className="font-mono text-slate-300 tabular-nums">Target: {data.jambExamDate}</span>
+              <span className="font-mono text-slate-300 tabular-nums">{data.jambExamDate}</span>
             )}
           </div>
 
           {data.studyPlan && data.studyPlan.daysUntilExam !== null ? (
-            <div className="grid grid-cols-3 gap-3 pt-1">
+            <div className="grid grid-cols-3 gap-3 pt-0.5">
               <div>
                 <div className="font-display text-2xl sm:text-3xl font-bold tabular-nums">
                   {data.studyPlan.daysUntilExam}
                 </div>
-                <div className="text-[11px] text-slate-300">Days to Target</div>
+                <div className="text-[11px] text-slate-400">Days left</div>
               </div>
               <div>
                 <div className="font-display text-2xl sm:text-3xl font-bold tabular-nums text-emerald-300">
                   {data.studyPlan.remainingStudyDays}
                 </div>
-                <div className="text-[11px] text-slate-300">Study Days Left</div>
+                <div className="text-[11px] text-slate-400">Study days</div>
               </div>
               <div>
                 <div className="font-display text-2xl sm:text-3xl font-bold tabular-nums">
-                  {data.studyPlan.dailyTopicTarget}/day
+                  {data.studyPlan.dailyTopicTarget}/d
                 </div>
-                <div className="text-[11px] text-slate-300">Syllabus Pace</div>
+                <div className="text-[11px] text-slate-400">Target pace</div>
               </div>
             </div>
           ) : (
             <div className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              Official JAMB examination date has not been set by your administrator yet. A 60-day
-              preparation pace is active in your study planner.
+              Exam date pending. A 60-day study pace is active in your planner.
             </div>
           )}
 
           {data.jambExamWindowStart && data.jambExamWindowEnd && (
-            <div className="pt-2 border-t border-slate-800 text-[11px] text-slate-300 leading-relaxed">
-              UTME Window: <span className="font-mono text-white">{data.jambExamWindowStart}</span> to{' '}
-              <span className="font-mono text-white">{data.jambExamWindowEnd}</span> (Africa/Lagos)
+            <div className="pt-2.5 border-t border-slate-800/90 text-[11px] text-slate-400 tabular-nums">
+              Window: <span className="font-mono text-slate-200">{data.jambExamWindowStart}</span> –{' '}
+              <span className="font-mono text-slate-200">{data.jambExamWindowEnd}</span>
             </div>
           )}
         </div>
       </section>
 
-      {/* Top 4 Personalised KPI Summary Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-1">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Overall Progress</div>
+      {/* Top 4 KPI Summary Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="surface-card rounded-2xl p-4 sm:p-5 space-y-1">
+          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Overall progress</div>
           <div className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100 tabular-nums">
             {progressPct}%
           </div>
           <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-            {data.completedLessons}/{data.totalLessons} lessons ·{' '}
+            {data.completedLessons}/{data.totalLessons} lessons
             {data.studyPlan
-              ? `${data.studyPlan.completedReferenceTopicsCount}/${data.studyPlan.referenceTopicsCount} topics`
-              : 'Syllabus active'}
+              ? ` · ${data.studyPlan.completedReferenceTopicsCount}/${data.studyPlan.referenceTopicsCount} topics`
+              : ''}
           </div>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-1">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Study Time Logged</div>
+        <div className="surface-card rounded-2xl p-4 sm:p-5 space-y-1">
+          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Study time</div>
           <div className="font-display text-2xl font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
             {data.readingStats ? `${data.readingStats.totalHours}h` : '0h'}
           </div>
           <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-            {readingMinutesToday}/{dailyTargetMinutes}m today ·{' '}
-            {data.readingStats?.streakDays ?? 0}d streak
+            {readingMinutesToday}/{dailyTargetMinutes}m today · {data.readingStats?.streakDays ?? 0}d streak
           </div>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-1">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Test Scores</div>
+        <div className="surface-card rounded-2xl p-4 sm:p-5 space-y-1">
+          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Average score</div>
           <div className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100 tabular-nums">
             {data.averageQuizScore !== null ? `${data.averageQuizScore}%` : '—'}
           </div>
@@ -511,58 +514,58 @@ export function StudentDashboard({
         <button
           type="button"
           onClick={() => onNavigateTab('notifications')}
-          className="text-left bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 rounded-2xl p-4 sm:p-5 space-y-1 transition-colors"
+          className="press-feedback text-left surface-card hover:border-slate-300 dark:hover:border-slate-700 rounded-2xl p-4 sm:p-5 space-y-1 transition-colors"
         >
           <div className="flex items-center justify-between gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
-            <span>Notifications</span>
+            <span>Alerts</span>
             <Bell className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
           </div>
           <div className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100 tabular-nums">
             {unreadCount} unread
           </div>
           <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-            {recentNotifications.length} recent alert{recentNotifications.length === 1 ? '' : 's'}
+            {recentNotifications.length} recent
           </div>
         </button>
       </div>
 
       {/* Selected 4 Registered JAMB Subjects */}
-      <section className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+      <section className="space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100">
-              Your Selected 4 JAMB Subjects
+            <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+              Your 4 subjects
             </h2>
-            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
-              <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5 mt-0.5">
+              <Lock className="w-3 h-3 shrink-0" />
               <span>
-                Locked to your preparation plan & weekly mock exam
-                {user.pendingSubjectChangeRequest ? ' · Correction request pending admin approval' : ''}
+                Locked to your mock plan
+                {user.pendingSubjectChangeRequest ? ' · Change request pending' : ''}
               </span>
             </p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-4">
             <button
               type="button"
               onClick={() => {
                 setRequestedIds(user.selectedSubjectIds);
                 setShowChangeModal(true);
               }}
-              className="text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 underline"
+              className="text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition-colors"
             >
-              Request Subject Correction
+              Request change
             </button>
             <button
               type="button"
               onClick={() => onNavigateTab('lessons')}
-              className="text-sm font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 whitespace-nowrap shrink-0"
+              className="text-xs sm:text-sm font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 whitespace-nowrap shrink-0"
             >
-              All Lessons
+              All lessons →
             </button>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
           {data.subjects.map((subj) => {
             const total = subj.lessonCount ?? 0;
             const done = subj.completedCount ?? 0;
@@ -573,19 +576,19 @@ export function StudentDashboard({
                 key={subj.id}
                 type="button"
                 onClick={() => onOpenSubject(subj.id)}
-                className="text-left bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 rounded-2xl p-5 transition-colors flex flex-col justify-between gap-4 group"
+                className="press-feedback text-left surface-card hover:border-emerald-300 dark:hover:border-emerald-800/80 rounded-2xl p-5 transition-colors flex flex-col justify-between gap-4 group"
               >
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100 group-hover:text-emerald-700 dark:group-hover:text-emerald-400 transition-colors">
                       {subj.name}
                     </h3>
-                    <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors shrink-0" />
+                    <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 group-hover:translate-x-0.5 transition-all shrink-0" />
                   </div>
-                  <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2">{subj.description}</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2">{subj.description}</p>
                 </div>
 
-                <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <div className="space-y-2 pt-2.5 border-t border-slate-100 dark:border-slate-800">
                   <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                     <span>
                       {done}/{total} lessons
@@ -594,16 +597,16 @@ export function StudentDashboard({
                   </div>
                   <div className="h-1.5 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
                     <div
-                      className="h-full bg-emerald-600 rounded-full transition-all"
+                      className="h-full bg-emerald-600 rounded-full transition-all duration-300"
                       style={{ width: `${pct}%` }}
                     />
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-                    Drill accuracy:{' '}
+                    Accuracy:{' '}
                     <span className="font-semibold text-slate-700 dark:text-slate-300">
                       {mastery?.accuracy !== null && mastery?.accuracy !== undefined
                         ? `${mastery.accuracy}%`
-                        : 'Not tested'}
+                        : '—'}
                     </span>
                   </div>
                 </div>
@@ -616,12 +619,12 @@ export function StudentDashboard({
       {/* Study Time Accountability + Today's Timetable */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {data.readingStats && (
-          <section className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3.5">
+          <section className="lg:col-span-7 surface-card rounded-3xl p-5 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Timer className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
                 <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
-                  Study Time & Daily Reading Target
+                  Daily reading target
                 </h2>
               </div>
               <button
@@ -629,7 +632,7 @@ export function StudentDashboard({
                 onClick={() => onNavigateTab('planner')}
                 className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 whitespace-nowrap"
               >
-                Open Reading Timer →
+                Open timer →
               </button>
             </div>
 
@@ -637,19 +640,19 @@ export function StudentDashboard({
               <div>
                 <div className="text-xs text-slate-500 dark:text-slate-400">Today</div>
                 <div className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
-                  {readingMinutesToday} / {dailyTargetMinutes}m
+                  {readingMinutesToday}/{dailyTargetMinutes}m
                 </div>
               </div>
               <div>
-                <div className="text-xs text-slate-500 dark:text-slate-400">Total Hours</div>
+                <div className="text-xs text-slate-500 dark:text-slate-400">Total</div>
                 <div className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
                   {data.readingStats.totalHours}h
                 </div>
               </div>
               <div>
-                <div className="text-xs text-slate-500 dark:text-slate-400">Study Streak</div>
+                <div className="text-xs text-slate-500 dark:text-slate-400">Streak</div>
                 <div className="font-display text-lg font-bold text-emerald-700 dark:text-emerald-400">
-                  {data.readingStats.streakDays} days
+                  {data.readingStats.streakDays}d
                 </div>
               </div>
               <div>
@@ -662,20 +665,20 @@ export function StudentDashboard({
 
             <div className="h-2 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
               <div
-                className="h-full bg-emerald-600 rounded-full transition-all"
+                className="h-full bg-emerald-600 rounded-full transition-all duration-300"
                 style={{ width: `${readingGoalPct}%` }}
               />
             </div>
 
-            <p className="text-xs text-slate-600 dark:text-slate-400">{data.readingStats.encouragement}</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">{data.readingStats.encouragement}</p>
           </section>
         )}
 
-        <section className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 flex flex-col justify-between gap-3">
+        <section className="lg:col-span-5 surface-card rounded-3xl p-5 sm:p-6 flex flex-col justify-between gap-4">
           <div className="space-y-1.5">
             <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
               <Clock className="w-4 h-4" />
-              <span>Today’s Schedule · {data.todayTimetable.dayName}</span>
+              <span>Today · {data.todayTimetable.dayName}</span>
             </div>
             <div className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
               {data.todayTimetable.subjectName} · {data.todayTimetable.timeLabel}
@@ -686,14 +689,14 @@ export function StudentDashboard({
             <button
               type="button"
               onClick={() => onNavigateTab('tutorials')}
-              className="min-h-[42px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap shrink-0"
+              className="press-feedback min-h-[44px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
             >
-              Open 8 PM Class
+              8 PM Class
             </button>
             <button
               type="button"
               onClick={() => onNavigateTab('mock')}
-              className="min-h-[42px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs font-semibold whitespace-nowrap shrink-0"
+              className="press-feedback min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
             >
               Saturday Mock
             </button>
@@ -702,43 +705,36 @@ export function StudentDashboard({
       </div>
 
       {/* Test Scores + Notifications Row */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Recent Test Scores (CBT + Mock Exams) */}
-        <section className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
+        <section className="lg:col-span-7 surface-card rounded-3xl p-5 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Award className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-              <div>
-                <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
-                  Recent Test Scores
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  CBT practice drills and weekly Saturday UTME mock results
-                </p>
-              </div>
+              <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
+                Recent scores
+              </h2>
             </div>
             <button
               type="button"
               onClick={() => onNavigateTab('quizzes')}
               className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 whitespace-nowrap"
             >
-              Open CBT Center →
+              CBT Center →
             </button>
           </div>
 
           {recentQuizzes.length === 0 && recentMocks.length === 0 ? (
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/60 p-4 space-y-2">
-              <p className="text-sm font-medium text-slate-800 dark:text-slate-200">No CBT or Mock test scores yet.</p>
-              <p className="text-xs text-slate-600 dark:text-slate-400">
-                Complete your first timed CBT practice drill or Saturday mock exam to record your
-                baseline score and unlock topic mastery tracking.
+            <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400">
+                Take your first timed CBT drill or mock exam to track your scores.
               </p>
               <button
                 type="button"
                 onClick={() => onNavigateTab('quizzes')}
-                className="min-h-[38px] px-3.5 rounded-lg bg-slate-900 dark:bg-emerald-600 text-white text-xs font-semibold"
+                className="press-feedback min-h-[42px] px-4 rounded-xl bg-slate-900 dark:bg-emerald-600 text-white text-xs font-semibold whitespace-nowrap shrink-0"
               >
-                Start First CBT Drill
+                Start CBT drill
               </button>
             </div>
           ) : (
@@ -811,7 +807,7 @@ export function StudentDashboard({
         </section>
 
         {/* Inline Personalised Notifications Panel */}
-        <section className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
+        <section className="lg:col-span-5 surface-card rounded-3xl p-5 sm:p-6 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Bell className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
@@ -824,14 +820,13 @@ export function StudentDashboard({
               onClick={() => onNavigateTab('notifications')}
               className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 whitespace-nowrap"
             >
-              Manage All →
+              View all →
             </button>
           </div>
 
           {recentNotifications.length === 0 ? (
             <p className="text-sm text-slate-500 dark:text-slate-400">
-              No notifications yet. Reading reminders, tutorial alerts, and mock announcements will
-              appear here.
+              No notifications yet.
             </p>
           ) : (
             <div className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -855,10 +850,10 @@ export function StudentDashboard({
                         type="button"
                         onClick={() => handleMarkNotificationRead(n.id)}
                         aria-label="Mark notification read"
-                        className="min-h-[34px] min-w-[34px] rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center justify-center text-slate-600 dark:text-slate-300 shrink-0"
+                        className="press-feedback min-h-[40px] min-w-[40px] rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center justify-center text-slate-600 dark:text-slate-300 shrink-0"
                         title="Mark read"
                       >
-                        <Check className="w-3.5 h-3.5" />
+                        <Check className="w-4 h-4" />
                       </button>
                     )}
                   </div>
@@ -871,7 +866,7 @@ export function StudentDashboard({
 
       {/* Performance & Mastery Analytics */}
       {analytics && (
-        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-5">
+        <section className="surface-card rounded-3xl p-5 sm:p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <TrendingUp className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
@@ -1108,14 +1103,14 @@ export function StudentDashboard({
       )}
 
       {/* Learning Activities: Today's Plan + Recent Activities + Lessons & Community */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-7 space-y-6">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <div className="lg:col-span-7 space-y-5">
           {/* Today's Study Planner Topics */}
-          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
+          <section className="surface-card rounded-3xl p-5 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-baseline gap-2.5">
                 <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
-                  Today’s Learning Tasks
+                  Today’s tasks
                 </h2>
                 {todayTopics.length > 0 && (
                   <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
@@ -1188,12 +1183,12 @@ export function StudentDashboard({
           </section>
 
           {/* Recent Learning Activities Timeline */}
-          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
+          <section className="surface-card rounded-3xl p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Activity className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
                 <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
-                  Recent Learning Activities
+                  Recent activity
                 </h2>
               </div>
               <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
@@ -1203,8 +1198,7 @@ export function StudentDashboard({
 
             {learningActivities.length === 0 ? (
               <p className="text-sm text-slate-500 dark:text-slate-400">
-                Your reading timer logs, completed lessons, CBT drills, and AI tutor sessions will
-                appear here as you study.
+                Completed lessons, drills, and study logs will appear here.
               </p>
             ) : (
               <div className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -1224,11 +1218,11 @@ export function StudentDashboard({
           </section>
 
           {/* Recent Lessons */}
-          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
+          <section className="surface-card rounded-3xl p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <BookOpen className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-                <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">Recommended Lessons</h2>
+                <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">Recommended lessons</h2>
               </div>
               <button
                 type="button"
@@ -1270,8 +1264,8 @@ export function StudentDashboard({
         </div>
 
         {/* CBT Spotlight, Novel Spotlight & Community Updates */}
-        <div className="lg:col-span-5 space-y-6">
-          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+        <div className="lg:col-span-5 space-y-5">
+          <section className="surface-card rounded-3xl overflow-hidden">
             <div className="h-36 w-full bg-slate-100 dark:bg-slate-800 relative">
               <img
                 src="/src/assets/images/liftoff_cbt_banner_1796839625534.jpg"
@@ -1281,64 +1275,62 @@ export function StudentDashboard({
               />
             </div>
             <div className="p-5 space-y-3">
-              <div className="flex items-center gap-2 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+              <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                 <ClipboardCheck className="w-4 h-4" />
-                <span>Timed Exam Simulation</span>
+                <span>Exam simulation</span>
               </div>
               <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
-                Adaptive Drills & CBT Practice
+                Adaptive drills & CBT
               </h2>
               <p className="text-sm text-slate-600 dark:text-slate-400">
-                Drill weak syllabus topics, retest your Mistake Notebook, or review spaced
-                repetition cards.
+                Drill weak topics, revisit mistakes, or review due cards.
               </p>
               <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   onClick={() => onNavigateTab('quizzes')}
-                  className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold transition-colors"
+                  className="press-feedback min-h-[44px] px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold transition-colors"
                 >
                   Adaptive CBT
                 </button>
                 <button
                   type="button"
                   onClick={() => onNavigateTab('tutor')}
-                  className="min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs sm:text-sm font-semibold transition-colors"
+                  className="press-feedback min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs sm:text-sm font-semibold transition-colors"
                 >
-                  Ask AI Tutor
+                  AI Tutor
                 </button>
               </div>
             </div>
           </section>
 
-          <section className="bg-gradient-to-br from-emerald-950 to-teal-900 text-white rounded-2xl p-5 space-y-3 dark:border dark:border-emerald-900/60">
+          <section className="bg-emerald-950 dark:bg-emerald-950/90 text-white rounded-3xl p-5 sm:p-6 space-y-3 border border-emerald-900/70">
             <div className="flex items-center gap-2 text-xs font-semibold text-emerald-300">
               <Layers className="w-4 h-4" />
-              <span>2027 Prescribed Use of English Novel</span>
+              <span>2027 Prescribed Novel</span>
             </div>
             <h2 className="font-display text-lg font-bold">
-              Wounds to Wings · Adekoya S. Ebunoluwa
+              Wounds to Wings
             </h2>
-            <p className="text-xs text-emerald-100 leading-relaxed">
-              10 of the 60 UTME Use of English questions test this text. Read chapters offline, take
-              personal notes, listen with read-aloud, and drill novel questions.
+            <p className="text-xs text-emerald-100/90 leading-relaxed">
+              Read chapters offline, take personal notes, listen with read-aloud, and drill novel questions.
             </p>
             <button
               type="button"
               onClick={() => onNavigateTab('novel')}
-              className="w-full min-h-[42px] px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold flex items-center justify-center gap-2"
+              className="press-feedback w-full min-h-[44px] px-4 rounded-xl bg-white hover:bg-emerald-50 text-emerald-950 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-colors"
             >
-              <Sparkles className="w-4 h-4" />
-              <span>Open Novel Reader & Study Guide</span>
+              <Sparkles className="w-4 h-4 text-emerald-700" />
+              <span>Open novel reader</span>
             </button>
           </section>
 
-          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-4">
+          <section className="surface-card rounded-3xl p-5 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Megaphone className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                 <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
-                  UTME News &amp; Updates
+                  News &amp; updates
                 </h2>
               </div>
               <div className="flex items-center gap-3">
@@ -1347,7 +1339,7 @@ export function StudentDashboard({
                   onClick={() => onNavigateTab('announcements')}
                   className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300"
                 >
-                  All Updates →
+                  All →
                 </button>
                 <button
                   type="button"
@@ -1361,7 +1353,7 @@ export function StudentDashboard({
             </div>
 
             {data.announcements.length === 0 ? (
-              <p className="text-sm text-slate-500 dark:text-slate-400">No new announcements right now.</p>
+              <p className="text-sm text-slate-500 dark:text-slate-400">No announcements right now.</p>
             ) : (
               <div className="space-y-3 divide-y divide-slate-100 dark:divide-slate-800">
                 {data.announcements.slice(0, 3).map((ann) => (
@@ -1386,10 +1378,10 @@ export function StudentDashboard({
 
       {/* Subject Correction Request Modal */}
       {showChangeModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 dark:bg-slate-950/75 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 dark:bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
           <form
             onSubmit={handleSubmitSubjectCorrection}
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full p-5 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+            className="surface-elevated rounded-3xl max-w-lg w-full p-5 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto"
           >
             <div className="space-y-1">
               <h3 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">

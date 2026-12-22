@@ -70,7 +70,12 @@ import {
   verifyToken,
 } from './server/security.ts';
 import type { StoredUser } from './server/seed.ts';
-import { LiftOffStore, normalizeEmail, StoreError } from './server/store.ts';
+import {
+  LiftOffStore,
+  normalizeEmail,
+  StoreError,
+  syncChannelMemberships,
+} from './server/store.ts';
 import type {
   AdaptivePracticeMode,
   AnnouncementCategory,
@@ -156,7 +161,7 @@ app.use((req, res, next) => {
   next();
 });
 
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({ limit: '3mb' }));
 
 // Non-blocking fast gzip/deflate compression for API JSON responses (>= 1 KB)
 app.use((req, res, next) => {
@@ -1169,6 +1174,7 @@ app.post('/api/student/academic-setup', requireAuth, async (req: AuthenticatedRe
       if (user.preferredReadingTimes.length === 0) {
         user.preferredReadingTimes = ['16:00', '20:30'];
       }
+      syncChannelMemberships(state);
       return user;
     });
 
@@ -2238,14 +2244,35 @@ app.post('/api/quizzes/:id/submit', requireAuth, async (req: AuthenticatedReques
 app.get('/api/community/channels', requireAuth, async (req: AuthenticatedRequest, res) => {
   try {
     const state = await store.loadState();
+    const clock = getLagosClock();
     const user = state.users.find((u) => u.id === req.authUser!.id);
     const isStudentWithSubjects =
       user && user.role === 'student' && user.selectedSubjectIds.length === 4;
     const allowedSubjectIds = new Set(user?.selectedSubjectIds ?? []);
 
-    const channels = isStudentWithSubjects
+    const filtered = isStudentWithSubjects
       ? state.channels.filter((c) => c.isGeneral || (c.subjectId && allowedSubjectIds.has(c.subjectId)))
       : state.channels;
+
+    const channels = filtered.map((c) => {
+      const todayTutorial =
+        !c.isGeneral && c.subjectId
+          ? state.tutorialSessions.find(
+              (t) => t.dateKey === clock.dateKey && t.subjectId === c.subjectId,
+            ) ?? null
+          : null;
+      return {
+        ...c,
+        activeTutorial: todayTutorial
+          ? {
+              id: todayTutorial.id,
+              topicTitle: todayTutorial.topicTitle,
+              status: todayTutorial.status,
+              dateKey: todayTutorial.dateKey,
+            }
+          : null,
+      };
+    });
 
     res.json({ channels });
   } catch {
@@ -2300,26 +2327,39 @@ app.get('/api/community/channels/:channelId/members', requireAuth, async (req: A
       return;
     }
 
+    const requester = state.users.find((u) => u.id === req.authUser!.id);
+    if (
+      requester &&
+      requester.role === 'student' &&
+      requester.selectedSubjectIds.length === 4 &&
+      !channel.isGeneral &&
+      channel.subjectId &&
+      !requester.selectedSubjectIds.includes(channel.subjectId)
+    ) {
+      res.status(403).json({ error: 'You only have access to General and your 4 registered subject groups.' });
+      return;
+    }
+
     const members: Array<{
       id: string;
       name: string;
       handle: string;
       role: 'ai' | 'admin' | 'student';
       subtitle?: string;
-    }> = [];
-
-    if (channel.isGeneral) {
-      members.push({
+    }> = [
+      {
         id: 'liftoff-tutor',
         name: 'LiftOff Tutor',
         handle: 'liftoff tutor',
         role: 'ai',
-        subtitle: 'AI Study Assistant — answers questions & images',
-      });
-    }
+        subtitle: channel.isGeneral
+          ? 'AI Study Assistant — answers questions & images'
+          : `AI Subject Tutor — ${channel.name} & 8 PM live class`,
+      },
+    ];
 
     for (const u of state.users) {
-      if (u.role === 'student' && u.selectedSubjectIds.length === 4 && !channel.isGeneral && channel.subjectId) {
+      if (u.role === 'student' && !channel.isGeneral && channel.subjectId) {
         if (!u.selectedSubjectIds.includes(channel.subjectId)) continue;
       }
       const displayName =
@@ -2343,25 +2383,45 @@ app.get('/api/community/channels/:channelId/members', requireAuth, async (req: A
 
 app.post('/api/community/channels/:channelId/messages', requireAuth, async (req: AuthenticatedRequest, res) => {
   const rawContent = typeof req.body?.content === 'string' ? req.body.content.trim() : '';
-  const rawImage = typeof req.body?.attachmentDataUrl === 'string' ? req.body.attachmentDataUrl.trim() : '';
+  const rawAttachment = typeof req.body?.attachmentDataUrl === 'string' ? req.body.attachmentDataUrl.trim() : '';
+  const requestedAttachmentType = req.body?.attachmentType === 'audio' ? 'audio' : rawAttachment.startsWith('data:audio/') ? 'audio' : rawAttachment ? 'image' : undefined;
+  const rawDurationSec = Number(req.body?.attachmentDurationSec);
+  const attachmentDurationSec =
+    requestedAttachmentType === 'audio' && Number.isFinite(rawDurationSec)
+      ? Math.max(1, Math.min(300, Math.round(rawDurationSec)))
+      : undefined;
   const replyToId = typeof req.body?.replyToId === 'string' ? req.body.replyToId.trim() : '';
   const rawMentions: string[] = Array.isArray(req.body?.mentions)
     ? req.body.mentions.map((m: unknown) => String(m).trim()).filter(Boolean).slice(0, 12)
     : [];
 
-  if (!rawContent && !rawImage) {
-    res.status(400).json({ error: 'Enter a message or attach an image.' });
+  if (!rawContent && !rawAttachment) {
+    res.status(400).json({ error: 'Enter a message, attach a photo, or record a voice note.' });
     return;
   }
   if (rawContent.length > 1500) {
     res.status(400).json({ error: 'Message cannot exceed 1500 characters.' });
     return;
   }
-  if (rawImage) {
-    const validImg = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(rawImage);
-    if (!validImg || rawImage.length > 1_200_000) {
-      res.status(400).json({ error: 'Attached image must be JPG/PNG/WebP under ~850 KB.' });
-      return;
+
+  let verifiedAttachmentMime: string | undefined;
+  if (rawAttachment) {
+    if (requestedAttachmentType === 'audio') {
+      const audioMatch = rawAttachment.match(
+        /^data:(audio\/(?:webm|ogg|mp4|mpeg|mp3|wav|aac|x-m4a|3gpp)(?:;\s*codecs=[a-z0-9.,_"-]+)?);base64,[A-Za-z0-9+/=]+$/i,
+      );
+      if (!audioMatch || rawAttachment.length > 1_600_000) {
+        res.status(400).json({ error: 'Voice note must be a supported audio recording under ~1.1 MB.' });
+        return;
+      }
+      verifiedAttachmentMime = audioMatch[1].toLowerCase();
+    } else {
+      const imageMatch = rawAttachment.match(/^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,[A-Za-z0-9+/=]+$/i);
+      if (!imageMatch || rawAttachment.length > 1_200_000) {
+        res.status(400).json({ error: 'Attached image must be JPG/PNG/WebP under ~850 KB.' });
+        return;
+      }
+      verifiedAttachmentMime = imageMatch[1].toLowerCase();
     }
   }
 
@@ -2401,23 +2461,57 @@ app.post('/api/community/channels/:channelId/messages', requireAuth, async (req:
       ? state.messages.find((m) => m.id === replyToId && m.channelId === channel.id)
       : undefined;
 
+    const clock = getLagosClock();
+    const liveTutorial =
+      !channel.isGeneral && channel.subjectId
+        ? state.tutorialSessions.find(
+            (t) =>
+              t.dateKey === clock.dateKey &&
+              t.subjectId === channel.subjectId &&
+              t.status === 'live',
+          ) ?? null
+        : null;
+
+    const defaultAttachmentText =
+      requestedAttachmentType === 'audio'
+        ? `Voice note${attachmentDurationSec ? ` (${Math.floor(attachmentDurationSec / 60)}:${String(attachmentDurationSec % 60).padStart(2, '0')})` : ''}`
+        : 'Shared a study photo';
+
     const message = await store.createMessage({
       channelId: req.params.channelId,
       userId: authUser.id,
       authorName,
       authorRole: authUser.role,
-      content: rawContent || 'Shared a study photo',
-      attachmentType: rawImage ? 'image' : undefined,
-      attachmentDataUrl: rawImage || undefined,
+      content: rawContent || defaultAttachmentText,
+      attachmentType: requestedAttachmentType,
+      attachmentDataUrl: rawAttachment || undefined,
+      attachmentDurationSec,
+      attachmentMimeType: verifiedAttachmentMime,
+      tutorialSessionId: liveTutorial?.id,
       replyToId: replyTarget?.id,
       replyToAuthor: replyTarget?.authorName,
       replyToExcerpt: replyTarget ? replyTarget.content.slice(0, 90) : undefined,
       mentions: rawMentions,
     });
 
-    // General Class AI Tutor: respond when tagged @liftoff tutor, OR when no other tag is present and "ai" is mentioned
+    // Mirror student message into active live 8 PM tutorial session so analytics remain accurate
+    if (liveTutorial) {
+      await store.mutate((draft) => {
+        const target = draft.tutorialSessions.find((t) => t.id === liveTutorial.id);
+        if (!target) return;
+        target.messages.push({
+          id: message.id,
+          authorName,
+          authorRole: authUser.role,
+          content: message.content,
+          createdAt: message.createdAt,
+        });
+      });
+    }
+
+    // AI Tutor reply: in General Class OR any Subject Class when tagged @liftoff tutor, OR during a live 8 PM class
     let aiReply = null;
-    if (channel.isGeneral && rawContent) {
+    if (rawContent) {
       const taggedAiTutor =
         /@liftoff\s*tutor\b/i.test(rawContent) ||
         rawMentions.some((m) => m.toLowerCase().includes('liftoff tutor'));
@@ -2431,22 +2525,42 @@ app.post('/api/community/channels/:channelId/messages', requireAuth, async (req:
       const hasOtherTag = otherAtMatches.length > 0 || otherMentions.length > 0;
       const mentionsAiWord = /\bai\b/i.test(rawContent);
 
-      if (taggedAiTutor || (!hasOtherTag && mentionsAiWord)) {
+      const shouldAutoReplyLiveTutorial =
+        Boolean(liveTutorial) && authUser.role === 'student' && !hasOtherTag;
+
+      if (taggedAiTutor || (!hasOtherTag && mentionsAiWord) || shouldAutoReplyLiveTutorial) {
         const recentHistory = (await store.listMessages(channel.id)).slice(-12).map((m) => ({
           authorName: m.authorName,
           authorRole: m.authorRole,
           content: m.content,
         }));
-        const clock = getLagosClock();
         const todaySlot = getTimetableForDay(clock.dayOfWeekIndex);
-        const aiRes = await generateGeneralClassAiReply({
-          aiTutorEnabled: state.settings.aiTutorEnabled,
-          studentName: authorName,
-          studentMessage: rawContent,
-          imageDataUrl: rawImage || undefined,
-          recentMessages: recentHistory,
-          todaySubjectName: todaySlot.subjectName,
-        });
+        const imageDataUrl = requestedAttachmentType === 'image' ? rawAttachment : undefined;
+        const subjectName =
+          !channel.isGeneral && channel.subjectId
+            ? state.subjects.find((s) => s.id === channel.subjectId)?.name ?? channel.name
+            : todaySlot.subjectName;
+
+        const aiRes =
+          liveTutorial && !imageDataUrl
+            ? await generateCooperativeTutorialReply({
+                aiTutorEnabled: state.settings.aiTutorEnabled,
+                subjectName,
+                topicTitle: liveTutorial.topicTitle,
+                recentMessages: recentHistory,
+                studentName: authorName,
+                studentMessage: rawContent,
+              })
+            : await generateGeneralClassAiReply({
+                aiTutorEnabled: state.settings.aiTutorEnabled,
+                studentName: authorName,
+                studentMessage: rawContent,
+                imageDataUrl,
+                recentMessages: recentHistory,
+                todaySubjectName: subjectName,
+                channelName: channel.name,
+                tutorialTopicTitle: liveTutorial?.topicTitle,
+              });
 
         const replyContent = aiRes.ok
           ? aiRes.text
@@ -2459,11 +2573,27 @@ app.post('/api/community/channels/:channelId/messages', requireAuth, async (req:
           authorRole: 'admin',
           messageType: 'ai_tutor',
           content: replyContent,
+          tutorialSessionId: liveTutorial?.id,
           replyToId: message.id,
           replyToAuthor: authorName,
           replyToExcerpt: message.content.slice(0, 90),
           mentions: [authorName],
         });
+
+        if (liveTutorial) {
+          await store.mutate((draft) => {
+            const target = draft.tutorialSessions.find((t) => t.id === liveTutorial.id);
+            if (!target) return;
+            target.messages.push({
+              id: aiReply!.id,
+              authorName: 'LiftOff AI Tutor',
+              authorRole: 'ai',
+              stageTag: 'Interactive Q&A',
+              content: replyContent,
+              createdAt: aiReply!.createdAt,
+            });
+          });
+        }
       }
     }
 
@@ -2535,13 +2665,33 @@ app.get('/api/tutorials', requireAuth, async (req: AuthenticatedRequest, res) =>
       (b) => b.dateKey === clock.dateKey && b.mode === 'mcq_timed',
     );
 
+    const resolveSubjectChannelId = (subjectId: string | null) =>
+      subjectId
+        ? state.channels.find((c) => !c.isGeneral && c.subjectId === subjectId)?.id ?? null
+        : 'chan-general';
+    const rawTodaySlot = getTimetableForDay(clock.dayOfWeekIndex);
+
     res.json({
       isSunday,
       currentClock: clock,
-      todaySlot: getTimetableForDay(clock.dayOfWeekIndex),
-      timetable: WEEKLY_GENERAL_TIMETABLE,
+      todaySlot: {
+        ...rawTodaySlot,
+        channelId: resolveSubjectChannelId(rawTodaySlot.subjectId),
+      },
+      timetable: WEEKLY_GENERAL_TIMETABLE.map((slot) => ({
+        ...slot,
+        channelId: resolveSubjectChannelId(slot.subjectId),
+      })),
       aiStatus: getAiAvailability(state.settings.aiTutorEnabled),
-      sessions: isSunday && !isAdmin ? [] : state.tutorialSessions.slice(0, 10),
+      sessions: isSunday && !isAdmin
+        ? []
+        : state.tutorialSessions.slice(0, 10).map((s) => ({
+            ...s,
+            channelId:
+              s.channelId ??
+              state.channels.find((c) => !c.isGeneral && c.subjectId === s.subjectId)?.id ??
+              null,
+          })),
       assignments: isSunday && !isAdmin ? [] : assignments.slice(0, 10),
       brainstormingSummary: todayMcq
         ? {
@@ -4146,6 +4296,7 @@ app.patch('/api/admin/students/:id/subjects', requireAuth, requireAdmin, async (
       student.selectedSubjectIds = validation.subjectIds;
       student.subjectsLocked = true;
       student.pendingSubjectChangeRequest = null;
+      syncChannelMemberships(state);
       pushNotification(state, {
         userId: student.id,
         type: 'system',

@@ -130,6 +130,30 @@ export function normalizeEmail(raw: string): string {
   return raw.replace(/[\u200B-\u200D\uFEFF]/g, '').trim().toLowerCase();
 }
 
+export function syncChannelMemberships(state: {
+  users: StoredUser[];
+  channels: StoredChannel[];
+}): void {
+  const allUserIds = state.users.map((u) => u.id);
+  const adminIds = state.users.filter((u) => u.role === 'admin').map((u) => u.id);
+
+  for (const channel of state.channels) {
+    if (channel.isGeneral || channel.id === 'chan-general') {
+      channel.memberIds = Array.from(new Set(allUserIds));
+    } else if (channel.subjectId) {
+      const subjectStudentIds = state.users
+        .filter(
+          (u) =>
+            u.role === 'student' &&
+            Array.isArray(u.selectedSubjectIds) &&
+            u.selectedSubjectIds.includes(channel.subjectId!),
+        )
+        .map((u) => u.id);
+      channel.memberIds = Array.from(new Set([...adminIds, ...subjectStudentIds]));
+    }
+  }
+}
+
 export class LiftOffStore {
   private supabase: SupabaseClient | null = null;
   private filePath: string;
@@ -550,25 +574,20 @@ export class LiftOffStore {
     // Ensure all subject community channels exist alongside existing channels/messages
     const existingChannels = raw.channels ?? [];
     const existingChannelIds = new Set(existingChannels.map((c) => c.id));
-    const allMemberIds = users.map((u) => u.id);
     const mergedChannels: StoredChannel[] = [
       ...existingChannels.map((c) => {
         if (c.isGeneral || c.id === 'chan-general') {
-          const currentMembers = Array.isArray(c.memberIds) ? c.memberIds : [];
-          const memberSet = new Set([...currentMembers, ...allMemberIds]);
           return {
             ...c,
             name: c.id === 'chan-general' ? 'General Class' : c.name,
             isGeneral: true,
-            memberIds: Array.from(memberSet),
           };
         }
         return c;
       }),
-      ...getInitialChannels()
-        .filter((c) => !existingChannelIds.has(c.id))
-        .map((c) => (c.isGeneral ? { ...c, memberIds: [...allMemberIds] } : c)),
+      ...getInitialChannels().filter((c) => !existingChannelIds.has(c.id)),
     ];
+    syncChannelMemberships({ users, channels: mergedChannels });
 
     // Upgrade legacy starter syllabus topics to official IBASS reference topics while preserving custom UUID topics
     const ibassTopics = getInitialSyllabusTopics();
@@ -2397,14 +2416,11 @@ export class LiftOffStore {
       };
       state.users.push(user);
 
-      // Automatically add registered student to General Class and publish WhatsApp-style arrival message
+      // Automatically enroll user in General Class and any matching subject classes
+      syncChannelMemberships(state);
       const generalChannel =
         state.channels.find((c) => c.isGeneral || c.id === 'chan-general') ?? state.channels[0];
       if (generalChannel) {
-        const members = Array.isArray(generalChannel.memberIds) ? generalChannel.memberIds : [];
-        if (!members.includes(user.id)) {
-          generalChannel.memberIds = [...members, user.id];
-        }
         state.messages.push({
           id: crypto.randomUUID(),
           channelId: generalChannel.id,
@@ -2744,7 +2760,7 @@ export class LiftOffStore {
   async listMessages(channelId: string): Promise<StoredMessage[]> {
     return (await this.loadState()).messages
       .filter((m) => m.channelId === channelId)
-      .sort((a, b) => a.createdAt.localeCompare(a.createdAt))
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
       .slice(-150);
   }
 
@@ -2755,8 +2771,11 @@ export class LiftOffStore {
     authorRole: 'student' | 'admin';
     content: string;
     messageType?: 'chat' | 'system' | 'sunday_bible' | 'ai_tutor' | 'brainstorm_results';
-    attachmentType?: 'image';
+    attachmentType?: 'image' | 'audio';
     attachmentDataUrl?: string;
+    attachmentDurationSec?: number;
+    attachmentMimeType?: string;
+    tutorialSessionId?: string;
     replyToId?: string;
     replyToAuthor?: string;
     replyToExcerpt?: string;
@@ -2773,6 +2792,11 @@ export class LiftOffStore {
       messageType: input.messageType ?? 'chat',
       ...(input.attachmentType ? { attachmentType: input.attachmentType } : {}),
       ...(input.attachmentDataUrl ? { attachmentDataUrl: input.attachmentDataUrl } : {}),
+      ...(typeof input.attachmentDurationSec === 'number' && Number.isFinite(input.attachmentDurationSec)
+        ? { attachmentDurationSec: Math.max(0, Math.min(300, Math.round(input.attachmentDurationSec))) }
+        : {}),
+      ...(input.attachmentMimeType ? { attachmentMimeType: input.attachmentMimeType } : {}),
+      ...(input.tutorialSessionId ? { tutorialSessionId: input.tutorialSessionId } : {}),
       ...(input.replyToId ? { replyToId: input.replyToId } : {}),
       ...(input.replyToAuthor ? { replyToAuthor: input.replyToAuthor } : {}),
       ...(input.replyToExcerpt ? { replyToExcerpt: input.replyToExcerpt } : {}),
