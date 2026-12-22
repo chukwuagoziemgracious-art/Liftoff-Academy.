@@ -107,6 +107,76 @@ export interface AvailableAppUpdateState {
   };
 }
 
+async function getGitHubLatestAndroidRelease(
+  installedVersionCode: number,
+): Promise<AppUpdateCheckResponse | null> {
+  const releaseResponse = await fetch(
+    'https://api.github.com/repos/chukwuagoziemgracious-art/Liftoff-Academy./releases/latest',
+    {
+      headers: {
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+      },
+      cache: 'no-store',
+    },
+  );
+  if (!releaseResponse.ok) return null;
+
+  const githubRelease = (await releaseResponse.json()) as {
+    tag_name?: string;
+    target_commitish?: string;
+    body?: string | null;
+    published_at?: string;
+    assets?: Array<{
+      name?: string;
+      browser_download_url?: string;
+      size?: number;
+      digest?: string | null;
+    }>;
+  };
+
+  const apk = githubRelease.assets?.find((asset) => asset.name === 'app-release.apk');
+  if (!apk?.browser_download_url || !/^sha256:[a-f0-9]{64}$/i.test(apk.digest ?? '')) {
+    return null;
+  }
+
+  const ref = githubRelease.target_commitish?.trim();
+  if (!ref) return null;
+
+  const gradleResponse = await fetch(
+    `https://raw.githubusercontent.com/chukwuagoziemgracious-art/Liftoff-Academy./${encodeURIComponent(ref)}/android/app/build.gradle`,
+    { cache: 'no-store' },
+  );
+  if (!gradleResponse.ok) return null;
+  const gradle = await gradleResponse.text();
+  const versionCodeMatch = gradle.match(/versionCode\\s+(\\d+)/);
+  const versionNameMatch = gradle.match(/versionName\\s+"([^"]+)"/);
+  if (!versionCodeMatch || !versionNameMatch) return null;
+
+  const versionCode = Number(versionCodeMatch[1]);
+  const versionName = versionNameMatch[1];
+  if (!Number.isSafeInteger(versionCode) || versionCode <= installedVersionCode) return null;
+
+  return {
+    updateAvailable: true,
+    mandatory: false,
+    currentVersionCode: installedVersionCode,
+    latestRelease: {
+      id: githubRelease.tag_name ?? versionName,
+      versionCode,
+      versionName,
+      releaseNotes: githubRelease.body?.trim() || `LiftOff Academy version ${versionName} is ready to install.`,
+      mandatory: false,
+      minSupportedVersionCode: 1,
+      downloadUrl: apk.browser_download_url,
+      storageType: 'external_url',
+      sha256: (apk.digest as string).replace(/^sha256:/i, '').toLowerCase(),
+      fileSizeBytes: typeof apk.size === 'number' ? apk.size : null,
+      publishedAt: githubRelease.published_at ?? new Date().toISOString(),
+    },
+  };
+}
+
 export async function checkForAndroidUpdate(options?: {
   ignoreSnooze?: boolean;
 }): Promise<AvailableAppUpdateState | null> {
@@ -115,17 +185,25 @@ export async function checkForAndroidUpdate(options?: {
   const info = await getInstalledAndroidAppInfo();
   if (!info) return null;
 
-  const res = await apiRequest<AppUpdateCheckResponse>(
-    `/api/app/update-check?platform=android&versionCode=${encodeURIComponent(info.versionCode)}`,
-    {
-      token: null,
-      skipExpiredHandler: true,
-    },
-  );
-
-  if (!res.updateAvailable || !res.latestRelease) {
-    return null;
+  let res: AppUpdateCheckResponse | null = null;
+  try {
+    res = await apiRequest<AppUpdateCheckResponse>(
+      `/api/app/update-check?platform=android&versionCode=${encodeURIComponent(info.versionCode)}`,
+      {
+        token: null,
+        skipExpiredHandler: true,
+        timeoutMs: 8_000,
+      },
+    );
+  } catch {
+    // A public GitHub release is the independent fallback if the API is unavailable.
   }
+
+  if (!res?.updateAvailable || !res.latestRelease) {
+    res = await getGitHubLatestAndroidRelease(info.versionCode);
+  }
+
+  if (!res?.updateAvailable || !res.latestRelease) return null;
 
   if (!res.mandatory && !options?.ignoreSnooze) {
     const snoozed = await isVersionSnoozed(res.latestRelease.versionCode);
