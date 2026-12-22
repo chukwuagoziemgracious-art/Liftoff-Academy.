@@ -179,6 +179,11 @@ export class LiftOffStore {
         auth: { persistSession: false, autoRefreshToken: false },
       });
     }
+    if (process.env.LIFTOFF_RUNTIME === 'cloudflare' && !this.supabase) {
+      throw new Error(
+        'Cloudflare runtime requires SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY. Local-file storage is disabled.',
+      );
+    }
   }
 
   isSupabaseMode(): boolean {
