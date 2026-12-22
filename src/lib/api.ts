@@ -35,7 +35,7 @@ function normalizeApiBaseUrl(raw: string | undefined): string {
 
 const API_BASE_URL =
   normalizeApiBaseUrl(import.meta.env.VITE_API_BASE_URL) ||
-  (Capacitor.isNativePlatform() ? 'https://liftoff-academy.onrender.com' : '');
+  (Capacitor.isNativePlatform() ? 'https://liftoff-academy-api.liftoffacademysupport.workers.dev' : '');
 
 export function getApiBaseUrl(): string {
   return API_BASE_URL;
