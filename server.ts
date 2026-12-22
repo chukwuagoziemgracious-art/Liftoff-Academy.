@@ -1,4 +1,3 @@
-import 'dotenv/config';
 import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
 import fs from 'node:fs';
@@ -92,7 +91,7 @@ interface AuthenticatedRequest extends Request {
   };
 }
 
-const app = express();
+export const app = express();
 app.set('trust proxy', 1);
 
 function buildStaticAllowedOrigins(): Set<string> {
@@ -216,7 +215,7 @@ app.use((req, res, next) => {
   next();
 });
 
-const store = new LiftOffStore();
+export const store = new LiftOffStore();
 const largeJsonParser = express.json({ limit: '10mb' });
 
 interface CachedResponseEntry {
@@ -7071,8 +7070,12 @@ async function assertSafeExternalHttpsUrl(rawUrl: string): Promise<URL> {
     }
     return parsed;
   }
-  const records = await dns.lookup(host, { all: true }).catch(() => []);
-  if (records.length === 0 || records.some((r) => isPrivateOrDisallowedIp(r.address))) {
+  const [ipv4, ipv6] = await Promise.all([
+    dns.resolve4(host).catch(() => [] as string[]),
+    dns.resolve6(host).catch(() => [] as string[]),
+  ]);
+  const addresses = [...ipv4, ...ipv6];
+  if (addresses.length === 0 || addresses.some(isPrivateOrDisallowedIp)) {
     throw new StoreError('APK download host resolved to a disallowed or unreachable IP.', 400);
   }
   return parsed;
@@ -7500,7 +7503,7 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   }
 });
 
-async function startServer() {
+export async function startServer() {
   const port = Number(process.env.PORT || 3000);
   const isProd = process.env.NODE_ENV === 'production';
 
@@ -7574,7 +7577,4 @@ async function startServer() {
   process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start LiftOff Academy server:', err);
-  process.exit(1);
-});
+
