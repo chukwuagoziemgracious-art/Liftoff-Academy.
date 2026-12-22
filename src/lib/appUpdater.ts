@@ -149,8 +149,8 @@ async function getGitHubLatestAndroidRelease(
   );
   if (!gradleResponse.ok) return null;
   const gradle = await gradleResponse.text();
-  const versionCodeMatch = gradle.match(/versionCode\\s+(\\d+)/);
-  const versionNameMatch = gradle.match(/versionName\\s+"([^"]+)"/);
+  const versionCodeMatch = gradle.match(/\\bversionCode\\s+(\\d+)\\b/);
+  const versionNameMatch = gradle.match(/\\bversionName\\s+"([^"]+)"/);
   if (!versionCodeMatch || !versionNameMatch) return null;
 
   const versionCode = Number(versionCodeMatch[1]);
