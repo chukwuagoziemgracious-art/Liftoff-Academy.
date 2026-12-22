@@ -1,10 +1,11 @@
+import { createServer } from 'node:http';
 import { httpServerHandler } from 'cloudflare:node';
 import { app, store } from './server.ts';
 import { runScheduledTick } from './server/scheduler.ts';
 
-// Express runs behind Cloudflare's supported Node HTTP server adapter.
-app.listen(8787);
-const expressHandler = httpServerHandler({ port: 8787 });
+// Cloudflare's Node HTTP adapter accepts a real Node server instance.
+const nodeServer = createServer(app);
+const expressHandler = httpServerHandler(nodeServer);
 
 interface WorkerEnv {
   ASSETS: { fetch(request: Request): Promise<Response> };
@@ -15,7 +16,7 @@ interface WorkerExecutionContext {
 }
 
 export default {
-  async fetch(request: Request, env: WorkerEnv): Promise<Response> {
+  async fetch(request: Request, env: WorkerEnv, ctx: WorkerExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/api/')) {
       return env.ASSETS.fetch(request);
@@ -23,14 +24,13 @@ export default {
 
     try {
       const response = await expressHandler.fetch(request);
-      // The existing store coalesces writes with timers on Node. Workers may stop
-      // an isolate after a response, so complete any pending Supabase writes first.
-      await store.flushPersist({ strict: true });
+      // Persist mutations before the isolate is allowed to become idle.
+      ctx.waitUntil(store.flushPersist({ strict: true }));
       return response;
     } catch (error) {
-      console.error('[LiftOff Worker] API request or persistence failed:', error);
+      console.error('[LiftOff Worker] API request failed:', error);
       return Response.json(
-        { error: 'LiftOff could not safely complete this request. Please try again.' },
+        { error: 'LiftOff could not complete this request. Please try again.' },
         { status: 503 },
       );
     }
