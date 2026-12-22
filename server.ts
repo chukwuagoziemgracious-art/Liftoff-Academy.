@@ -5,7 +5,7 @@ import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import express, { type NextFunction, type Request, type Response } from 'express';
+import express, { type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import {
   extractNovelStudyGuideFromText,
   generateCooperativeAssignmentQuestions,
@@ -7503,7 +7503,7 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   }
 });
 
-export async function startServer() {
+export async function startServer(devMiddleware?: RequestHandler) {
   const port = Number(process.env.PORT || 3000);
   const isProd = process.env.NODE_ENV === 'production';
 
@@ -7512,18 +7512,10 @@ export async function startServer() {
   const httpServer = http.createServer(app);
 
   if (!isProd) {
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: {
-        middlewareMode: true,
-        hmr: false,
-        watch: null,
-        allowedHosts: true,
-        ws: { server: httpServer },
-      },
-      appType: 'spa',
-    });
-    app.use(vite.middlewares);
+    if (!devMiddleware) {
+      throw new Error('Development mode requires Vite middleware from node-server.ts.');
+    }
+    app.use(devMiddleware);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
     const indexHtmlPath = path.join(distDir, 'index.html');
