@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "liftoff-academy-api",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-22",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"],
+    "not_found_handling": "single-page-application"
+  },
+  "triggers": {
+    "crons": ["* * * * *"]
+  },
+  "vars": {
+    "LIFTOFF_RUNTIME": "cloudflare",
+    "NODE_ENV": "production"
+  },
+  "observability": {
+    "enabled": true
+  }
+}
