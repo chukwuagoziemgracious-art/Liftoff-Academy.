@@ -1,18 +1,52 @@
 import { createServer } from 'node:http';
 import { httpServerHandler } from 'cloudflare:node';
-import { app, store } from './server.ts';
-import { runScheduledTick } from './server/scheduler.ts';
-
-// Cloudflare's Node HTTP adapter accepts a real Node server instance.
-const nodeServer = createServer(app);
-const expressHandler = httpServerHandler(nodeServer);
 
 interface WorkerEnv {
   ASSETS: { fetch(request: Request): Promise<Response> };
+  SUPABASE_URL?: string;
+  SUPABASE_SERVICE_ROLE_KEY?: string;
 }
 
 interface WorkerExecutionContext {
   waitUntil(promise: Promise<unknown>): void;
+}
+
+type Runtime = {
+  expressHandler: ReturnType<typeof httpServerHandler>;
+  store: (typeof import('./server.ts'))['store'];
+  runScheduledTick: typeof import('./server/scheduler.ts')['runScheduledTick'];
+};
+
+let runtimePromise: Promise<Runtime> | null = null;
+
+async function getRuntime(env: WorkerEnv): Promise<Runtime> {
+  // Worker secrets are request bindings, not reliably available during module evaluation.
+  // Populate the Node compatibility environment before importing server.ts, because
+  // that module constructs LiftOffStore as part of its initialization.
+  if (env.SUPABASE_URL) process.env.SUPABASE_URL = env.SUPABASE_URL;
+  if (env.SUPABASE_SERVICE_ROLE_KEY) {
+    process.env.SUPABASE_SERVICE_ROLE_KEY = env.SUPABASE_SERVICE_ROLE_KEY;
+  }
+
+  if (!env.SUPABASE_URL?.trim() || !env.SUPABASE_SERVICE_ROLE_KEY?.trim()) {
+    throw new Error('Cloudflare Worker is missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY.');
+  }
+
+  if (!runtimePromise) {
+    runtimePromise = (async () => {
+      const [{ app, store }, { runScheduledTick }] = await Promise.all([
+        import('./server.ts'),
+        import('./server/scheduler.ts'),
+      ]);
+      const nodeServer = createServer(app);
+      return {
+        expressHandler: httpServerHandler(nodeServer),
+        store,
+        runScheduledTick,
+      };
+    })();
+  }
+  return runtimePromise;
 }
 
 export default {
@@ -23,9 +57,10 @@ export default {
     }
 
     try {
-      const response = await expressHandler.fetch(request);
+      const runtime = await getRuntime(env);
+      const response = await runtime.expressHandler.fetch(request);
       // Persist mutations before the isolate is allowed to become idle.
-      ctx.waitUntil(store.flushPersist({ strict: true }));
+      ctx.waitUntil(runtime.store.flushPersist({ strict: true }));
       return response;
     } catch (error) {
       console.error('[LiftOff Worker] API request failed:', error);
@@ -36,11 +71,12 @@ export default {
     }
   },
 
-  scheduled(_controller: unknown, _env: WorkerEnv, ctx: WorkerExecutionContext): void {
+  async scheduled(_controller: unknown, env: WorkerEnv, ctx: WorkerExecutionContext): Promise<void> {
     ctx.waitUntil(
       (async () => {
-        await runScheduledTick(store);
-        await store.flushPersist({ strict: true });
+        const runtime = await getRuntime(env);
+        await runtime.runScheduledTick(runtime.store);
+        await runtime.store.flushPersist({ strict: true });
       })(),
     );
   },
