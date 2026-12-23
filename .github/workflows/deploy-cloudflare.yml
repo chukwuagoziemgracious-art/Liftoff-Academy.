@@ -56,6 +56,7 @@ jobs:
             test -n "$value" || { echo "Missing required GitHub secret: $name"; exit 1; }
             printf '%s' "$value" | npx --yes wrangler@4 secret put "$name" --name liftoff-academy-api
           done
+          test "${#SESSION_SECRET}" -ge 32 || { echo "SESSION_SECRET must be at least 32 characters"; exit 1; }
           if [ -n "${BREVO_API_KEY:-}" ] || [ -n "${RESEND_API_KEY:-}" ]; then
             test -n "${EMAIL_FROM:-}" || { echo "EMAIL_FROM is required when an email API provider is configured"; exit 1; }
           fi
