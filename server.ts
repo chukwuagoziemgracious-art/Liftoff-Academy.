@@ -271,11 +271,9 @@ async function sendCachedJson(
   res.setHeader('Cache-Control', cacheControl);
   res.setHeader('ETag', etag);
 
-  const ifNoneMatch = req.headers['if-none-match'];
-  if (typeof ifNoneMatch === 'string' && ifNoneMatch.split(',').some((t) => t.trim() === etag)) {
-    res.status(304).end();
-    return;
-  }
+  // Always return the JSON body. Native Android WebViews can surface a revalidated
+  // 304 response without its cached body, which apiRequest then parses as an empty object.
+  // The in-memory response cache below still avoids rebuilding expensive payloads.
 
   let entry = responseCache.get(cacheKey);
   if (!entry || entry.version !== versionStr) {
