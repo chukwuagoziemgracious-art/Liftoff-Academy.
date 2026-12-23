@@ -114,7 +114,9 @@ jobs:
             exit 1
           fi
           echo "Verified: new APK matches the signing certificates of both v1.0.3 and v1.0.5."
-          aapt dump badging app/build/outputs/apk/release/app-release.apk > "$RUNNER_TEMP/new-apk-badging.txt"
+          AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          test -x "$AAPT"
+          "$AAPT" dump badging app/build/outputs/apk/release/app-release.apk > "$RUNNER_TEMP/new-apk-badging.txt"
           grep -F "package: name='com.abbasonhub.liftoffacademy' versionCode='5' versionName='1.0.6'" "$RUNNER_TEMP/new-apk-badging.txt"
 
       - name: Upload Android build artifacts
