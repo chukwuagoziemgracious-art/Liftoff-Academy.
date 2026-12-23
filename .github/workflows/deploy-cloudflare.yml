@@ -71,7 +71,7 @@ jobs:
           set -euo pipefail
           url="https://liftoff-academy-api.liftoffacademysupport.workers.dev/api/health"
           for attempt in $(seq 1 12); do
-            status=$(curl -sS --max-time 20 -o /tmp/liftoff-health.json -w '%{http_code}' "$url" || true)
+            status=$(curl --compressed -sS --max-time 20 -o /tmp/liftoff-health.json -w '%{http_code}' "$url" || true)
             if [ "$status" = "200" ]; then
               node -e "let body='';process.stdin.on('data',c=>body+=c).on('end',()=>{const h=JSON.parse(body);if(h.ok!==true||h.databaseReady!==true||h.storageMode!=='supabase'){console.error('Health check did not confirm persistent Supabase storage:',h);process.exit(1)}console.log('Verified: LiftOff Worker is healthy and using Supabase storage.')})" < /tmp/liftoff-health.json
               exit 0
@@ -79,6 +79,8 @@ jobs:
             echo "Worker health check attempt $attempt returned HTTP ${status:-no response}; retrying..."
             sleep 5
           done
+          echo "Final health response:"
           cat /tmp/liftoff-health.json 2>/dev/null || true
+          echo
           echo "Worker health check failed. Do not merge the migration branch or distribute an APK." >&2
           exit 1
