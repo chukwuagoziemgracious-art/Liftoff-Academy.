@@ -163,9 +163,10 @@ app.use((req, res, next) => {
 
 app.use(express.json({ limit: '3mb' }));
 
-// Non-blocking fast gzip/deflate compression for API JSON responses (>= 1 KB)
+// Non-blocking fast gzip/deflate compression for the Node.js host.
+// Cloudflare Workers owns HTTP response encoding; bypass custom zlib/buffer responses there.
 app.use((req, res, next) => {
-  if (req.path.endsWith('/download')) {
+  if (process.env.LIFTOFF_RUNTIME === 'cloudflare' || req.path.endsWith('/download')) {
     next();
     return;
   }
@@ -287,6 +288,14 @@ async function sendCachedJson(
       deflate: null,
     };
     responseCache.set(cacheKey, entry);
+  }
+
+  // On Workers, send a normal Express JSON response. Avoid manually setting
+  // Content-Encoding/Length or passing a Buffer through the Node HTTP bridge;
+  // the platform handles transport encoding and response framing.
+  if (process.env.LIFTOFF_RUNTIME === 'cloudflare') {
+    res.json(JSON.parse(entry.raw.toString('utf8')));
+    return;
   }
 
   const acceptEncoding = String(req.headers['accept-encoding'] || '');
