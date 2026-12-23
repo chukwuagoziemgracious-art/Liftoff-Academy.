@@ -32,7 +32,7 @@ The Worker deliberately fails closed if Supabase credentials are missing. It mus
 
 The deployment must use the `migration/cloudflare-workers` branch until validation is complete. The GitHub deployment workflow is manual (`workflow_dispatch`). Configure these GitHub Actions secrets before running it: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `SUPABASE_SERVICE_ROLE_KEY`, `SESSION_SECRET`, and `GEMINI_API_KEY`. Add the existing `BREVO_API_KEY` and verified `EMAIL_FROM` for password recovery; add `ADMIN_PASSCODE` and `ADMIN_SETUP_TOKEN` when required. Never commit secret values.
 
-Do not merge this branch into `main` merely because the build succeeds.
+After deployment, the workflow retries `/api/health` and only passes when the API confirms `databaseReady: true` and `storageMode: supabase`. A failed health gate means the backend is not ready; do not merge this branch into `main` or distribute an APK.
 
 ## Validation required before merging to main and distributing the Android app
 
