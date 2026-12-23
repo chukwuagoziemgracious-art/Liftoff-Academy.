@@ -322,21 +322,44 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
         : Promise.resolve(null),
     ]);
 
-    setStats(ov.stats);
-    setIntegrations(ov.integrations);
-    setWaGroupLink(ov.settings.whatsappGroupLink);
-    setWaNumber(ov.settings.adminWhatsappNumber);
-    setTagline(ov.settings.academyTagline);
-    setJambExamDate(ov.settings.jambExamDate ?? '');
-    setJambExamWindowStart(ov.settings.jambExamWindowStart ?? '');
-    setJambExamWindowEnd(ov.settings.jambExamWindowEnd ?? '');
-    setJambExamLabel(ov.settings.jambExamLabel || '2027 JAMB UTME Examination Window');
-    if (ov.settings.mockScoringConfig) {
-      setMockScoringConfig(ov.settings.mockScoringConfig);
+    // Validate the overview response before updating dashboard state. A malformed
+    // or empty API payload must never replace the initialized stats object with undefined.
+    if (!ov || typeof ov !== 'object') {
+      throw new ApiError('The server returned an invalid administrator overview. Please refresh.', 502);
+    }
+    const overviewStats = ov.stats && typeof ov.stats === 'object' ? ov.stats : null;
+    if (!overviewStats || typeof overviewStats.totalStudents !== 'number') {
+      throw new ApiError('The administrator overview response is incomplete. Please refresh.', 502);
+    }
+    const overviewSettings = ov.settings && typeof ov.settings === 'object' ? ov.settings : null;
+    if (!overviewSettings) {
+      throw new ApiError('The administrator settings response is incomplete. Please refresh.', 502);
+    }
+
+    setStats({
+      totalStudents: overviewStats.totalStudents ?? 0,
+      activeAccessCodes: overviewStats.activeAccessCodes ?? 0,
+      totalSubjects: overviewStats.totalSubjects ?? 0,
+      totalLessons: overviewStats.totalLessons ?? 0,
+      totalQuizzes: overviewStats.totalQuizzes ?? 0,
+      totalAnnouncements: overviewStats.totalAnnouncements ?? 0,
+      totalSyllabusTopics: overviewStats.totalSyllabusTopics ?? 0,
+      totalMockQuestions: overviewStats.totalMockQuestions ?? 0,
+    });
+    setIntegrations(ov.integrations ?? null);
+    setWaGroupLink(overviewSettings.whatsappGroupLink ?? '');
+    setWaNumber(overviewSettings.adminWhatsappNumber ?? '');
+    setTagline(overviewSettings.academyTagline ?? '');
+    setJambExamDate(overviewSettings.jambExamDate ?? '');
+    setJambExamWindowStart(overviewSettings.jambExamWindowStart ?? '');
+    setJambExamWindowEnd(overviewSettings.jambExamWindowEnd ?? '');
+    setJambExamLabel(overviewSettings.jambExamLabel || '2027 JAMB UTME Examination Window');
+    if (overviewSettings.mockScoringConfig) {
+      setMockScoringConfig(overviewSettings.mockScoringConfig);
     }
     setAiTutorEnabled(true);
-    setCooperativeTutorialsEnabled(ov.settings.cooperativeTutorialsEnabled);
-    setMockClosingPolicy(ov.settings.mockClosingPolicy);
+    setCooperativeTutorialsEnabled(overviewSettings.cooperativeTutorialsEnabled ?? false);
+    setMockClosingPolicy(overviewSettings.mockClosingPolicy ?? 'auto_submit_saved');
 
     if (catalogRes) {
       setCatalogSubjects(catalogRes.subjects);
