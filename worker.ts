@@ -43,7 +43,7 @@ async function getRuntime(env: WorkerEnv): Promise<Runtime> {
       return {
         // Cloudflare's runtime supports the port-based overload, although the
         // currently installed cloudflare:node type declaration omits that overload.
-        expressHandler: (httpServerHandler as unknown as (options: { port: number }) => ReturnType<typeof httpServerHandler>)({ port: 3000 }),
+        expressHandler: httpServerHandler({ port: 3000 }),
         store,
         runScheduledTick,
       };
