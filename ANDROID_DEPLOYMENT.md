@@ -21,13 +21,16 @@ Set these as Worker bindings/secrets in Cloudflare. Never place secret values in
 | `SUPABASE_URL` | Variable | Yes | Existing Supabase project URL |
 | `SUPABASE_SERVICE_ROLE_KEY` | Secret | Yes | Server-only Supabase access |
 | `SESSION_SECRET` | Secret | Yes | Signs administrator/student sessions |
-| `GEMINI_API_KEY` | Secret | Optional | Server-side AI tutor and tutorial responses |
+| `GEMINI_API_KEY` | Secret | Required for AI tutoring | Server-side AI tutor and tutorial responses |
+| `BREVO_API_KEY` or `RESEND_API_KEY` | Secret | Optional | HTTP email provider for password recovery |
+| `EMAIL_FROM` | Variable/Secret | Required when email provider is configured | Verified sender address for password-reset emails |
 | `ADMIN_PASSCODE` | Secret | Optional | Alternative administrator sign-in passcode |
+| `ADMIN_SETUP_TOKEN` | Secret | Optional | First administrator setup and emergency recovery |
 | `TZ` | Variable | Recommended | Set to `Africa/Lagos` for Nigerian schedules |
 | `APP_URL` | Variable | Recommended | Public app origin, if using a separate web domain |
 | `CORS_ALLOWED_ORIGINS` | Variable | Optional | Comma-separated additional allowed web origins |
 
-The public Supabase URL is already declared in `wrangler.jsonc`. Keep the service-role key and other secrets in Cloudflare Worker Secrets.
+The public Supabase URL is already declared in `wrangler.jsonc`. Keep the service-role key and other secrets in Cloudflare Worker Secrets. Password-reset email delivery on Workers uses the Brevo or Resend HTTP API; use a verified `EMAIL_FROM` sender. Do not rely on SMTP credentials in the Cloudflare runtime.
 
 ## 3. Deploy the Cloudflare Worker
 
@@ -71,8 +74,8 @@ Cloudflare Cron Triggers are configured in `wrangler.jsonc`. The Worker schedule
 
 ## 6. GitHub Actions
 
-- `android-build.yml` builds the Android app and publishes build artifacts.
-- Cloudflare Worker verification checks should validate the Worker bundle and runtime-specific behavior before deployment.
-- Configure Cloudflare deployment credentials as GitHub Actions secrets only if the workflow is explicitly set up to deploy Workers automatically.
+- `deploy-cloudflare.yml` is a manual deployment workflow. It requires `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `SUPABASE_SERVICE_ROLE_KEY`, `SESSION_SECRET`, and `GEMINI_API_KEY` as GitHub Actions secrets. Add `BREVO_API_KEY` or `RESEND_API_KEY` with `EMAIL_FROM` to enable password-reset email; add admin secrets when required.
+- `android-build.yml` runs validation builds on the migration branch, but signed APK/AAB releases are gated to `main` after production validation and merge.
+- Cloudflare Worker verification checks validate the bundle; they do not replace live runtime tests against the existing Supabase project.
 
 No Render, Railway, Fly.io, VPS, or other backend host is part of the production architecture.
