@@ -70,7 +70,7 @@ async function getRuntime(env: WorkerEnv): Promise<Runtime> {
 }
 
 export default {
-  async fetch(request: Request, env: WorkerEnv, ctx: WorkerExecutionContext): Promise<Response> {
+  async fetch(request: Request, env: WorkerEnv): Promise<Response> {
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/api/')) {
       return env.ASSETS.fetch(request);
@@ -79,8 +79,9 @@ export default {
     try {
       const runtime = await getRuntime(env);
       const response = await runtime.expressHandler.fetch(request);
-      // Persist mutations before the isolate is allowed to become idle.
-      ctx.waitUntil(runtime.store.flushPersist({ strict: true }));
+      // Do not acknowledge a mutation until Supabase confirms its pending write.
+      // A persistence failure must reach the client as a 503, not a false success.
+      await runtime.store.flushPersist({ strict: true });
       return response;
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
