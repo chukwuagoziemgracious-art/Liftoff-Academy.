@@ -39,9 +39,9 @@ async function getRuntime(env: WorkerEnv): Promise<Runtime> {
       ]);
       // Use Cloudflare's documented Express integration instead of calling
       // node:http.createServer directly (which was being resolved to an unenv stub).
-      const nodeServer = app.listen(3000);
+      app.listen(3000);
       return {
-        expressHandler: httpServerHandler(nodeServer),
+        expressHandler: httpServerHandler({ port: 3000 }),
         store,
         runScheduledTick,
       };
