@@ -916,7 +916,6 @@ export class LiftOffStore {
         ? raw.assignments.map((assignment) => ({
             ...assignment,
             questions: Array.isArray(assignment.questions) ? assignment.questions : [],
-            rankings: Array.isArray(assignment.rankings) ? assignment.rankings : [],
           }))
         : [],
       mockQuestions: mergedMockQuestions,
@@ -924,8 +923,6 @@ export class LiftOffStore {
         ? raw.mockPapers.map((paper) => ({
             ...paper,
             questionIds: Array.isArray(paper.questionIds) ? paper.questionIds : [],
-            subjectNames: Array.isArray(paper.subjectNames) ? paper.subjectNames : [],
-            subjectCounts: Array.isArray(paper.subjectCounts) ? paper.subjectCounts : [],
           }))
         : [],
       mockAttempts: raw.mockAttempts ?? [],
