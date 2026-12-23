@@ -14,6 +14,8 @@ on:
       - 'vite.config.ts'
       - 'src/**'
       - '.github/workflows/cloudflare-worker-build-check.yml'
+  pull_request:
+    branches: [migration/cloudflare-workers]
   workflow_dispatch:
 
 jobs:
