@@ -22,7 +22,7 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        run: npm ci --no-audit --no-fund
+        run: npm install --no-audit --no-fund
 
       - name: Verify application
         run: |
@@ -51,12 +51,13 @@ jobs:
           ADMIN_SETUP_TOKEN: ${{ secrets.ADMIN_SETUP_TOKEN }}
         run: |
           set -euo pipefail
+          test -n "$SESSION_SECRET" || { echo "Missing required GitHub secret: SESSION_SECRET"; exit 1; }
+          test "${#SESSION_SECRET}" -ge 32 || { echo "SESSION_SECRET must be at least 32 characters"; exit 1; }
           for name in SUPABASE_SERVICE_ROLE_KEY SESSION_SECRET GEMINI_API_KEY; do
             value="${!name}"
             test -n "$value" || { echo "Missing required GitHub secret: $name"; exit 1; }
             printf '%s' "$value" | npx --yes wrangler@4 secret put "$name" --name liftoff-academy-api
           done
-          test "${#SESSION_SECRET}" -ge 32 || { echo "SESSION_SECRET must be at least 32 characters"; exit 1; }
           if [ -n "${BREVO_API_KEY:-}" ] || [ -n "${RESEND_API_KEY:-}" ]; then
             test -n "${EMAIL_FROM:-}" || { echo "EMAIL_FROM is required when an email API provider is configured"; exit 1; }
           fi
