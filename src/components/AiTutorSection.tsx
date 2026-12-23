@@ -14,6 +14,34 @@ interface AiTutorSectionProps {
   user: UserProfile;
 }
 
+function localTutorHistoryKey(userId: string): string {
+  return `liftoff_ai_tutor_history_v1:${userId}`;
+}
+
+function readLocalTutorHistory(userId: string): AiTutorMessage[] {
+  try {
+    const raw = localStorage.getItem(localTutorHistoryKey(userId));
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is AiTutorMessage =>
+          item && typeof item.id === 'string' &&
+          (item.role === 'user' || item.role === 'assistant') &&
+          typeof item.content === 'string',
+        ).slice(-120)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveLocalTutorHistory(userId: string, messages: AiTutorMessage[]): void {
+  try {
+    localStorage.setItem(localTutorHistoryKey(userId), JSON.stringify(messages.slice(-120)));
+  } catch {
+    // Server history remains authoritative if local storage is unavailable.
+  }
+}
+
 export function AiTutorSection({ user }: AiTutorSectionProps) {
   const [status, setStatus] = useState<AiServiceStatus>({
     available: true,
@@ -30,6 +58,8 @@ export function AiTutorSection({ user }: AiTutorSectionProps) {
   const listEndRef = useRef<HTMLDivElement | null>(null);
 
   async function loadTutor() {
+    const savedHistory = readLocalTutorHistory(user.id);
+    if (savedHistory.length > 0) setHistory(savedHistory);
     setLoading(true);
     setError(null);
     try {
@@ -42,6 +72,7 @@ export function AiTutorSection({ user }: AiTutorSectionProps) {
       ]);
       setStatus(tutorRes.status);
       setHistory(tutorRes.history);
+      saveLocalTutorHistory(user.id, tutorRes.history);
       setSubjects(subjRes.subjects);
       if (analyticsRes?.analytics) {
         setAnalytics(analyticsRes.analytics);
@@ -84,7 +115,9 @@ export function AiTutorSection({ user }: AiTutorSectionProps) {
           subjectId: selectedSubjectId || undefined,
         },
       });
-      setHistory((prev) => [...prev, ...res.messages]);
+      const nextHistory = [...history, ...res.messages].slice(-120);
+      setHistory(nextHistory);
+      saveLocalTutorHistory(user.id, nextHistory);
       setPrompt('');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Unable to reach AI Tutor right now.');
@@ -97,6 +130,7 @@ export function AiTutorSection({ user }: AiTutorSectionProps) {
     try {
       await apiRequest('/api/ai-tutor/history', { method: 'DELETE' });
       setHistory([]);
+      saveLocalTutorHistory(user.id, []);
     } catch {
       setError('Unable to clear conversation history.');
     }
