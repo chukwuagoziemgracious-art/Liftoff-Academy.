@@ -1,4 +1,4 @@
-name: Backend Verification & External Deploy
+name: Cloudflare Worker Verification
 
 on:
   push:
@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  verify-and-deploy-backend:
+  verify-cloudflare-worker:
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -58,8 +58,3 @@ jobs:
           cat /tmp/backend.log
           exit 1
 
-      - name: Trigger external hosting deploy webhook (optional)
-        if: ${{ github.ref == 'refs/heads/main' && secrets.BACKEND_DEPLOY_WEBHOOK_URL != '' }}
-        env:
-          DEPLOY_HOOK: ${{ secrets.BACKEND_DEPLOY_WEBHOOK_URL }}
-        run: curl -fsS -X POST "$DEPLOY_HOOK"
