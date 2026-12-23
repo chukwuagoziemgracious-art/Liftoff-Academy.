@@ -12,7 +12,8 @@
     "cap:android": "npx cap open android",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "deploy:worker": "npx wrangler deploy"
+    "deploy:worker": "npx wrangler deploy",
+    "postinstall": "node scripts/patch-iconv-lite-cloudflare.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^7",
