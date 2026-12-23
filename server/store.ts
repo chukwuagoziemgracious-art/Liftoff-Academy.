@@ -1283,6 +1283,12 @@ export class LiftOffStore {
             503,
           );
         }
+        if (process.env.LIFTOFF_RUNTIME === 'cloudflare') {
+          throw new StoreError(
+            'The existing academy snapshot was not found in the configured Supabase project. Refusing to initialize a blank academy or risk separating existing student records.',
+            503,
+          );
+        }
         const initial = createInitialDatabaseState();
         const nowIso = new Date().toISOString();
         const { error: upsertError } = await this.supabase.from('app_documents').upsert({
