@@ -585,9 +585,7 @@ export default function App() {
   useEffect(() => {
     if (!user || isUserAccessExpired(user)) return;
     refreshStudentContext();
-    if (typeof navigator !== 'undefined' && navigator.onLine) {
-      void handleSyncNow();
-    }
+    void handleSyncNow();
     const onOnline = () => {
       void handleSyncNow();
       void refreshStudentContext();
@@ -641,7 +639,6 @@ export default function App() {
 
     async function pollGroupActivity() {
       if (cancelled) return;
-      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       try {
         const res = await apiRequest<{
