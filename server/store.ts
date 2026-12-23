@@ -591,7 +591,15 @@ export class LiftOffStore {
 
     // Upgrade legacy starter syllabus topics to official IBASS reference topics while preserving custom UUID topics
     const ibassTopics = getInitialSyllabusTopics();
-    const rawTopics = Array.isArray(raw.syllabusTopics) ? raw.syllabusTopics : [];
+    const rawTopics = Array.isArray(raw.syllabusTopics)
+      ? raw.syllabusTopics.map((topic) => ({
+          ...topic,
+          // Older saved syllabus records may predate these optional list fields.
+          // Keep their content and IDs, but guarantee arrays for every consumer.
+          subtopics: Array.isArray(topic.subtopics) ? topic.subtopics : [],
+          objectives: Array.isArray(topic.objectives) ? topic.objectives : [],
+        }))
+      : [];
     const hasIbassOrSourcedTopics = rawTopics.some(
       (t) => t.id.startsWith('syl-ibass-') || Boolean(t.sourceUrl),
     );
