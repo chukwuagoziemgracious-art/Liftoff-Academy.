@@ -16,7 +16,8 @@
   },
   "vars": {
     "LIFTOFF_RUNTIME": "cloudflare",
-    "NODE_ENV": "production"
+    "NODE_ENV": "production",
+    "SUPABASE_URL": "https://tztehhfuuwmzxmjhbjot.supabase.co"
   },
   "observability": {
     "enabled": true
