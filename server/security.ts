@@ -8,6 +8,9 @@ function getSessionSecret(): string {
   if (process.env.SESSION_SECRET?.trim()) {
     return process.env.SESSION_SECRET.trim();
   }
+  if (process.env.LIFTOFF_RUNTIME === 'cloudflare') {
+    throw new Error('SESSION_SECRET must be configured for the Cloudflare runtime.');
+  }
   if (cachedSecret) {
     return cachedSecret;
   }
