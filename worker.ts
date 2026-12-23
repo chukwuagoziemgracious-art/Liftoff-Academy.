@@ -4,6 +4,14 @@ interface WorkerEnv {
   ASSETS: { fetch(request: Request): Promise<Response> };
   SUPABASE_URL?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
+  SESSION_SECRET?: string;
+  GEMINI_API_KEY?: string;
+  ADMIN_PASSCODE?: string;
+  ADMIN_SETUP_TOKEN?: string;
+  APP_URL?: string;
+  CORS_ALLOWED_ORIGINS?: string;
+  SMTP_USER?: string;
+  SMTP_PASS?: string;
 }
 
 interface WorkerExecutionContext {
@@ -23,12 +31,21 @@ async function getRuntime(env: WorkerEnv): Promise<Runtime> {
   // Populate the Node compatibility environment before importing server.ts, because
   // that module constructs LiftOffStore as part of its initialization.
   if (env.SUPABASE_URL) process.env.SUPABASE_URL = env.SUPABASE_URL;
-  if (env.SUPABASE_SERVICE_ROLE_KEY) {
-    process.env.SUPABASE_SERVICE_ROLE_KEY = env.SUPABASE_SERVICE_ROLE_KEY;
-  }
+  if (env.SUPABASE_SERVICE_ROLE_KEY) process.env.SUPABASE_SERVICE_ROLE_KEY = env.SUPABASE_SERVICE_ROLE_KEY;
+  if (env.SESSION_SECRET) process.env.SESSION_SECRET = env.SESSION_SECRET;
+  if (env.GEMINI_API_KEY) process.env.GEMINI_API_KEY = env.GEMINI_API_KEY;
+  if (env.ADMIN_PASSCODE) process.env.ADMIN_PASSCODE = env.ADMIN_PASSCODE;
+  if (env.ADMIN_SETUP_TOKEN) process.env.ADMIN_SETUP_TOKEN = env.ADMIN_SETUP_TOKEN;
+  if (env.APP_URL) process.env.APP_URL = env.APP_URL;
+  if (env.CORS_ALLOWED_ORIGINS) process.env.CORS_ALLOWED_ORIGINS = env.CORS_ALLOWED_ORIGINS;
+  if (env.SMTP_USER) process.env.SMTP_USER = env.SMTP_USER;
+  if (env.SMTP_PASS) process.env.SMTP_PASS = env.SMTP_PASS;
 
   if (!env.SUPABASE_URL?.trim() || !env.SUPABASE_SERVICE_ROLE_KEY?.trim()) {
-    throw new Error('Cloudflare Worker is missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY.');
+    throw new Error('Cloudflare Worker is missing Supabase configuration.');
+  }
+  if (!env.SESSION_SECRET?.trim() || env.SESSION_SECRET.trim().length < 32) {
+    throw new Error('Cloudflare Worker requires a stable SESSION_SECRET of at least 32 characters.');
   }
 
   if (!runtimePromise) {
