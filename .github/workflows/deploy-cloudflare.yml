@@ -2,6 +2,9 @@ name: Deploy LiftOff Academy to Cloudflare
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - migration/cloudflare-workers
 
 permissions:
   contents: read
