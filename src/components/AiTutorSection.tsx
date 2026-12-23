@@ -83,7 +83,7 @@ export function AiTutorSection({ user }: AiTutorSectionProps) {
     } catch (err) {
       if (err instanceof ApiError && err.isOffline) {
         setError(
-          'Personal AI Tutor requires an active internet connection. Use downloaded Lessons, Wounds to Wings Reader, or Offline Drills while disconnected.',
+          'LiftOff could not reach the tutor server just now. Your phone may still have internet. Your saved chat remains on this device; try sending again shortly.',
         );
       } else {
         setError(err instanceof ApiError ? err.message : 'Unable to load AI Tutor status.');
