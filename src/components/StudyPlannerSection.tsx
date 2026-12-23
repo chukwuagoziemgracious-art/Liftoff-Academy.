@@ -13,7 +13,14 @@ import {
   Target,
 } from 'lucide-react';
 import { apiRequest, ApiError } from '../lib/api';
-import { getOfflineBundle, queueOfflineAction } from '../lib/offlineDb';
+import {
+  getCachedReadingStats,
+  getCachedStudyPlan,
+  getOfflineBundle,
+  queueOfflineAction,
+  saveCachedReadingStats,
+  saveCachedStudyPlan,
+} from '../lib/offlineDb';
 import type {
   ReadingStats,
   StudyPlanSummary,
@@ -143,48 +150,75 @@ export function StudyPlannerSection({
   }
 
   async function loadAll() {
-    setLoading(true);
+    setError(null);
     setOfflineModeNotice(null);
-    try {
-      const [planRes, readRes] = await Promise.all([
-        apiRequest<{ isSunday: boolean; plan: StudyPlanSummary }>('/api/student/planner'),
-        apiRequest<{ isSunday: boolean; stats: ReadingStats }>('/api/student/reading'),
-      ]);
-      setPlan(planRes.plan);
-      setIsSunday(planRes.isSunday || readRes.isSunday);
-      setStats(readRes.stats);
-      emitReadingUpdated(readRes.stats);
-      if (readRes.stats.activeSession) {
-        setSelectedTimerSubject(readRes.stats.activeSession.subjectId);
+
+    // Paint the last saved desk first. Network refresh must never block a usable planner.
+    const [savedPlan, savedStats, bundle] = await Promise.all([
+      getCachedStudyPlan(),
+      getCachedReadingStats(),
+      getOfflineBundle(),
+    ]);
+    const localPlan = savedPlan ?? bundle?.studyPlan ?? null;
+    const localStats = savedStats ?? (localPlan ? {
+      dailyTargetMinutes: 180,
+      todaySeconds: 0,
+      remainingTodaySeconds: 180 * 60,
+      weeklySeconds: 0,
+      totalHours: 0,
+      streakDays: 0,
+      missedDays: 0,
+      consistencyPercentage: 0,
+      activeSession: null,
+      recentLogs: [],
+      encouragement: 'Saved study desk loaded. Your planner is ready while the connection refreshes.',
+    } satisfies ReadingStats : null);
+
+    if (localPlan) setPlan(localPlan);
+    if (localStats) {
+      setStats(localStats);
+      emitReadingUpdated(localStats);
+      if (localStats.activeSession) setSelectedTimerSubject(localStats.activeSession.subjectId);
+    }
+    setLoading(!localPlan || !localStats);
+
+    let plannerFailed = false;
+    let readingFailed = false;
+    const [planResult, readingResult] = await Promise.allSettled([
+      apiRequest<{ isSunday: boolean; plan: StudyPlanSummary }>('/api/student/planner', { timeoutMs: 8_000 }),
+      apiRequest<{ isSunday: boolean; stats: ReadingStats }>('/api/student/reading', { timeoutMs: 8_000 }),
+    ]);
+
+    if (planResult.status === 'fulfilled') {
+      setPlan(planResult.value.plan);
+      void saveCachedStudyPlan(planResult.value.plan);
+      setIsSunday(planResult.value.isSunday);
+    } else {
+      plannerFailed = true;
+    }
+    if (readingResult.status === 'fulfilled') {
+      setStats(readingResult.value.stats);
+      void saveCachedReadingStats(readingResult.value.stats);
+      setIsSunday((current) => current || readingResult.value.isSunday);
+      emitReadingUpdated(readingResult.value.stats);
+      if (readingResult.value.stats.activeSession) {
+        setSelectedTimerSubject(readingResult.value.stats.activeSession.subjectId);
       }
       setLiveTickOffset(0);
-    } catch (err) {
-      const cached = await getOfflineBundle();
-      if (cached?.studyPlan) {
-        setPlan(cached.studyPlan);
-        setStats({
-          dailyTargetMinutes: 180,
-          todaySeconds: 0,
-          remainingTodaySeconds: 180 * 60,
-          weeklySeconds: 0,
-          totalHours: 0,
-          streakDays: 0,
-          missedDays: 0,
-          consistencyPercentage: 0,
-          activeSession: null,
-          recentLogs: [],
-          encouragement:
-            'Offline study pack loaded. Your reading desk is ready—log completed minutes offline anytime.',
-        });
-        setOfflineModeNotice(
-          'Offline mode: viewing your downloaded study desk. Completed topics and reading minutes queue automatically for sync.',
-        );
-      } else {
-        setError(err instanceof ApiError ? err.message : 'Unable to load study planner.');
-      }
-    } finally {
-      setLoading(false);
+    } else {
+      readingFailed = true;
     }
+
+    if (plannerFailed || readingFailed) {
+      if (!localPlan || !localStats) {
+        setError('Could not reach the server. Connect briefly to load your study desk, then it will stay available offline.');
+      } else {
+        setOfflineModeNotice('Weak connection: showing your saved study desk. Your saved progress remains available; changes will sync when the network returns.');
+      }
+    } else {
+      setOfflineModeNotice(null);
+    }
+    setLoading(false);
   }
 
   useEffect(() => {
@@ -211,6 +245,7 @@ export function StudyPlannerSection({
         body: action === 'start' ? { subjectId: selectedTimerSubject } : undefined,
       });
       setStats(res.stats);
+      void saveCachedReadingStats(res.stats);
       emitReadingUpdated(res.stats);
       setLiveTickOffset(0);
     } catch (err) {
@@ -246,6 +281,7 @@ export function StudyPlannerSection({
         remainingTodaySeconds: Math.max(0, prev.remainingTodaySeconds - secs),
       };
       emitReadingUpdated(next);
+      void saveCachedReadingStats(next);
       return next;
     });
     setOfflineModeNotice(
@@ -256,33 +292,49 @@ export function StudyPlannerSection({
   async function handleToggleTopic(topicId: string) {
     const existing = plan?.schedule.flatMap((d) => d.topics).find((t) => t.topicId === topicId);
     const nextCompleted = !(existing?.completed ?? false);
+    const applyLocalChange = (current: StudyPlanSummary | null) => current ? {
+      ...current,
+      completedTopicsCount: Math.max(0, current.completedTopicsCount + (nextCompleted ? 1 : -1)),
+      remainingTopicsCount: Math.max(0, current.remainingTopicsCount + (nextCompleted ? -1 : 1)),
+      schedule: current.schedule.map((day) => ({
+        ...day,
+        topics: day.topics.map((topic) =>
+          topic.topicId === topicId ? { ...topic, completed: nextCompleted } : topic,
+        ),
+      })),
+    } : current;
+
+    // Update the screen immediately; slow connections must not make the checkbox feel frozen.
+    const optimisticPlan = applyLocalChange(plan);
+    setPlan(optimisticPlan);
+    if (optimisticPlan) void saveCachedStudyPlan(optimisticPlan);
+
     try {
-      await apiRequest(`/api/student/syllabus/${topicId}/complete`, { method: 'POST' });
-      const res = await apiRequest<{ isSunday: boolean; plan: StudyPlanSummary }>(
-        '/api/student/planner',
-      );
-      setPlan(res.plan);
-    } catch {
-      await queueOfflineAction({
-        type: 'syllabus_complete',
-        topicId,
-        completed: nextCompleted,
+      await apiRequest(`/api/student/syllabus/${topicId}/complete`, {
+        method: 'POST',
+        timeoutMs: 7_000,
       });
-      await onQueuedOfflineAction?.();
-      setPlan((prev) =>
-        prev
-          ? {
-              ...prev,
-              schedule: prev.schedule.map((day) => ({
-                ...day,
-                topics: day.topics.map((t) =>
-                  t.topicId === topicId ? { ...t, completed: nextCompleted } : t,
-                ),
-              })),
-            }
-          : prev,
-      );
-      setOfflineModeNotice('Topic status saved offline and queued for sync.');
+      setOfflineModeNotice(null);
+    } catch (err) {
+      if (err instanceof ApiError && !err.isOffline && err.status < 500) {
+        setError(err.message);
+        setPlan(plan ?? null);
+        if (plan) void saveCachedStudyPlan(plan);
+        return;
+      }
+      try {
+        await queueOfflineAction({
+          type: 'syllabus_complete',
+          topicId,
+          completed: nextCompleted,
+        });
+        await onQueuedOfflineAction?.();
+        setOfflineModeNotice('Saved on this phone. This topic will sync automatically when the connection returns.');
+      } catch (queueError) {
+        setError(queueError instanceof Error ? queueError.message : 'Could not save this change offline.');
+        setPlan(plan ?? null);
+        if (plan) void saveCachedStudyPlan(plan);
+      }
     }
   }
 
