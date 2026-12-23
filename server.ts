@@ -569,11 +569,23 @@ function formatBackendStorageError(err: unknown, fallback: string): string {
 app.get('/api/health', async (_req, res) => {
   let databaseReady = true;
   let databaseIssue: string | null = null;
+  let diagnostic: Record<string, unknown> | null = null;
   try {
     await store.loadState();
   } catch (err) {
     databaseReady = false;
     databaseIssue = formatBackendStorageError(err, 'Backend storage could not be initialized.');
+    const value = err && typeof err === 'object' ? err as Record<string, unknown> : {};
+    diagnostic = {
+      type: typeof err,
+      name: String(value.name || ''),
+      message: String(value.message || ''),
+      code: String(value.code || ''),
+      details: String(value.details || ''),
+      hint: String(value.hint || ''),
+      stack: err instanceof Error ? err.stack?.split('\\n').slice(0, 10) : null,
+      serialized: (() => { try { return JSON.stringify(err); } catch { return String(err); } })(),
+    };
     console.error('[LiftOff Healthcheck] Storage check failed:', err);
   }
   res.status(databaseReady ? 200 : 503).json({
@@ -582,6 +594,7 @@ app.get('/api/health', async (_req, res) => {
     storageMode: store.isSupabaseMode() ? 'supabase' : 'local',
     databaseReady,
     databaseIssue,
+    ...(diagnostic ? { diagnostic } : {}),
     timestamp: new Date().toISOString(),
   });
 });
