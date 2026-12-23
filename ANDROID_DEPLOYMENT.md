@@ -23,7 +23,7 @@ Set these as Worker bindings/secrets in Cloudflare. Never place secret values in
 | `SESSION_SECRET` | Secret | Yes | Signs administrator/student sessions |
 | `GEMINI_API_KEY` | Secret | Required for AI tutoring | Server-side AI tutor and tutorial responses |
 | `BREVO_API_KEY` or `RESEND_API_KEY` | Secret | Optional | HTTP email provider for password recovery |
-| `EMAIL_FROM` | Variable/Secret | Required when email provider is configured | Verified sender address for password-reset emails |
+| `EMAIL_FROM` | Secret | Required when email provider is configured | Verified sender address for password-reset emails |
 | `ADMIN_PASSCODE` | Secret | Optional | Alternative administrator sign-in passcode |
 | `ADMIN_SETUP_TOKEN` | Secret | Optional | First administrator setup and emergency recovery |
 | `TZ` | Variable | Recommended | Set to `Africa/Lagos` for Nigerian schedules |
