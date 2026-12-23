@@ -10,15 +10,15 @@ Set these in the Cloudflare Worker settings (Secrets / Variables). Do not commit
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `SESSION_SECRET`
 - `GEMINI_API_KEY`
-- `BREVO_API_KEY` or `RESEND_API_KEY` (HTTP email provider for password recovery)
-- `EMAIL_FROM` (a sender address verified with the selected provider; required when either email API key is configured)
+- `BREVO_API_KEY` (the retained password-reset email provider)
+- `EMAIL_FROM` (the verified Brevo sender address)
 - `ADMIN_PASSCODE` (if the current admin login uses it)
 - `ADMIN_SETUP_TOKEN` (if first-run admin setup is still pending)
 
 Optional configuration variables:
 
 - `APP_URL` and `CORS_ALLOWED_ORIGINS` may be set when using a separate web origin.
-- Do not rely on SMTP credentials in Cloudflare Workers; password recovery should use the Brevo or Resend HTTP API.
+- Do not rely on SMTP credentials in Cloudflare Workers; password recovery uses the Brevo HTTP API.
 
 The Worker deliberately fails closed if Supabase credentials are missing. It must never initialize a fresh local database in Cloudflare.
 
@@ -30,7 +30,7 @@ The Worker deliberately fails closed if Supabase credentials are missing. It mus
 - Worker entry: `worker.ts`
 - Static frontend assets: `dist/`
 
-The deployment must use the `migration/cloudflare-workers` branch until validation is complete. The GitHub deployment workflow is manual (`workflow_dispatch`). Configure these GitHub Actions secrets before running it: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `SUPABASE_SERVICE_ROLE_KEY`, `SESSION_SECRET`, and `GEMINI_API_KEY`. Add `BREVO_API_KEY` or `RESEND_API_KEY` plus `EMAIL_FROM` for password recovery; add `ADMIN_PASSCODE` and `ADMIN_SETUP_TOKEN` when required. Never commit secret values.
+The deployment must use the `migration/cloudflare-workers` branch until validation is complete. The GitHub deployment workflow is manual (`workflow_dispatch`). Configure these GitHub Actions secrets before running it: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `SUPABASE_SERVICE_ROLE_KEY`, `SESSION_SECRET`, and `GEMINI_API_KEY`. Add the existing `BREVO_API_KEY` and verified `EMAIL_FROM` for password recovery; add `ADMIN_PASSCODE` and `ADMIN_SETUP_TOKEN` when required. Never commit secret values.
 
 Do not merge this branch into `main` merely because the build succeeds.
 
