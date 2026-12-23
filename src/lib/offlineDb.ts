@@ -11,6 +11,7 @@ import type {
   Quiz,
   QuizQuestionPublic,
   RevisionItem,
+  ReadingStats,
   StudyPlan,
   SubjectSummary,
   SyllabusTopic,
@@ -62,6 +63,8 @@ const STORE_KV = 'kv';
 const STORE_QUEUE = 'sync_queue';
 
 const BUNDLE_KEY = 'study_pack';
+const CACHED_STUDY_PLAN_KEY = 'cached_study_plan_v1';
+const CACHED_READING_STATS_KEY = 'cached_reading_stats_v1';
 const BOOKMARK_LESSONS_KEY = 'bookmarked_lessons';
 
 function openOfflineDb(): Promise<IDBDatabase> {
@@ -163,6 +166,22 @@ export async function downloadOfflineBundle(subjectIds?: string[]): Promise<Offl
     await saveCachedSundayPassage(payload.sundayPassage);
   }
   return payload;
+}
+
+export async function saveCachedStudyPlan(plan: StudyPlan): Promise<void> {
+  await kvSet<StudyPlan>(CACHED_STUDY_PLAN_KEY, plan);
+}
+
+export async function getCachedStudyPlan(): Promise<StudyPlan | null> {
+  return kvGet<StudyPlan>(CACHED_STUDY_PLAN_KEY);
+}
+
+export async function saveCachedReadingStats(stats: ReadingStats): Promise<void> {
+  await kvSet<ReadingStats>(CACHED_READING_STATS_KEY, stats);
+}
+
+export async function getCachedReadingStats(): Promise<ReadingStats | null> {
+  return kvGet<ReadingStats>(CACHED_READING_STATS_KEY);
 }
 
 export async function clearOfflineBundle(): Promise<void> {
@@ -330,9 +349,10 @@ export async function queueOfflineAction(
       const req = tx.objectStore(STORE_QUEUE).put(entry);
       req.onsuccess = () => resolve();
       req.onerror = () => reject(req.error);
+      tx.onabort = () => reject(tx.error ?? new Error('Offline queue transaction was aborted.'));
     });
   } catch {
-    // Ignore
+    throw new Error('This action could not be saved on this phone. Free up device storage and try again.');
   }
   return getPendingSyncCount();
 }
