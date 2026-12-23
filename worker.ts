@@ -7,7 +7,6 @@ interface WorkerEnv {
   SESSION_SECRET?: string;
   GEMINI_API_KEY?: string;
   BREVO_API_KEY?: string;
-  RESEND_API_KEY?: string;
   EMAIL_FROM?: string;
   ADMIN_PASSCODE?: string;
   ADMIN_SETUP_TOKEN?: string;
@@ -36,7 +35,6 @@ async function getRuntime(env: WorkerEnv): Promise<Runtime> {
   if (env.SESSION_SECRET) process.env.SESSION_SECRET = env.SESSION_SECRET;
   if (env.GEMINI_API_KEY) process.env.GEMINI_API_KEY = env.GEMINI_API_KEY;
   if (env.BREVO_API_KEY) process.env.BREVO_API_KEY = env.BREVO_API_KEY;
-  if (env.RESEND_API_KEY) process.env.RESEND_API_KEY = env.RESEND_API_KEY;
   if (env.EMAIL_FROM) process.env.EMAIL_FROM = env.EMAIL_FROM;
   if (env.ADMIN_PASSCODE) process.env.ADMIN_PASSCODE = env.ADMIN_PASSCODE;
   if (env.ADMIN_SETUP_TOKEN) process.env.ADMIN_SETUP_TOKEN = env.ADMIN_SETUP_TOKEN;
