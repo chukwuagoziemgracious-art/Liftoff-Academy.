@@ -63,7 +63,9 @@ export default {
       ctx.waitUntil(runtime.store.flushPersist({ strict: true }));
       return response;
     } catch (error) {
-      console.error('[LiftOff Worker] API request failed:', error);
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      const errorStack = error instanceof Error ? error.stack : undefined;
+      console.error('[LiftOff Worker] API request failed:', errorMessage, errorStack);
       return Response.json(
         { error: 'LiftOff could not complete this request. Please try again.' },
         { status: 503 },
