@@ -17,7 +17,7 @@ function walk(directory) {
         if (browser && typeof browser === 'object' &&
             (browser['./lib/streams'] === false || browser['./lib/extend-node'] === false)) {
           delete pkg.browser;
-          fs.writeFileSync(packageFile, JSON.stringify(pkg, null, 2) + '\n');
+          fs.writeFileSync(packageFile, JSON.stringify(pkg, null, 2) + String.fromCharCode(10));
           patched++;
         }
       }
@@ -27,6 +27,4 @@ function walk(directory) {
 }
 
 walk(root);
-console.log(patched
-  ? \`Patched \${patched} iconv-lite package(s) for Cloudflare Workers Node.js streams compatibility.\`
-  : 'No incompatible iconv-lite browser mappings found.');
+console.log('Patched iconv-lite packages: ' + patched);
