@@ -80,7 +80,11 @@ jobs:
             sleep 5
           done
           echo "Final health response:"
-          cat /tmp/liftoff-health.json 2>/dev/null || true
+          if gzip -t /tmp/liftoff-health.json 2>/dev/null; then
+            gzip -dc /tmp/liftoff-health.json || true
+          else
+            cat /tmp/liftoff-health.json 2>/dev/null || true
+          fi
           echo
           echo "Worker health check failed. Do not merge the migration branch or distribute an APK." >&2
           exit 1
