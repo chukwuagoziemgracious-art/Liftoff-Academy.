@@ -17,8 +17,6 @@ Set these in the Cloudflare Worker settings (Secrets / Variables). Do not commit
 
 Optional configuration variables:
 
-- `APP_URL`
-- `CORS_ALLOWED_ORIGINS`
 - `APP_URL` and `CORS_ALLOWED_ORIGINS` may be set when using a separate web origin.
 - Do not rely on SMTP credentials in Cloudflare Workers; password recovery should use the Brevo or Resend HTTP API.
 
@@ -36,7 +34,7 @@ The deployment must use the `migration/cloudflare-workers` branch until validati
 
 Do not merge this branch into `main` merely because the build succeeds.
 
-## Validation required before switching the Android app
+## Validation required before merging to main and distributing the Android app
 
 1. Confirm Worker deployment is healthy.
 2. Verify `/api/health` reports Supabase storage.
