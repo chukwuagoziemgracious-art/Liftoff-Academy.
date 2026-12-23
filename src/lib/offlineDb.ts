@@ -366,10 +366,6 @@ export async function syncPendingOfflineActions(): Promise<{
   if (pending.length === 0) {
     return { processedCount: 0, skippedDuplicates: 0, remaining: 0 };
   }
-  if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    return { processedCount: 0, skippedDuplicates: 0, remaining: pending.length };
-  }
-
   const res = await apiRequest<{ processedCount: number; skippedDuplicates: number }>(
     '/api/student/offline-sync',
     {
