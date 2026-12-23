@@ -13,8 +13,6 @@ interface WorkerEnv {
   ADMIN_SETUP_TOKEN?: string;
   APP_URL?: string;
   CORS_ALLOWED_ORIGINS?: string;
-  SMTP_USER?: string;
-  SMTP_PASS?: string;
 }
 
 interface WorkerExecutionContext {
@@ -44,8 +42,6 @@ async function getRuntime(env: WorkerEnv): Promise<Runtime> {
   if (env.ADMIN_SETUP_TOKEN) process.env.ADMIN_SETUP_TOKEN = env.ADMIN_SETUP_TOKEN;
   if (env.APP_URL) process.env.APP_URL = env.APP_URL;
   if (env.CORS_ALLOWED_ORIGINS) process.env.CORS_ALLOWED_ORIGINS = env.CORS_ALLOWED_ORIGINS;
-  if (env.SMTP_USER) process.env.SMTP_USER = env.SMTP_USER;
-  if (env.SMTP_PASS) process.env.SMTP_PASS = env.SMTP_PASS;
 
   if (!env.SUPABASE_URL?.trim() || !env.SUPABASE_SERVICE_ROLE_KEY?.trim()) {
     throw new Error('Cloudflare Worker is missing Supabase configuration.');
