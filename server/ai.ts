@@ -126,10 +126,10 @@ export async function generatePersonalTutorReply(params: {
     const conversationLines = params.history
       .slice(-30)
       .map((m) => `${m.role === 'user' ? 'Student' : 'Tutor'}: ${m.content.slice(0, 2400)}`)
-      .join('\\n\\n');
+      .join('\n\n');
 
     const prompt = conversationLines
-      ? `This is an ongoing tutoring conversation. Use the prior messages as actual context, remember explanations and decisions already made, and continue from where the student left off. If the student refers to something discussed earlier, use the conversation history below rather than asking them to repeat it.\\n\\nConversation history (up to the last 15 exchanges):\\n${conversationLines}\\n\\nStudent's new message: ${params.userMessage}`
+      ? `This is an ongoing tutoring conversation. Use the prior messages as actual context, remember explanations and decisions already made, and continue from where the student left off. If the student refers to something discussed earlier, use the conversation history below rather than asking them to repeat it.\n\nConversation history (up to the last 15 exchanges):\n${conversationLines}\n\nStudent's new message: ${params.userMessage}`
       : params.userMessage;
 
     const response = await generateWithFallback(ai, (model) => ({
