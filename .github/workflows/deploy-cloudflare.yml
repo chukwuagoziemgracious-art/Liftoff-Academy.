@@ -49,8 +49,6 @@ jobs:
           EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
           ADMIN_PASSCODE: ${{ secrets.ADMIN_PASSCODE }}
           ADMIN_SETUP_TOKEN: ${{ secrets.ADMIN_SETUP_TOKEN }}
-          SMTP_USER: ${{ secrets.SMTP_USER }}
-          SMTP_PASS: ${{ secrets.SMTP_PASS }}
         run: |
           set -euo pipefail
           for name in SUPABASE_SERVICE_ROLE_KEY SESSION_SECRET GEMINI_API_KEY; do
