@@ -594,10 +594,9 @@ export default function App() {
 
     let removeNetworkListener: (() => Promise<void>) | undefined;
     if (Capacitor.isNativePlatform()) {
-      void Network.addListener('networkStatusChange', (status) => {
-        if (status.connected) {
-          onOnline();
-        }
+      void Network.addListener('networkStatusChange', () => {
+        // Treat plugin events as a reason to retry; never trust them as the internet test.
+        onOnline();
       })
         .then((handle) => {
           removeNetworkListener = () => handle.remove();
