@@ -88,12 +88,7 @@ export default {
       const errorStack = error instanceof Error ? error.stack : undefined;
       console.error('[LiftOff Worker] API request failed:', errorMessage, errorStack);
       return Response.json(
-        {
-          error: 'LiftOff could not complete this request. Please try again.',
-          ...(url.pathname === '/api/health'
-            ? { diagnostic: errorMessage, stack: errorStack?.split('\\n').slice(0, 5) }
-            : {}),
-        },
+        { error: 'LiftOff could not complete this request. Please try again.' },
         { status: 503 },
       );
     }
