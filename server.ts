@@ -1895,7 +1895,7 @@ app.get('/api/ai-tutor/status', requireAuth, async (req: AuthenticatedRequest, r
     const status = getAiAvailability(true);
     const history = state.aiTutorMessages
       .filter((m) => m.userId === req.authUser!.id)
-      .slice(-40);
+      .slice(-120);
     res.json({ status, history });
   } catch {
     res.status(500).json({ error: 'Unable to check AI Tutor status.' });
@@ -1969,7 +1969,7 @@ app.post('/api/ai-tutor/chat', requireAuth, async (req: AuthenticatedRequest, re
 
     const history = state.aiTutorMessages
       .filter((m) => m.userId === user.id)
-      .slice(-10)
+      .slice(-30)
       .map((m) => ({ role: m.role, content: m.content }));
 
     const analytics = buildLearningAnalytics(state, user);
@@ -2042,6 +2042,8 @@ app.post('/api/ai-tutor/chat', requireAuth, async (req: AuthenticatedRequest, re
       draft.aiTutorMessages.push(userMsg, aiMsg);
       return [userMsg, aiMsg];
     });
+    // Confirm durable storage before reporting the assistant reply as saved.
+    await store.flushPersist({ strict: true });
 
     res.json({ messages: saved });
   } catch {
