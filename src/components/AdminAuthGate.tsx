@@ -298,7 +298,7 @@ export function AdminAuthGate({
                       value={adminSetupToken}
                       onChange={(e) => setAdminSetupToken(e.target.value)}
                       autoComplete="off"
-                      placeholder="Enter the token configured on Render"
+                      placeholder="Enter the token configured in Cloudflare"
                       className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
                     />
                   </div>
@@ -412,7 +412,7 @@ export function AdminAuthGate({
                       value={adminSetupToken}
                       onChange={(e) => setAdminSetupToken(e.target.value)}
                       autoComplete="off"
-                      placeholder="Enter the token configured on Render"
+                      placeholder="Enter the token configured in Cloudflare"
                       className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
                     />
                   </div>
