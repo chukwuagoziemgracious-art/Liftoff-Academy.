@@ -1,6 +1,5 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
+import ibassSyllabusJson from './ibass-syllabus.json';
 import type {
   AppReleaseRecord,
   LessonConceptCheck,
@@ -652,9 +651,7 @@ interface RawIbassRecord {
 }
 
 export function getInitialSyllabusTopics(): StoredSyllabusTopic[] {
-  const ibassPath = path.resolve(process.cwd(), 'server/ibass-syllabus.json');
-  const rawJson = fs.readFileSync(ibassPath, 'utf8');
-  const parsed = JSON.parse(rawJson) as RawIbassRecord[];
+  const parsed = ibassSyllabusJson as RawIbassRecord[];
 
   const perSubjectOrder: Record<string, number> = {};
   return parsed.map((item, idx) => {
