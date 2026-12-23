@@ -280,7 +280,7 @@ export async function apiRequest<T>(
         throw new ApiError(
           isAbort
             ? 'The server is taking too long to respond. Please check your connection and try again.'
-            : 'You appear to be offline or unable to reach the LiftOff server.',
+            : 'LiftOff could not reach its server just now. Your phone may still have internet; please retry in a moment.',
           0,
           true,
         );
