@@ -251,7 +251,7 @@ export function StudyPlannerSection({
     } catch (err) {
       setError(
         err instanceof ApiError && err.isOffline
-          ? 'Live reading timer requires internet; use the Offline Reading Log below to record study minutes while disconnected.'
+          ? 'Could not reach the LiftOff server to update the live timer. Your phone may still have internet; use the offline reading log if needed.'
           : err instanceof ApiError
             ? err.message
             : 'Timer update failed.',
