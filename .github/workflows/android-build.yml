@@ -95,20 +95,25 @@ jobs:
         working-directory: android
         run: |
           set -euo pipefail
-          OLD_APK="$RUNNER_TEMP/liftoff-v1.0.5.apk"
-          curl -fL --retry 3 --retry-delay 2 "https://github.com/chukwuagoziemgracious-art/Liftoff-Academy./releases/download/v1.0.5/app-release.apk" -o "$OLD_APK"
+          OLD_APK_V103="$RUNNER_TEMP/liftoff-v1.0.3.apk"
+          OLD_APK_V105="$RUNNER_TEMP/liftoff-v1.0.5.apk"
+          NEW_APK="app/build/outputs/apk/release/app-release.apk"
+          curl -fL --retry 3 --retry-delay 2 "https://github.com/chukwuagoziemgracious-art/Liftoff-Academy./releases/download/v1.0.3/app-release.apk" -o "$OLD_APK_V103"
+          curl -fL --retry 3 --retry-delay 2 "https://github.com/chukwuagoziemgracious-art/Liftoff-Academy./releases/download/v1.0.5/app-release.apk" -o "$OLD_APK_V105"
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           test -x "$APKSIGNER"
-          "$APKSIGNER" verify --verbose --print-certs "$OLD_APK" | tee "$RUNNER_TEMP/old-signature.txt"
-          "$APKSIGNER" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk | tee "$RUNNER_TEMP/new-signature.txt"
-          OLD_CERT="$(sed -n 's/.*certificate SHA-256 digest: //p' "$RUNNER_TEMP/old-signature.txt" | head -n 1 | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          "$APKSIGNER" verify --verbose --print-certs "$OLD_APK_V103" | tee "$RUNNER_TEMP/v1.0.3-signature.txt"
+          "$APKSIGNER" verify --verbose --print-certs "$OLD_APK_V105" | tee "$RUNNER_TEMP/v1.0.5-signature.txt"
+          "$APKSIGNER" verify --verbose --print-certs "$NEW_APK" | tee "$RUNNER_TEMP/new-signature.txt"
+          OLD_CERT_V103="$(sed -n 's/.*certificate SHA-256 digest: //p' "$RUNNER_TEMP/v1.0.3-signature.txt" | head -n 1 | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          OLD_CERT_V105="$(sed -n 's/.*certificate SHA-256 digest: //p' "$RUNNER_TEMP/v1.0.5-signature.txt" | head -n 1 | tr -d ':' | tr '[:upper:]' '[:lower:]')"
           NEW_CERT="$(sed -n 's/.*certificate SHA-256 digest: //p' "$RUNNER_TEMP/new-signature.txt" | head -n 1 | tr -d ':' | tr '[:upper:]' '[:lower:]')"
-          test -n "$OLD_CERT" && test -n "$NEW_CERT"
-          if [ "$OLD_CERT" != "$NEW_CERT" ]; then
-            echo "ERROR: New APK signing certificate differs from the published v1.0.5 app. It cannot safely update that installation."
+          test -n "$OLD_CERT_V103" && test -n "$OLD_CERT_V105" && test -n "$NEW_CERT"
+          if [ "$OLD_CERT_V103" != "$NEW_CERT" ] || [ "$OLD_CERT_V105" != "$NEW_CERT" ]; then
+            echo "ERROR: New APK signing certificate differs from v1.0.3 or v1.0.5. It cannot safely update those installations."
             exit 1
           fi
-          echo "Verified: new APK uses the same signing certificate as v1.0.5."
+          echo "Verified: new APK matches the signing certificates of both v1.0.3 and v1.0.5."
           aapt dump badging app/build/outputs/apk/release/app-release.apk > "$RUNNER_TEMP/new-apk-badging.txt"
           grep -F "package: name='com.abbasonhub.liftoffacademy' versionCode='5' versionName='1.0.6'" "$RUNNER_TEMP/new-apk-badging.txt"
 
