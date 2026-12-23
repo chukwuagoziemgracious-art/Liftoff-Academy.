@@ -906,10 +906,28 @@ export class LiftOffStore {
       quizAttempts: raw.quizAttempts ?? [],
       channels: mergedChannels,
       messages: raw.messages ?? defaults.messages,
-      tutorialSessions: raw.tutorialSessions ?? [],
-      assignments: raw.assignments ?? [],
+      tutorialSessions: Array.isArray(raw.tutorialSessions)
+        ? raw.tutorialSessions.map((session) => ({
+            ...session,
+            messages: Array.isArray(session.messages) ? session.messages : [],
+          }))
+        : [],
+      assignments: Array.isArray(raw.assignments)
+        ? raw.assignments.map((assignment) => ({
+            ...assignment,
+            questions: Array.isArray(assignment.questions) ? assignment.questions : [],
+            rankings: Array.isArray(assignment.rankings) ? assignment.rankings : [],
+          }))
+        : [],
       mockQuestions: mergedMockQuestions,
-      mockPapers: raw.mockPapers ?? [],
+      mockPapers: Array.isArray(raw.mockPapers)
+        ? raw.mockPapers.map((paper) => ({
+            ...paper,
+            questionIds: Array.isArray(paper.questionIds) ? paper.questionIds : [],
+            subjectNames: Array.isArray(paper.subjectNames) ? paper.subjectNames : [],
+            subjectCounts: Array.isArray(paper.subjectCounts) ? paper.subjectCounts : [],
+          }))
+        : [],
       mockAttempts: raw.mockAttempts ?? [],
       weeklyLeaderboards: raw.weeklyLeaderboards ?? [],
       biblePassages: (() => {
