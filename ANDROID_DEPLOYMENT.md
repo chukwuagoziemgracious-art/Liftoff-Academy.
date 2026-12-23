@@ -79,3 +79,6 @@ Cloudflare Cron Triggers are configured in `wrangler.jsonc`. The Worker schedule
 - Cloudflare Worker verification checks validate the bundle; they do not replace live runtime tests against the existing Supabase project.
 
 No Render, Railway, Fly.io, VPS, or other backend host is part of the production architecture.
+## 7. Isolated Android release candidate
+
+The `release/cloudflare-v1.0.6` branch builds a signed candidate using the existing Android signing key and checks that its signing certificate matches the previously published v1.0.5 APK before the candidate artifact is accepted. This branch does not publish a public release or change `main`.
