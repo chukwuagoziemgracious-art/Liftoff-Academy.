@@ -310,19 +310,24 @@ export async function apiRequest<T>(
       return data as T;
     };
 
-    try {
-      return await executeOnce();
-    } catch (err) {
-      const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
-      const transientGet =
-        method === 'GET' &&
-        isOnline &&
-        err instanceof ApiError &&
-        (err.isOffline || err.status === 502 || err.status === 503 || err.status === 504);
-      if (!transientGet) throw err;
-      await new Promise((r) => setTimeout(r, 550));
-      return executeOnce();
+    const maxAttempts = method === 'GET' ? 3 : 1;
+    let lastError: unknown;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      try {
+        return await executeOnce();
+      } catch (err) {
+        lastError = err;
+        const retryable =
+          err instanceof ApiError &&
+          (err.isOffline || err.status === 408 || err.status === 425 ||
+            err.status === 429 || err.status === 500 || err.status === 502 ||
+            err.status === 503 || err.status === 504);
+        if (!retryable || attempt === maxAttempts) throw err;
+        // navigator.onLine is unreliable in Android WebViews; let the real request decide.
+        await new Promise((resolve) => setTimeout(resolve, attempt * 650));
+      }
     }
+    throw lastError;
   };
 
   if (!dedupeKey) {
