@@ -96,9 +96,7 @@ jobs:
         run: |
           set -euo pipefail
           OLD_APK="$RUNNER_TEMP/liftoff-v1.0.5.apk"
-          curl -fL --retry 3 --retry-delay 2 \\
-            "https://github.com/chukwuagoziemgracious-art/Liftoff-Academy./releases/download/v1.0.5/app-release.apk" \\
-            -o "$OLD_APK"
+          curl -fL --retry 3 --retry-delay 2 "https://github.com/chukwuagoziemgracious-art/Liftoff-Academy./releases/download/v1.0.5/app-release.apk" -o "$OLD_APK"
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           test -x "$APKSIGNER"
           "$APKSIGNER" verify --verbose --print-certs "$OLD_APK" | tee "$RUNNER_TEMP/old-signature.txt"
