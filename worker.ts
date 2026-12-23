@@ -30,6 +30,9 @@ async function getRuntime(env: WorkerEnv): Promise<Runtime> {
   // Worker secrets are request bindings, not reliably available during module evaluation.
   // Populate the Node compatibility environment before importing server.ts, because
   // that module constructs LiftOffStore as part of its initialization.
+  // Set the runtime explicitly before server.ts is imported. Do not rely only on
+  // nodejs_compat_populate_process_env to expose Wrangler vars to process.env.
+  process.env.LIFTOFF_RUNTIME = 'cloudflare';
   if (env.SUPABASE_URL) process.env.SUPABASE_URL = env.SUPABASE_URL;
   if (env.SUPABASE_SERVICE_ROLE_KEY) process.env.SUPABASE_SERVICE_ROLE_KEY = env.SUPABASE_SERVICE_ROLE_KEY;
   if (env.SESSION_SECRET) process.env.SESSION_SECRET = env.SESSION_SECRET;
