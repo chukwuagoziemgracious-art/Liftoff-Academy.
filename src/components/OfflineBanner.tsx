@@ -19,6 +19,7 @@ export function OfflineBanner({
   useEffect(() => {
     let active = true;
     let probeSequence = 0;
+    let consecutiveFailures = 0;
     let removeNetworkListener: (() => Promise<void>) | undefined;
 
     const probeServer = async () => {
@@ -34,10 +35,21 @@ export function OfflineBanner({
         });
         const payload = await response.json().catch(() => null);
         if (active && sequence === probeSequence) {
-          setIsOnline(response.ok && payload?.ok !== false);
+          const reachable = response.ok && payload?.ok !== false;
+          if (reachable) {
+            consecutiveFailures = 0;
+            setIsOnline(true);
+          } else {
+            consecutiveFailures += 1;
+            // A single failed health probe can be a transient edge/network blip.
+            if (consecutiveFailures >= 2) setIsOnline(false);
+          }
         }
       } catch {
-        if (active && sequence === probeSequence) setIsOnline(false);
+        if (active && sequence === probeSequence) {
+          consecutiveFailures += 1;
+          if (consecutiveFailures >= 2) setIsOnline(false);
+        }
       } finally {
         window.clearTimeout(timeout);
       }

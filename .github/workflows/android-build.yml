@@ -8,6 +8,7 @@ on:
   pull_request:
     branches:
       - main
+      - migration/cloudflare-workers
   workflow_dispatch:
 
 jobs:

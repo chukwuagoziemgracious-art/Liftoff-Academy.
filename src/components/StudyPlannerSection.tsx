@@ -126,6 +126,7 @@ export function StudyPlannerSection({
   const [timerBusy, setTimerBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [offlineModeNotice, setOfflineModeNotice] = useState<string | null>(null);
+  const [refreshNeeded, setRefreshNeeded] = useState(false);
   const [offlineMinutes, setOfflineMinutes] = useState(30);
   const [lampMode, setLampMode] = useState<LampMode>(() => {
     if (typeof window === 'undefined') return 'warm';
@@ -185,8 +186,8 @@ export function StudyPlannerSection({
     let plannerFailed = false;
     let readingFailed = false;
     const [planResult, readingResult] = await Promise.allSettled([
-      apiRequest<{ isSunday: boolean; plan: StudyPlanSummary }>('/api/student/planner', { timeoutMs: 8_000 }),
-      apiRequest<{ isSunday: boolean; stats: ReadingStats }>('/api/student/reading', { timeoutMs: 8_000 }),
+      apiRequest<{ isSunday: boolean; plan: StudyPlanSummary }>('/api/student/planner', { timeoutMs: 5_500, maxAttempts: 1 }),
+      apiRequest<{ isSunday: boolean; stats: ReadingStats }>('/api/student/reading', { timeoutMs: 5_500, maxAttempts: 1 }),
     ]);
 
     if (planResult.status === 'fulfilled') {
@@ -210,6 +211,7 @@ export function StudyPlannerSection({
     }
 
     if (plannerFailed || readingFailed) {
+      setRefreshNeeded(true);
       if (!localPlan || !localStats) {
         setError('Could not reach the server. Connect briefly to load your study desk, then it will stay available offline.');
       } else {
@@ -217,13 +219,24 @@ export function StudyPlannerSection({
       }
     } else {
       setOfflineModeNotice(null);
+      setRefreshNeeded(false);
     }
     setLoading(false);
   }
 
   useEffect(() => {
-    loadAll();
+    void loadAll();
   }, []);
+
+  // Recover automatically after a transient server/network failure; students should
+  // never need to keep leaving and reopening the planner to refresh it.
+  useEffect(() => {
+    if (!refreshNeeded) return;
+    const retry = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void loadAll();
+    }, 20_000);
+    return () => window.clearInterval(retry);
+  }, [refreshNeeded]);
 
   useEffect(() => {
     if (!stats?.activeSession || stats.activeSession.pausedAt) {
