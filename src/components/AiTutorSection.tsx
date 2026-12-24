@@ -60,7 +60,8 @@ export function AiTutorSection({ user }: AiTutorSectionProps) {
   async function loadTutor() {
     const savedHistory = readLocalTutorHistory(user.id);
     if (savedHistory.length > 0) setHistory(savedHistory);
-    setLoading(true);
+    // Show the device's saved conversation immediately; network refresh is secondary.
+    setLoading(savedHistory.length === 0);
     setError(null);
     try {
       const [tutorRes, subjRes, analyticsRes] = await Promise.all([
@@ -71,8 +72,15 @@ export function AiTutorSection({ user }: AiTutorSectionProps) {
         }).catch(() => null),
       ]);
       setStatus(tutorRes.status);
-      setHistory(tutorRes.history);
-      saveLocalTutorHistory(user.id, tutorRes.history);
+      // Merge device and server history instead of letting a temporarily stale server
+      // response erase messages already saved on this student's phone.
+      const mergedHistory = [...new Map(
+        [...savedHistory, ...tutorRes.history].map((message) => [message.id, message]),
+      ).values()]
+        .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
+        .slice(-120);
+      setHistory(mergedHistory);
+      saveLocalTutorHistory(user.id, mergedHistory);
       setSubjects(subjRes.subjects);
       if (analyticsRes?.analytics) {
         setAnalytics(analyticsRes.analytics);
