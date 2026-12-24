@@ -231,6 +231,7 @@ export async function apiRequest<T>(
     skipExpiredHandler?: boolean;
     timeoutMs?: number;
     dedupe?: boolean;
+    maxAttempts?: number;
   } = {},
 ): Promise<T> {
   const method = options.method ?? 'GET';
@@ -310,7 +311,8 @@ export async function apiRequest<T>(
       return data as T;
     };
 
-    const maxAttempts = method === 'GET' ? 3 : 1;
+    const defaultAttempts = method === 'GET' ? 3 : 1;
+    const maxAttempts = Math.max(1, Math.min(method === 'GET' ? 3 : 1, Math.floor(options.maxAttempts ?? defaultAttempts)));
     let lastError: unknown;
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       try {
