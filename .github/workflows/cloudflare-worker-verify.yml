@@ -14,6 +14,19 @@ on:
       - 'vite.config.ts'
       - 'src/**'
       - '.github/workflows/cloudflare-worker-verify.yml'
+  pull_request:
+    branches: [migration/cloudflare-workers]
+    paths:
+      - 'server.ts'
+      - 'server/**'
+      - 'worker.ts'
+      - 'wrangler.jsonc'
+      - 'cloudflare.d.ts'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'vite.config.ts'
+      - 'src/**'
+      - '.github/workflows/cloudflare-worker-verify.yml'
   workflow_dispatch:
 
 jobs:
