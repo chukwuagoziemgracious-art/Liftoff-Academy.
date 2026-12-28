@@ -312,22 +312,25 @@ export class LiftOffStore {
   // Cloudflare Cache API is an optional acceleration layer for the large, mostly-static
   // academy snapshot. Supabase remains the source of truth; cache failures always fall
   // back to a direct Supabase read and can never block a student request.
-  private getMainSnapshotCache(): Cache | null {
+  private getEdgeCache(): Cache | null {
     const cacheApi = (globalThis as unknown as { caches?: { default?: Cache } }).caches;
     return cacheApi?.default ?? null;
   }
 
-  private mainSnapshotCacheKey(): Request {
-    return new Request('https://liftoff-academy-cache.invalid/internal/liftoff-state-v1');
+  private documentCacheKey(documentKey: string): Request {
+    return new Request(
+      `https://liftoff-academy-cache.invalid/internal/${encodeURIComponent(documentKey)}-v1`,
+    );
   }
 
-  private async readCachedMainSnapshot(
+  private async readCachedDocument(
+    documentKey: string,
     expectedUpdatedAt: string,
   ): Promise<unknown | null> {
-    const cache = this.getMainSnapshotCache();
+    const cache = this.getEdgeCache();
     if (!cache) return null;
     try {
-      const response = await cache.match(this.mainSnapshotCacheKey());
+      const response = await cache.match(this.documentCacheKey(documentKey));
       if (!response) return null;
       const cached = (await response.json()) as {
         updatedAt?: unknown;
@@ -346,12 +349,16 @@ export class LiftOffStore {
     }
   }
 
-  private async cacheMainSnapshot(updatedAt: string, payload: unknown): Promise<void> {
-    const cache = this.getMainSnapshotCache();
+  private async cacheDocument(
+    documentKey: string,
+    updatedAt: string,
+    payload: unknown,
+  ): Promise<void> {
+    const cache = this.getEdgeCache();
     if (!cache) return;
     try {
       await cache.put(
-        this.mainSnapshotCacheKey(),
+        this.documentCacheKey(documentKey),
         new Response(JSON.stringify({ updatedAt, payload }), {
           headers: {
             'Content-Type': 'application/json; charset=utf-8',
@@ -1277,20 +1284,72 @@ export class LiftOffStore {
             .maybeSingle(),
           this.supabase
             .from('app_documents')
-            .select('payload,updated_at')
+            .select('updated_at')
             .eq('key', 'liftoff_runtime')
             .maybeSingle(),
           this.loadAuthOverridesMap(),
         ]);
 
-        let runtimeRes = initialRuntimeRes;
-        if (runtimeRes.error) {
+        let runtimeMetaRes = initialRuntimeRes;
+        if (runtimeMetaRes.error) {
           await new Promise((r) => setTimeout(r, 250));
-          runtimeRes = await this.supabase
+          runtimeMetaRes = await this.supabase
             .from('app_documents')
-            .select('payload,updated_at')
+            .select('updated_at')
             .eq('key', 'liftoff_runtime')
             .maybeSingle();
+        }
+
+        let runtimeRes: {
+          data: { payload: unknown; updated_at?: string | null } | null;
+          error: { message: string } | null;
+        } = { data: null, error: null };
+        if (runtimeMetaRes.error) {
+          runtimeRes.error = { message: runtimeMetaRes.error.message };
+        } else if (runtimeMetaRes.data) {
+          const runtimeUpdatedAt =
+            typeof (runtimeMetaRes.data as { updated_at?: unknown }).updated_at === 'string'
+              ? (runtimeMetaRes.data as { updated_at: string }).updated_at
+              : null;
+          const cachedRuntime = runtimeUpdatedAt
+            ? await this.readCachedDocument('liftoff_runtime', runtimeUpdatedAt)
+            : null;
+          if (cachedRuntime && runtimeUpdatedAt) {
+            runtimeRes.data = { payload: cachedRuntime, updated_at: runtimeUpdatedAt };
+          } else {
+            let runtimePayloadRes = await this.supabase
+              .from('app_documents')
+              .select('payload,updated_at')
+              .eq('key', 'liftoff_runtime')
+              .maybeSingle();
+            if (runtimePayloadRes.error) {
+              await new Promise((r) => setTimeout(r, 250));
+              runtimePayloadRes = await this.supabase
+                .from('app_documents')
+                .select('payload,updated_at')
+                .eq('key', 'liftoff_runtime')
+                .maybeSingle();
+            }
+            if (runtimePayloadRes.error) {
+              runtimeRes.error = { message: runtimePayloadRes.error.message };
+            } else if (runtimePayloadRes.data?.payload) {
+              const payloadUpdatedAt =
+                typeof (runtimePayloadRes.data as { updated_at?: unknown }).updated_at === 'string'
+                  ? (runtimePayloadRes.data as { updated_at: string }).updated_at
+                  : null;
+              runtimeRes.data = {
+                payload: runtimePayloadRes.data.payload,
+                updated_at: payloadUpdatedAt,
+              };
+              if (payloadUpdatedAt) {
+                await this.cacheDocument(
+                  'liftoff_runtime',
+                  payloadUpdatedAt,
+                  runtimePayloadRes.data.payload,
+                );
+              }
+            }
+          }
         }
 
         if (mainRes.error) {
@@ -1303,7 +1362,7 @@ export class LiftOffStore {
               ? (mainRes.data as { updated_at: string }).updated_at
               : null;
           const cachedPayload = metadataUpdatedAt
-            ? await this.readCachedMainSnapshot(metadataUpdatedAt)
+            ? await this.readCachedDocument('liftoff_state', metadataUpdatedAt)
             : null;
 
           if (cachedPayload) {
@@ -1326,7 +1385,7 @@ export class LiftOffStore {
                     : null,
               };
               if (data.updated_at) {
-                await this.cacheMainSnapshot(data.updated_at, data.payload);
+                await this.cacheDocument('liftoff_state', data.updated_at, data.payload);
               }
             }
           }
@@ -1705,6 +1764,7 @@ export class LiftOffStore {
         if (!error) {
           this.lastKnownRuntimeUpdatedAt = runtimePayload._updatedAt;
           this.lastRemoteRuntimeCheckAtMs = Date.now();
+          await this.cacheDocument('liftoff_runtime', runtimePayload._updatedAt, runtimePayload);
           return;
         }
         lastErrMsg = error.message;
@@ -1738,7 +1798,7 @@ export class LiftOffStore {
         throw new StoreError(error.message, 500);
       }
       // Refresh the local colo cache only after Supabase confirms the write.
-      await this.cacheMainSnapshot(nowIso, encodedPayload);
+      await this.cacheDocument('liftoff_state', nowIso, encodedPayload);
       this.lastFullPersistAtMs = Date.now();
       return;
     }
