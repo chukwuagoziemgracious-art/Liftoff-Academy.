@@ -319,7 +319,7 @@ export class LiftOffStore {
 
   private documentCacheKey(documentKey: string): Request {
     return new Request(
-      `https://liftoff-academy-cache.invalid/internal/${encodeURIComponent(documentKey)}-v1`,
+      `https://liftoff-academy-api.liftoffacademysupport.workers.dev/__liftoff_edge_cache/${encodeURIComponent(documentKey)}-v1`,
     );
   }
 
@@ -366,8 +366,9 @@ export class LiftOffStore {
           },
         }),
       );
-    } catch {
-      // Cache is disposable. Supabase remains authoritative.
+    } catch (error) {
+      // Keep cache failures visible in Worker logs while preserving the Supabase fallback.
+      console.warn('[LiftOff Store] Edge snapshot cache write failed:', error instanceof Error ? error.message : String(error));
     }
   }
 
