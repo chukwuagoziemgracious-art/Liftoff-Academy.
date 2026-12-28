@@ -309,6 +309,61 @@ export class LiftOffStore {
     return { _format: 'gzip-base64-v1', data: compressed };
   }
 
+  // Cloudflare Cache API is an optional acceleration layer for the large, mostly-static
+  // academy snapshot. Supabase remains the source of truth; cache failures always fall
+  // back to a direct Supabase read and can never block a student request.
+  private getMainSnapshotCache(): Cache | null {
+    const cacheApi = (globalThis as unknown as { caches?: { default?: Cache } }).caches;
+    return cacheApi?.default ?? null;
+  }
+
+  private mainSnapshotCacheKey(): Request {
+    return new Request('https://liftoff-academy-cache.invalid/internal/liftoff-state-v1');
+  }
+
+  private async readCachedMainSnapshot(
+    expectedUpdatedAt: string,
+  ): Promise<unknown | null> {
+    const cache = this.getMainSnapshotCache();
+    if (!cache) return null;
+    try {
+      const response = await cache.match(this.mainSnapshotCacheKey());
+      if (!response) return null;
+      const cached = (await response.json()) as {
+        updatedAt?: unknown;
+        payload?: unknown;
+      };
+      if (
+        cached.updatedAt !== expectedUpdatedAt ||
+        !cached.payload ||
+        typeof cached.payload !== 'object'
+      ) {
+        return null;
+      }
+      return cached.payload;
+    } catch {
+      return null;
+    }
+  }
+
+  private async cacheMainSnapshot(updatedAt: string, payload: unknown): Promise<void> {
+    const cache = this.getMainSnapshotCache();
+    if (!cache) return;
+    try {
+      await cache.put(
+        this.mainSnapshotCacheKey(),
+        new Response(JSON.stringify({ updatedAt, payload }), {
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'public, max-age=3600',
+          },
+        }),
+      );
+    } catch {
+      // Cache is disposable. Supabase remains authoritative.
+    }
+  }
+
   private pickDynamicState(state: DatabaseState): DynamicStateSnapshot {
     const out: Record<string, unknown> = {
       _updatedAt: new Date().toISOString(),
@@ -1213,9 +1268,11 @@ export class LiftOffStore {
     this.loadPromise = (async () => {
       if (this.supabase) {
         const [mainRes, initialRuntimeRes, overrides] = await Promise.all([
+          // Read only the tiny version marker first. The multi-megabyte snapshot is
+          // fetched only when this colo's cache is missing or has an older version.
           this.supabase
             .from('app_documents')
-            .select('payload,updated_at')
+            .select('updated_at')
             .eq('key', 'liftoff_state')
             .maybeSingle(),
           this.supabase
@@ -1239,7 +1296,41 @@ export class LiftOffStore {
         if (mainRes.error) {
           throw new StoreError(`Database read failed: ${mainRes.error.message}`, 500);
         }
-        const data = mainRes.data;
+        let data: { payload: unknown; updated_at?: string | null } | null = null;
+        if (mainRes.data) {
+          const metadataUpdatedAt =
+            typeof (mainRes.data as { updated_at?: unknown }).updated_at === 'string'
+              ? (mainRes.data as { updated_at: string }).updated_at
+              : null;
+          const cachedPayload = metadataUpdatedAt
+            ? await this.readCachedMainSnapshot(metadataUpdatedAt)
+            : null;
+
+          if (cachedPayload) {
+            data = { payload: cachedPayload, updated_at: metadataUpdatedAt };
+          } else {
+            const payloadRes = await this.supabase
+              .from('app_documents')
+              .select('payload,updated_at')
+              .eq('key', 'liftoff_state')
+              .maybeSingle();
+            if (payloadRes.error) {
+              throw new StoreError(`Database snapshot read failed: ${payloadRes.error.message}`, 500);
+            }
+            if (payloadRes.data?.payload) {
+              data = {
+                payload: payloadRes.data.payload,
+                updated_at:
+                  typeof (payloadRes.data as { updated_at?: unknown }).updated_at === 'string'
+                    ? (payloadRes.data as { updated_at: string }).updated_at
+                    : null,
+              };
+              if (data.updated_at) {
+                await this.cacheMainSnapshot(data.updated_at, data.payload);
+              }
+            }
+          }
+        }
         if (data?.payload) {
           if (runtimeRes.error) {
             throw new StoreError(
@@ -1636,15 +1727,18 @@ export class LiftOffStore {
   private async persistState(nextState: DatabaseState): Promise<void> {
     const nowIso = new Date().toISOString();
     if (this.supabase) {
+      const encodedPayload = this.encodeStatePayload(nextState);
       const { error } = await this.supabase.from('app_documents').upsert({
         key: 'liftoff_state',
-        payload: this.encodeStatePayload(nextState),
+        payload: encodedPayload,
         updated_at: nowIso,
       });
       if (error) {
         console.error('[LiftOff Store] Supabase state persistence error:', error.message);
         throw new StoreError(error.message, 500);
       }
+      // Refresh the local colo cache only after Supabase confirms the write.
+      await this.cacheMainSnapshot(nowIso, encodedPayload);
       this.lastFullPersistAtMs = Date.now();
       return;
     }
