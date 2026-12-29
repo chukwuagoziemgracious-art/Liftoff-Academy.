@@ -88,6 +88,7 @@ interface AdminDashboardProps {
 export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDashboardProps) {
   const [tab, setTab] = useState<AdminTab>('overview');
   const [loading, setLoading] = useState(true);
+  const [overviewLoaded, setOverviewLoaded] = useState(false);
   const [tabRefreshing, setTabRefreshing] = useState(false);
   const [tabLoading, setTabLoading] = useState<AdminTab | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -336,6 +337,7 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
       throw new ApiError('The administrator settings response is incomplete. Please refresh.', 502);
     }
 
+    setOverviewLoaded(true);
     setStats({
       totalStudents: overviewStats.totalStudents ?? 0,
       activeAccessCodes: overviewStats.activeAccessCodes ?? 0,
@@ -1487,13 +1489,13 @@ export function AdminDashboard({ onSettingsUpdated, onOpenCommunity }: AdminDash
                 <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5">
                   <div className="text-xs text-slate-500 dark:text-slate-400">Registered Students</div>
                   <div className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100 tabular-nums mt-1">
-                    {stats.totalStudents}
+                    {overviewLoaded ? stats.totalStudents : '—'}
                   </div>
                 </div>
                 <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5">
                   <div className="text-xs text-slate-500 dark:text-slate-400">Active Access Codes</div>
                   <div className="font-display text-2xl font-bold text-emerald-700 dark:text-emerald-400 tabular-nums mt-1">
-                    {stats.activeAccessCodes}
+                    {overviewLoaded ? stats.activeAccessCodes : '—'}
                   </div>
                 </div>
                 <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5">
