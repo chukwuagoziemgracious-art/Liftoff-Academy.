@@ -21,6 +21,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(AppUpdaterPlugin.class);
+        registerPlugin(NativeSpeechPlugin.class);
         registerPlugin(LiftoffNotificationsPlugin.class);
         super.onCreate(savedInstanceState);
 
