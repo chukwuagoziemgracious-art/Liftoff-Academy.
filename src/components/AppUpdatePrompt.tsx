@@ -115,7 +115,7 @@ export function AppUpdatePrompt({ update, onRemindLater }: AppUpdatePromptProps)
       aria-labelledby="app-update-title"
     >
       <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl overflow-hidden">
-        <div className="p-6 space-y-5">
+        <div className="p-5 sm:p-6 space-y-4">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
               <BrandMark size={40} />
@@ -143,14 +143,16 @@ export function AppUpdatePrompt({ update, onRemindLater }: AppUpdatePromptProps)
             </span>
           </div>
 
-          <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 p-4 space-y-2">
+          <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 p-3.5 space-y-2.5">
             <div className="flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-200">
               <span>What&apos;s New</span>
               {sizeLabel && <span className="font-mono text-slate-500 dark:text-slate-400">{sizeLabel}</span>}
             </div>
-            <p className="text-sm text-slate-700 dark:text-slate-300 whitespace-pre-line leading-relaxed">
-              {update.release.releaseNotes}
-            </p>
+            <ul className="space-y-1.5 text-sm text-slate-700 dark:text-slate-300 leading-snug">
+              <li className="flex gap-2"><span className="text-emerald-600">•</span><span>More reliable in-app updates</span></li>
+              <li className="flex gap-2"><span className="text-emerald-600">•</span><span>Improved novel read-aloud with Android voice support</span></li>
+              <li className="flex gap-2"><span className="text-emerald-600">•</span><span>Secure update verification before installation</span></li>
+            </ul>
           </div>
 
           <div className="flex items-start gap-2.5 text-xs text-slate-600 dark:text-slate-400">
