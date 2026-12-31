@@ -1,6 +1,8 @@
 package com.abbasonhub.liftoffacademy;
 
 import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
@@ -34,6 +36,11 @@ public class NativeSpeechPlugin extends Plugin {
                     return;
                 }
                 ready = true;
+                engine.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                    @Override public void onStart(String utteranceId) { }
+                    @Override public void onDone(String utteranceId) { emitSpeechFinished(false); }
+                    @Override public void onError(String utteranceId) { emitSpeechFinished(true); }
+                });
                 if (pendingCall != null) {
                     PluginCall call = pendingCall;
                     String text = pendingText;
@@ -89,6 +96,12 @@ public class NativeSpeechPlugin extends Plugin {
         }
     }
 
+    private void emitSpeechFinished(boolean failed) {
+        JSObject event = new JSObject();
+        event.put("failed", failed);
+        notifyListeners("speechFinished", event);
+    }
+
     @PluginMethod
     public synchronized void stop(PluginCall call) {
         try {
@@ -97,6 +110,7 @@ public class NativeSpeechPlugin extends Plugin {
                 pendingCall = null;
             }
             if (engine != null) engine.stop();
+            emitSpeechFinished(false);
             call.resolve();
         } catch (Exception error) {
             call.reject("Unable to stop chapter read-aloud.", error);
