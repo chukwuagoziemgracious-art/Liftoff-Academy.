@@ -351,10 +351,15 @@ export function NovelStudySection({
     }
     try {
       if (Capacitor.getPlatform() === 'android' && Capacitor.isNativePlatform()) {
-        await NativeSpeech.speak({ text: textToRead, language: 'en-NG', rate: 0.95 });
-        setSpeaking(true);
-        setStatusNotice('Read-aloud started. Tap Stop Audio to end playback.');
-        return;
+        try {
+          await NativeSpeech.speak({ text: textToRead, language: 'en', rate: 0.95 });
+          setSpeaking(true);
+          setStatusNotice('Read-aloud started. Tap Stop Audio to end playback.');
+          return;
+        } catch (nativeError) {
+          if (!('speechSynthesis' in window)) throw nativeError;
+          setStatusNotice('Using the device browser voice because Android text-to-speech is unavailable.');
+        }
       }
       if (!('speechSynthesis' in window)) throw new Error('Speech synthesis is unavailable on this device.');
       const synth = window.speechSynthesis;
