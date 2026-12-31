@@ -165,7 +165,7 @@ async function getGitHubLatestAndroidRelease(
       id: githubRelease.tag_name ?? versionName,
       versionCode,
       versionName,
-      releaseNotes: githubRelease.body?.trim() || `LiftOff Academy version ${versionName} is ready to install.`,
+      releaseNotes: '• More reliable in-app updates\\n• Improved novel read-aloud with Android voice support\\n• Secure update verification before installation',
       mandatory: false,
       minSupportedVersionCode: 1,
       downloadUrl: apk.browser_download_url,
@@ -185,22 +185,31 @@ export async function checkForAndroidUpdate(options?: {
   const info = await getInstalledAndroidAppInfo();
   if (!info) return null;
 
+  // The signed GitHub release is the source of truth for public APK updates.
+  // The admin API may still contain an older manually registered release, so it
+  // must never override a newer APK published by the build workflow.
   let res: AppUpdateCheckResponse | null = null;
   try {
-    res = await apiRequest<AppUpdateCheckResponse>(
-      `/api/app/update-check?platform=android&versionCode=${encodeURIComponent(info.versionCode)}`,
-      {
-        token: null,
-        skipExpiredHandler: true,
-        timeoutMs: 8_000,
-      },
-    );
+    res = await getGitHubLatestAndroidRelease(info.versionCode);
   } catch {
-    // A public GitHub release is the independent fallback if the API is unavailable.
+    res = null;
   }
 
+  // Keep the admin-managed API as a fallback only when GitHub cannot be reached
+  // or does not expose a valid signed APK release.
   if (!res?.updateAvailable || !res.latestRelease) {
-    res = await getGitHubLatestAndroidRelease(info.versionCode);
+    try {
+      res = await apiRequest<AppUpdateCheckResponse>(
+        `/api/app/update-check?platform=android&versionCode=${encodeURIComponent(info.versionCode)}`,
+        {
+          token: null,
+          skipExpiredHandler: true,
+          timeoutMs: 8_000,
+        },
+      );
+    } catch {
+      res = null;
+    }
   }
 
   if (!res?.updateAvailable || !res.latestRelease) return null;
