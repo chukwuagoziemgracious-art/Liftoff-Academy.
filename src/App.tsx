@@ -863,7 +863,7 @@ export default function App() {
   }
 
   const updatePromptNode =
-    availableUpdate && !isAdminRoute && user?.role !== 'admin' ? (
+    availableUpdate && !isAdminRoute ? (
       <AppUpdatePrompt
         update={availableUpdate}
         onRemindLater={() => {
