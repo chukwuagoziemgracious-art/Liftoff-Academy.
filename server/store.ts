@@ -362,7 +362,9 @@ export class LiftOffStore {
         new Response(JSON.stringify({ updatedAt, payload }), {
           headers: {
             'Content-Type': 'application/json; charset=utf-8',
-            'Cache-Control': 'public, max-age=3600',
+            // Version metadata is checked against Supabase on every cold load, so a longer
+            // edge TTL avoids hourly full-snapshot downloads without serving stale versions.
+            'Cache-Control': 'public, max-age=604800',
           },
         }),
       );
