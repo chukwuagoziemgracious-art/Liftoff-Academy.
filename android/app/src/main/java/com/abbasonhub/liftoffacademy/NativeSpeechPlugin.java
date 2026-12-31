@@ -40,7 +40,7 @@ public class NativeSpeechPlugin extends Plugin {
                 engine.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
                 engine.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                     @Override public void onStart(String utteranceId) { }
-                    @Override public void onDone(String utteranceId) { emitSpeechFinished(false); }
+                    @Override public void onDone(String utteranceId) { if (utteranceId != null && utteranceId.endsWith("-final")) emitSpeechFinished(false); }
                     @Override public void onError(String utteranceId) { emitSpeechFinished(true); }
                 });
                 if (pendingCall != null) {
@@ -89,15 +89,35 @@ public class NativeSpeechPlugin extends Plugin {
             }
             engine.setSpeechRate(rate);
             engine.stop();
-            int result = engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "liftoff-novel-chapter");
-            if (result == TextToSpeech.ERROR) {
-                call.reject("Android could not start speech. Check the installed text-to-speech voice.");
-                return;
+            engine.stop();
+            java.util.List<String> chunks = splitTextForSpeech(text, 3500);
+            for (int i = 0; i < chunks.size(); i++) {
+                String utteranceId = "liftoff-novel-" + i + (i == chunks.size() - 1 ? "-final" : "");
+                int queueMode = i == 0 ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD;
+                int result = engine.speak(chunks.get(i), queueMode, null, utteranceId);
+                if (result == TextToSpeech.ERROR) {
+                    engine.stop();
+                    call.reject("Android could not start chapter audio. Check the installed text-to-speech voice.");
+                    return;
+                }
             }
             call.resolve();
         } catch (Exception error) {
             call.reject("Unable to start chapter read-aloud.", error);
         }
+    }
+
+    private static java.util.List<String> splitTextForSpeech(String text, int maxChars) {
+        java.util.List<String> chunks = new java.util.ArrayList<>();
+        String remaining = text == null ? "" : text.trim();
+        while (!remaining.isEmpty()) {
+            if (remaining.length() <= maxChars) { chunks.add(remaining); break; }
+            int splitAt = remaining.lastIndexOf(" ", maxChars);
+            if (splitAt < maxChars / 2) splitAt = maxChars;
+            chunks.add(remaining.substring(0, splitAt).trim());
+            remaining = remaining.substring(splitAt).trim();
+        }
+        return chunks;
     }
 
     private void emitSpeechFinished(boolean failed) {
