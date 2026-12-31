@@ -16,6 +16,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { ApiError, apiRequest, cachedApiRequest, getCachedApiData } from '../lib/api';
 import {
   downloadOfflineBundle,
@@ -25,6 +26,12 @@ import {
   saveLocalNovelProgress,
 } from '../lib/offlineDb';
 import type { NovelReaderProgress, PrescribedNovel } from '../types/app';
+
+interface NativeSpeechPlugin {
+  speak(options: { text: string; language?: string; rate?: number }): Promise<void>;
+  stop(): Promise<void>;
+}
+const NativeSpeech = registerPlugin<NativeSpeechPlugin>('NativeSpeech');
 
 export function NovelStudySection({
   selectedSubjectIds,
@@ -197,9 +204,8 @@ export function NovelStudySection({
       if (scrollSaveTimerRef.current !== null) {
         window.clearTimeout(scrollSaveTimerRef.current);
       }
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+      if (Capacitor.isNativePlatform()) void NativeSpeech.stop().catch(() => undefined);
     };
   }, []);
 
@@ -260,10 +266,9 @@ export function NovelStudySection({
       : null;
 
   const handleSelectChapter = (chapterId: string) => {
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      setSpeaking(false);
-    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+    if (Capacitor.isNativePlatform()) void NativeSpeech.stop().catch(() => undefined);
+    setSpeaking(false);
     setActiveChapterId(chapterId);
     setMobileChaptersOpen(false);
     setScrollProgressPct(0);
@@ -320,48 +325,40 @@ export function NovelStudySection({
     }
   };
 
-  const toggleReadAloud = () => {
-    if (!currentChapter || typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      setStatusNotice('Audio read-aloud is not available on this device browser.');
-      return;
-    }
+  const toggleReadAloud = async () => {
+    if (!currentChapter) return;
+    const textToRead = `${currentChapter.title}. ${currentChapter.summary ? `${currentChapter.summary}. ` : ''}${currentChapter.content}`.slice(0, 12000);
     if (speaking) {
       try {
-        window.speechSynthesis.cancel();
-      } catch {
-        // Ignore teardown errors
-      }
+        if (Capacitor.isNativePlatform()) await NativeSpeech.stop();
+        else if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      } catch { /* Stop is best-effort during teardown. */ }
       setSpeaking(false);
       return;
     }
     try {
-      const synth = window.speechSynthesis;
-      const textToRead = `${currentChapter.title}. ${currentChapter.summary ? `${currentChapter.summary}. ` : ''}${currentChapter.content}`;
-      const utter = new SpeechSynthesisUtterance(textToRead.slice(0, 6000));
-      const voices = typeof synth.getVoices === 'function' ? synth.getVoices() : [];
-      const preferredVoice =
-        voices.find((v) => /^en[-_]NG/i.test(v.lang)) ??
-        voices.find((v) => /^en[-_](GB|US)/i.test(v.lang)) ??
-        voices.find((v) => /^en/i.test(v.lang));
-      if (preferredVoice) {
-        utter.voice = preferredVoice;
-        utter.lang = preferredVoice.lang;
-      } else {
-        utter.lang = 'en-GB';
+      if (Capacitor.getPlatform() === 'android' && Capacitor.isNativePlatform()) {
+        await NativeSpeech.speak({ text: textToRead, language: 'en-NG', rate: 0.95 });
+        setSpeaking(true);
+        setStatusNotice('Read-aloud started. Tap Stop Audio to end playback.');
+        return;
       }
+      if (!('speechSynthesis' in window)) throw new Error('Speech synthesis is unavailable on this device.');
+      const synth = window.speechSynthesis;
+      const utter = new SpeechSynthesisUtterance(textToRead.slice(0, 6000));
+      utter.lang = 'en-GB';
       utter.rate = 0.95;
       utter.onend = () => setSpeaking(false);
       utter.onerror = () => {
         setSpeaking(false);
-        setStatusNotice('Read-aloud could not start on this device. Install Google Speech Services on Android if needed.');
+        setStatusNotice('Read-aloud could not start. Check that a speech engine is installed and enabled.');
       };
       synth.cancel();
-      synth.resume?.();
       synth.speak(utter);
       setSpeaking(true);
-    } catch {
+    } catch (err) {
       setSpeaking(false);
-      setStatusNotice('Read-aloud is unavailable in this WebView.');
+      setStatusNotice(err instanceof Error ? err.message : 'Read-aloud is unavailable on this device.');
     }
   };
 
