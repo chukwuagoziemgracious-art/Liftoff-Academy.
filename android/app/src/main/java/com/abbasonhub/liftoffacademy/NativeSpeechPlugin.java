@@ -2,6 +2,7 @@ package com.abbasonhub.liftoffacademy;
 
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
+import android.media.AudioAttributes;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -36,6 +37,7 @@ public class NativeSpeechPlugin extends Plugin {
                     return;
                 }
                 ready = true;
+                engine.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
                 engine.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                     @Override public void onStart(String utteranceId) { }
                     @Override public void onDone(String utteranceId) { emitSpeechFinished(false); }
@@ -79,9 +81,11 @@ public class NativeSpeechPlugin extends Plugin {
         try {
             Locale locale = Locale.forLanguageTag(language == null ? "en-NG" : language);
             int languageResult = engine.setLanguage(locale);
-            if (languageResult == TextToSpeech.LANG_MISSING_DATA ||
-                languageResult == TextToSpeech.LANG_NOT_SUPPORTED) {
-                engine.setLanguage(Locale.UK);
+            if (languageResult == TextToSpeech.LANG_MISSING_DATA || languageResult == TextToSpeech.LANG_NOT_SUPPORTED) languageResult = engine.setLanguage(Locale.UK);
+            if (languageResult == TextToSpeech.LANG_MISSING_DATA || languageResult == TextToSpeech.LANG_NOT_SUPPORTED) languageResult = engine.setLanguage(Locale.US);
+            if (languageResult == TextToSpeech.LANG_MISSING_DATA || languageResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+                call.reject("No English voice is installed. Enable or install a Text-to-speech engine in Android Settings.");
+                return;
             }
             engine.setSpeechRate(rate);
             engine.stop();
