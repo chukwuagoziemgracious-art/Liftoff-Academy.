@@ -30,6 +30,7 @@ import type { NovelReaderProgress, PrescribedNovel } from '../types/app';
 interface NativeSpeechPlugin {
   speak(options: { text: string; language?: string; rate?: number }): Promise<void>;
   stop(): Promise<void>;
+  addListener(eventName: 'speechFinished', listener: (event: { failed: boolean }) => void): Promise<{ remove: () => Promise<void> }>;
 }
 const NativeSpeech = registerPlugin<NativeSpeechPlugin>('NativeSpeech');
 
@@ -66,6 +67,18 @@ export function NovelStudySection({
   const readerRef = useRef<HTMLDivElement | null>(null);
   const scrollSaveTimerRef = useRef<number | null>(null);
   const restoredChapterRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    let removeListener: (() => Promise<void>) | undefined;
+    void NativeSpeech.addListener('speechFinished', ({ failed }) => {
+      setSpeaking(false);
+      if (failed) setStatusNotice('Android speech playback stopped unexpectedly. Check your text-to-speech engine.');
+    }).then((handle) => {
+      removeListener = () => handle.remove();
+    }).catch(() => undefined);
+    return () => { if (removeListener) void removeListener(); };
+  }, []);
 
   useEffect(() => {
     let active = true;
